@@ -1393,5 +1393,186 @@ describe('15. Safe-Finisher Bot-Only Auto-Resolution (resolveRemainingBotMatch)'
   });
 });
 
+describe('16. Consistent Final-Two-Player Voluntary Exit Rule (2P–6P, Human & Bot)', () => {
+  for (const totalPlayers of [2, 3, 4, 5, 6]) {
+    it(`declares the exiting player Donkey and remaining active player Safe in a ${totalPlayers}-player game when 2 active players remain`, () => {
+      const configs: PlayerConfig[] = Array.from({ length: totalPlayers }, (_, idx) => ({
+        id: `p${idx + 1}`,
+        name: `Player ${idx + 1}`,
+        // Mix human and bot seats so both human-vs-human and human-vs-bot final-two states are covered
+        type: idx === totalPlayers - 1 && totalPlayers % 2 === 1 ? 'bot' : 'human',
+      }));
+
+      const state = createInitialGameState(configs, {
+        rng: createSeededRng(1600 + totalPlayers),
+      });
+      state.isFirstTurnOfGame = false;
+      state.currentTrick = {
+        trickNumber: 4,
+        ledSuit: null,
+        plays: [],
+        expectedPlayerIds: [configs[totalPlayers - 2].id, configs[totalPlayers - 1].id],
+      };
+
+      // Mark the first (totalPlayers - 2) players as already safely finished with ranks #1..#(N-2)
+      const priorIds: string[] = [];
+      for (let i = 0; i < totalPlayers - 2; i += 1) {
+        const p = state.players[i];
+        state.removedCards.push(...p.hand);
+        p.hand = [];
+        p.finished = true;
+        p.finishOrder = i + 1;
+        priorIds.push(p.id);
+      }
+      state.finishOrder = [...priorIds];
+      state.finishGroups = priorIds.map((id) => [id]);
+
+      const exitingPlayer = state.players[totalPlayers - 2];
+      const remainingPlayer = state.players[totalPlayers - 1];
+      const remainingHandBefore = remainingPlayer.hand.map((c) => c.id);
+      state.currentTurnPlayerId = exitingPlayer.id;
+
+      assert.equal(canVoluntarilyExit(state), true);
+
+      const res = removePlayerAndRedistribute(state, exitingPlayer.id, 'voluntary_exit');
+      assert.equal(res.ok, true);
+      if (!res.ok) return;
+
+      assert.equal(
+        res.state.lastRedistribution?.cardsDistributedCount,
+        0,
+        'No cards should be redistributed on final-two exit'
+      );
+      assert.equal(res.state.phase, 'finished');
+      assert.equal(res.state.currentTurnPlayerId, null);
+      assert.equal(res.state.donkeyPlayerId, exitingPlayer.id);
+
+      const updatedExiting = res.state.players.find((p) => p.id === exitingPlayer.id)!;
+      assert.equal(updatedExiting.removed, true);
+      assert.equal(updatedExiting.connected, false);
+      assert.equal(updatedExiting.finished, false);
+      assert.equal(updatedExiting.finishOrder, null);
+      assert.equal(updatedExiting.hand.length, 0);
+
+      const updatedRemaining = res.state.players.find((p) => p.id === remainingPlayer.id)!;
+      assert.equal(updatedRemaining.finished, true);
+      assert.equal(updatedRemaining.removed, false);
+      assert.equal(updatedRemaining.finishOrder, totalPlayers - 1);
+      assert.deepEqual(
+        updatedRemaining.hand.map((c) => c.id),
+        remainingHandBefore,
+        'Remaining player hand should not receive redistributed cards'
+      );
+
+      // All previously secured ranks must be preserved verbatim
+      for (let i = 0; i < totalPlayers - 2; i += 1) {
+        const prior: GameState['players'][number] = res.state.players[i];
+        assert.equal(prior.finished, true);
+        assert.equal(prior.removed, false);
+        assert.equal(prior.finishOrder, i + 1);
+      }
+
+      assert.deepEqual(res.state.finishOrder, [...priorIds, remainingPlayer.id]);
+    });
+  }
+
+  it('preserves competition tie ranks when exiting during trick_result with 2 active players left (4P)', () => {
+    const configs: PlayerConfig[] = [
+      { id: 'p1', name: 'Ava', type: 'human' },
+      { id: 'p2', name: 'Ben', type: 'bot' },
+      { id: 'p3', name: 'Cara', type: 'human' },
+      { id: 'p4', name: 'Bot 4', type: 'bot' },
+    ];
+    const state = createInitialGameState(configs, { rng: createSeededRng(1644) });
+    state.isFirstTurnOfGame = false;
+    state.phase = 'trick_result';
+
+    // p1 and p2 tied for #1
+    state.removedCards.push(...state.players[0].hand, ...state.players[1].hand);
+    state.players[0].hand = [];
+    state.players[0].finished = true;
+    state.players[0].finishOrder = 1;
+    state.players[1].hand = [];
+    state.players[1].finished = true;
+    state.players[1].finishOrder = 1;
+    state.finishOrder = ['p1', 'p2'];
+    state.finishGroups = [['p1', 'p2']];
+
+    assert.equal(canVoluntarilyExit(state), true);
+    const res = removePlayerAndRedistribute(state, 'p3', 'voluntary_exit');
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+
+    assert.equal(res.state.phase, 'finished');
+    assert.equal(res.state.donkeyPlayerId, 'p3');
+    assert.equal(res.state.players[0].finishOrder, 1);
+    assert.equal(res.state.players[1].finishOrder, 1);
+    assert.equal(res.state.players[2].removed, true);
+    assert.equal(res.state.players[2].finishOrder, null);
+    assert.equal(res.state.players[3].finished, true);
+    assert.equal(res.state.players[3].finishOrder, 3);
+    assert.deepEqual(res.state.finishOrder, ['p1', 'p2', 'p4']);
+  });
+
+  it('preserves >2 active exit redistribution in a 5P game before applying the final-two exit rule', () => {
+    const configs: PlayerConfig[] = [
+      { id: 'p1', name: 'Safe 1', type: 'human' },
+      { id: 'p2', name: 'Safe 2', type: 'bot' },
+      { id: 'p3', name: 'Early Exit', type: 'human' },
+      { id: 'p4', name: 'Final Bot', type: 'bot' },
+      { id: 'p5', name: 'Final Human', type: 'human' },
+    ];
+    const state = createInitialGameState(configs, { rng: createSeededRng(1655) });
+    state.isFirstTurnOfGame = false;
+    state.removedCards.push(...state.players[0].hand, ...state.players[1].hand);
+    state.players[0].hand = [];
+    state.players[0].finished = true;
+    state.players[0].finishOrder = 1;
+    state.players[1].hand = [];
+    state.players[1].finished = true;
+    state.players[1].finishOrder = 2;
+    state.finishOrder = ['p1', 'p2'];
+    state.finishGroups = [['p1'], ['p2']];
+    state.currentTurnPlayerId = 'p3';
+    state.currentTrick = {
+      trickNumber: 5,
+      ledSuit: null,
+      plays: [],
+      expectedPlayerIds: ['p3', 'p4', 'p5'],
+    };
+
+    // Step 1: 3 active players remain (p3, p4, p5) -> p3 exits -> clockwise redistribution, match continues
+    const firstExit = removePlayerAndRedistribute(state, 'p3', 'voluntary_exit');
+    assert.equal(firstExit.ok, true);
+    if (!firstExit.ok) return;
+
+    assert.ok(
+      (firstExit.state.lastRedistribution?.cardsDistributedCount ?? 0) > 0,
+      '3-active exit must still redistribute cards'
+    );
+    assert.equal(firstExit.state.phase, 'playing');
+    assert.equal(firstExit.state.donkeyPlayerId, null);
+    assert.equal(firstExit.state.players[2].removed, true);
+
+    // Step 2: Now exactly 2 active players remain (p4 bot, p5 human) -> p5 exits -> p5 is Donkey, p4 is Safe #3
+    const secondExit = removePlayerAndRedistribute(firstExit.state, 'p5', 'voluntary_exit');
+    assert.equal(secondExit.ok, true);
+    if (!secondExit.ok) return;
+
+    assert.equal(secondExit.state.lastRedistribution?.cardsDistributedCount, 0);
+    assert.equal(secondExit.state.phase, 'finished');
+    assert.equal(secondExit.state.donkeyPlayerId, 'p5');
+    assert.equal(secondExit.state.players[0].finishOrder, 1);
+    assert.equal(secondExit.state.players[1].finishOrder, 2);
+    assert.equal(secondExit.state.players[2].removed, true);
+    assert.equal(secondExit.state.players[2].finishOrder, null);
+    assert.equal(secondExit.state.players[3].finished, true);
+    assert.equal(secondExit.state.players[3].finishOrder, 3);
+    assert.equal(secondExit.state.players[4].removed, true);
+    assert.equal(secondExit.state.players[4].finishOrder, null);
+    assert.deepEqual(secondExit.state.finishOrder, ['p1', 'p2', 'p4']);
+  });
+});
+
 
 

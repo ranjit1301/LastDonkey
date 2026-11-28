@@ -615,8 +615,7 @@ export class ProfileStore {
     const donkeyPlayer = gs.donkeyPlayerId
       ? gs.players.find((p) => p.id === gs.donkeyPlayerId) ?? null
       : null;
-    const isTwoPlayerForfeit =
-      gs.players.length === 2 && Boolean(donkeyPlayer && donkeyPlayer.removed);
+    const isFinalTwoForfeit = Boolean(donkeyPlayer && donkeyPlayer.removed);
 
     const statements: InStatement[] = [
       {
@@ -661,14 +660,14 @@ export class ProfileStore {
       let isLoss: number | null;
       let finishOrder: number | null = p.finishOrder;
 
-      if (isTwoPlayerForfeit && p.id === gs.donkeyPlayerId) {
-        // User-approved rule: 2-player opponent-exit forfeits count as a completed loss
+      if (isFinalTwoForfeit && p.id === gs.donkeyPlayerId) {
+        // Consistent final-two-player exit rule (2P–6P): exiting as one of the final 2 active players counts as a Donkey forfeit loss
         status = 'exited_forfeit';
         finishOrder = null;
         isWin = 0;
         isLoss = 1;
       } else if (p.removed) {
-        // 3+ player early exit / removal: abandoned, NOT counted as completed win or loss
+        // Earlier exit/removal when >2 active players remained: abandoned, NOT counted as completed win or loss
         status = 'exited_early';
         finishOrder = null;
         isWin = null;
@@ -768,13 +767,13 @@ export class ProfileStore {
 
     const completedAt = input.completedAt ?? Date.now();
     const startedAt = input.startedAt ?? completedAt;
-    const isTwoPlayerForfeit = input.playerCount === 2 && Boolean(input.yourRemoved && input.yourIsDonkey);
+    const isFinalTwoForfeit = Boolean(input.yourRemoved && input.yourIsDonkey);
 
     let participationStatus: ParticipationStatus;
     let isWin: number | null;
     let isLoss: number | null;
 
-    if (isTwoPlayerForfeit) {
+    if (isFinalTwoForfeit) {
       participationStatus = 'exited_forfeit';
       isWin = 0;
       isLoss = 1;

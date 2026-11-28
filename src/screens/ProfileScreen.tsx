@@ -259,11 +259,13 @@ const HistoryCard: React.FC<{
                       ? `#${s.finishOrder} Safe`
                       : s.isDonkey && !s.removed
                         ? 'Last Donkey'
-                        : s.removed
-                          ? 'Exited'
-                          : entry.status === 'ongoing'
-                            ? `${s.cardCount} cards`
-                            : '—'}
+                        : s.isDonkey && s.removed
+                          ? 'Donkey · Exited'
+                          : s.removed
+                            ? 'Exited'
+                            : entry.status === 'ongoing'
+                              ? `${s.cardCount} cards`
+                              : '—'}
                   </span>
                 </div>
               ))}

@@ -3188,6 +3188,195 @@ describe('Finish Game Behaviour for Safe Finishers & Private Room Protections', 
       manager.disposeAll();
     }
   });
+
+  it('ends a 4P online match immediately on final-two voluntary exit without confusing it with a prior safe Finish Game', () => {
+    const completedMatches: Array<{
+      roomCode: string;
+      donkeyId: string | null;
+      finishOrder: string[];
+    }> = [];
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+        onMatchCompleted: (room) => {
+          completedMatches.push({
+            roomCode: room.roomCode,
+            donkeyId: room.gameState?.donkeyPlayerId ?? null,
+            finishOrder: [...(room.gameState?.finishOrder ?? [])],
+          });
+        },
+      },
+      { cleanupIntervalMs: 0, botDelayMs: 5000, trickSuccessDelayMs: 5000, trickFailDelayMs: 5000 }
+    );
+
+    try {
+      const p1 = manager.createRoom({
+        playerName: 'Asha',
+        capacity: 4,
+        visibility: 'private',
+        turnTimerSeconds: 0,
+      });
+      assert.equal(p1.ok, true);
+      if (!p1.ok) return;
+
+      const p2 = manager.joinRoom({ roomCode: p1.room.roomCode, playerName: 'Dev' });
+      const p3 = manager.joinRoom({ roomCode: p1.room.roomCode, playerName: 'Maya' });
+      assert.equal(p2.ok && p3.ok, true);
+      if (!p2.ok || !p3.ok) return;
+
+      // Fill remaining seat with 1 AI bot and start 4P game (3 humans + 1 AI bot)
+      assert.equal(manager.addBot(p1.room.roomCode, p1.playerId).ok, true);
+      assert.equal(manager.startGame(p1.room.roomCode, p1.playerId).ok, true);
+      const room = manager.getRoom(p1.room.roomCode)!;
+      const gs = room.gameState!;
+      const botPlayer = gs.players.find((p) => p.type === 'bot')!;
+      assert.ok(botPlayer);
+
+      // P1 finishes safely (#1) and clicks Finish Game -> must NOT end the game or forfeit
+      const p1Game = gs.players.find((p) => p.id === p1.playerId)!;
+      const p2Game = gs.players.find((p) => p.id === p2.playerId)!;
+      const p3Game = gs.players.find((p) => p.id === p3.playerId)!;
+      gs.removedCards.push(...p1Game.hand, ...botPlayer.hand);
+      p1Game.hand = [];
+      p1Game.finished = true;
+      p1Game.finishOrder = 1;
+
+      // Bot also finishes safely (#2), leaving exactly 2 active humans: P2 and P3
+      botPlayer.hand = [];
+      botPlayer.finished = true;
+      botPlayer.finishOrder = 2;
+
+      gs.finishOrder = [p1.playerId, botPlayer.id];
+      gs.finishGroups = [[p1.playerId], [botPlayer.id]];
+      gs.isFirstTurnOfGame = false;
+      gs.currentTurnPlayerId = p2.playerId;
+      gs.currentTrick = {
+        trickNumber: 6,
+        ledSuit: null,
+        plays: [],
+        expectedPlayerIds: [p2.playerId, p3.playerId],
+      };
+
+      const safeFinish = manager.finishGameForSafePlayer(room.roomCode, p1.playerId);
+      assert.equal(safeFinish.ok, true);
+      if (!safeFinish.ok) return;
+      assert.equal(safeFinish.mode, 'in_progress');
+      assert.equal(room.status, 'playing');
+      assert.equal(completedMatches.length, 0);
+
+      // Now P2 voluntarily exits while competing as one of the final 2 active players
+      const exitRes = manager.voluntaryExitInGame(room.roomCode, p2.playerId);
+      assert.equal(exitRes.ok, true);
+      if (!exitRes.ok) return;
+
+      assert.equal(room.status, 'finished');
+      const finalGs = room.gameState!;
+      assert.equal(finalGs.phase, 'finished');
+      assert.equal(finalGs.donkeyPlayerId, p2.playerId);
+      const p1Final = finalGs.players.find((p) => p.id === p1.playerId)!;
+      const botFinal = finalGs.players.find((p) => p.id === botPlayer.id)!;
+      const p2Final = finalGs.players.find((p) => p.id === p2.playerId)!;
+      const p3Final = finalGs.players.find((p) => p.id === p3.playerId)!;
+      assert.equal(p1Final.finishOrder, 1);
+      assert.equal(p1Final.removed, false);
+      assert.equal(botFinal.finishOrder, 2);
+      assert.equal(p3Final.finished, true);
+      assert.equal(p3Final.finishOrder, 3);
+      assert.equal(p2Final.removed, true);
+      assert.equal(p2Final.finishOrder, null);
+
+      assert.equal(completedMatches.length, 1);
+      assert.equal(completedMatches[0].donkeyId, p2.playerId);
+      assert.deepEqual(completedMatches[0].finishOrder, [p1.playerId, botPlayer.id, p3.playerId]);
+
+      // Multiplayer view for remaining human P3 reflects synchronized finished state and ranks
+      const p3View = manager.buildClientView(room, p3.playerId);
+      assert.equal(p3View.status, 'finished');
+      assert.equal(p3View.gameState?.phase, 'finished');
+      assert.equal(p3View.gameState?.donkeyPlayerId, p2.playerId);
+      const p3InView = p3View.gameState!.players.find((p) => p.id === p3.playerId)!;
+      const p1InView = p3View.gameState!.players.find((p) => p.id === p1.playerId)!;
+      const p2InView = p3View.gameState!.players.find((p) => p.id === p2.playerId)!;
+      assert.equal(p1InView.finishOrder, 1);
+      assert.equal(p1InView.departedSafe, true);
+      assert.equal(p3InView.finishOrder, 3);
+      assert.equal(p2InView.removed, true);
+      assert.equal(p2InView.finishOrder, null);
+    } finally {
+      manager.disposeAll();
+    }
+  });
+
+  it('completes and records a 3P human-vs-bots online match when the sole human exits with 1 bot remaining', () => {
+    const completedMatches: Array<{
+      roomCode: string;
+      donkeyId: string | null;
+      finishOrder: string[];
+    }> = [];
+    const closedRooms: Array<{ roomCode: string; reason: string }> = [];
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: (roomCode, reason) => closedRooms.push({ roomCode, reason }),
+        onMatchCompleted: (room) => {
+          completedMatches.push({
+            roomCode: room.roomCode,
+            donkeyId: room.gameState?.donkeyPlayerId ?? null,
+            finishOrder: [...(room.gameState?.finishOrder ?? [])],
+          });
+        },
+      },
+      { cleanupIntervalMs: 0, botDelayMs: 5000, trickSuccessDelayMs: 5000, trickFailDelayMs: 5000 }
+    );
+
+    try {
+      const host = manager.createRoom({
+        playerName: 'SoloHuman',
+        capacity: 3,
+        visibility: 'private',
+        turnTimerSeconds: 0,
+      });
+      assert.equal(host.ok, true);
+      if (!host.ok) return;
+
+      assert.equal(manager.addBot(host.room.roomCode, host.playerId).ok, true);
+      assert.equal(manager.addBot(host.room.roomCode, host.playerId).ok, true);
+      assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
+      const room = manager.getRoom(host.room.roomCode)!;
+      const gs = room.gameState!;
+      const bots = gs.players.filter((p) => p.type === 'bot');
+      assert.equal(bots.length, 2);
+
+      // Bot 1 finished #1 safely; SoloHuman and Bot 2 remain active
+      gs.removedCards.push(...bots[0].hand);
+      bots[0].hand = [];
+      bots[0].finished = true;
+      bots[0].finishOrder = 1;
+      gs.finishOrder = [bots[0].id];
+      gs.finishGroups = [[bots[0].id]];
+      gs.isFirstTurnOfGame = false;
+      gs.currentTurnPlayerId = host.playerId;
+      gs.currentTrick = {
+        trickNumber: 4,
+        ledSuit: null,
+        plays: [],
+        expectedPlayerIds: [host.playerId, bots[1].id],
+      };
+
+      const exitRes = manager.voluntaryExitInGame(room.roomCode, host.playerId);
+      assert.equal(exitRes.ok, true);
+
+      assert.equal(completedMatches.length, 1, 'Match completion must be recorded before closing room');
+      assert.equal(completedMatches[0].donkeyId, host.playerId);
+      assert.deepEqual(completedMatches[0].finishOrder, [bots[0].id, bots[1].id]);
+      assert.equal(closedRooms.length, 1);
+    } finally {
+      manager.disposeAll();
+    }
+  });
 });
 
 

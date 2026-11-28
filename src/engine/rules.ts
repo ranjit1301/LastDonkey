@@ -628,15 +628,26 @@ export function removePlayerAndRedistribute(
     return { ok: false, error: 'Player is not active in this game.' };
   }
 
-  // 2-player match rule: when one player exits or is removed, no cards are redistributed;
-  // the exiting/removed player loses and the remaining active player immediately wins.
-  // 3+ player games continue using the existing redistribution & Last Donkey rules below.
-  if (state.players.length === 2) {
-    const winner = state.players.find((p) => p.id !== playerId && isPlayerActive(p)) ?? null;
+  const activePlayersBeforeExit = getActivePlayers(state.players);
+  const isFinalTwoVoluntaryExit =
+    reason === 'voluntary_exit' && activePlayersBeforeExit.length === 2;
+  const isTwoPlayerMissedTurnForfeit =
+    reason === 'missed_turns' &&
+    state.players.length === 2 &&
+    activePlayersBeforeExit.length === 2;
+
+  // Consistent final-two-player exit rule across 2P–6P games:
+  // Whenever exactly two active players remain and one voluntarily exits while still competing
+  // (or is removed for missed turns in a 2-player game), no cards are redistributed; the exiting
+  // player is declared the Donkey (loser), the remaining active player is declared Safe (winner),
+  // all previously secured ranks are preserved, and the game ends immediately.
+  if (isFinalTwoVoluntaryExit || isTwoPlayerMissedTurnForfeit) {
+    const winner = activePlayersBeforeExit.find((p) => p.id !== playerId) ?? null;
     const leftoverOnTable =
       state.phase === 'playing' ? state.currentTrick.plays.map((tp) => tp.card) : [];
+    const nextRank = state.finishOrder.length + 1;
 
-    const updatedTwoPlayerList: Player[] = state.players.map((p) => {
+    const updatedPlayersList: Player[] = state.players.map((p) => {
       if (p.id === playerId) {
         return {
           ...p,
@@ -652,7 +663,7 @@ export function removePlayerAndRedistribute(
           ...p,
           hand: [...p.hand],
           finished: true,
-          finishOrder: 1,
+          finishOrder: nextRank,
         };
       }
       return { ...p, hand: [...p.hand] };
@@ -674,7 +685,9 @@ export function removePlayerAndRedistribute(
     const endReason = winner
       ? reason === 'missed_turns'
         ? `${target.name} was removed after 3 consecutive missed turns and loses. ${winner.name} wins!`
-        : `${target.name} exited the game and loses. ${winner.name} wins!`
+        : state.players.length === 2
+          ? `${target.name} exited the game and loses. ${winner.name} wins!`
+          : `${target.name} exited with 2 active players remaining and is the Donkey. ${winner.name} finishes safe (#${nextRank})!`
       : 'No active players remain.';
 
     return {
@@ -682,10 +695,10 @@ export function removePlayerAndRedistribute(
       state: {
         ...state,
         phase: 'finished',
-        players: updatedTwoPlayerList,
+        players: updatedPlayersList,
         currentTurnPlayerId: null,
-        finishOrder: winner ? [winner.id] : state.finishOrder,
-        finishGroups: winner ? [[winner.id]] : state.finishGroups,
+        finishOrder: winner ? [...state.finishOrder, winner.id] : state.finishOrder,
+        finishGroups: winner ? [...state.finishGroups, [winner.id]] : state.finishGroups,
         removedCards: [...state.removedCards, ...leftoverOnTable],
         donkeyPlayerId: target.id,
         endReason,

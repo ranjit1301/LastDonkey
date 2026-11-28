@@ -443,6 +443,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     (p) => p.type === 'human' && p.id !== perspectivePlayer.id && !p.finished && !p.removed
   ).length;
   const isTwoPlayerMatch = players.length === 2;
+  const activePlayersCount = players.filter((p) => !p.finished && !p.removed).length;
+  const isFinalTwoActiveExit =
+    !perspectivePlayer.finished && !perspectivePlayer.removed && activePlayersCount === 2;
 
   // Close the Finish Game dialog automatically if the match ends naturally
   useEffect(() => {
@@ -1657,8 +1660,10 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 ? perspectivePlayer.finished
                   ? 'You have already secured a safe finishing position. Use Finish Game to view results without affecting remaining players, or leave the table now.'
                   : 'You are no longer active in this round. Leaving now will return you to the Welcome screen.'
-                : isTwoPlayerMatch
-                  ? 'In a 2-player game, exiting before finishing counts as a forfeit loss and your opponent wins immediately.'
+                : isFinalTwoActiveExit
+                  ? isTwoPlayerMatch
+                    ? 'In a 2-player game, exiting before finishing counts as a forfeit loss and your opponent wins immediately.'
+                    : 'Only 2 active players remain. Exiting now declares you the Donkey (loser) and awards Safe victory to the remaining active player immediately.'
                   : isPassAndPlay
                     ? `${perspectivePlayer.name}’s remaining cards will be shuffled and distributed clockwise among the remaining active players, and the match will continue for everyone else.`
                     : 'Your remaining cards will be shuffled and distributed clockwise among the remaining active players so the game can continue fairly.'}

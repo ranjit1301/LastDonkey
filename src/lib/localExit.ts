@@ -115,6 +115,22 @@ export function executeLocalVoluntaryExit(
     }
 
     const distributed = res.state.lastRedistribution?.cardsDistributedCount ?? 0;
+    if (res.state.phase === 'finished') {
+      return {
+        ok: true,
+        exitedPlayerId: humanSeat.id,
+        exitedPlayerName: humanSeat.name,
+        cardsDistributedCount: distributed,
+        nextState: res.state,
+        shouldLeaveToLobby: false,
+        shouldResetReveal: true,
+        toast: {
+          kind: 'info',
+          message: res.state.endReason ?? `${humanSeat.name} exited the game.`,
+        },
+      };
+    }
+
     return {
       ok: true,
       exitedPlayerId: humanSeat.id,

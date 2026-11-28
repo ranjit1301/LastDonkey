@@ -408,7 +408,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   animated={animationsActive}
                 />
                 <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-[#3A1414]/90 border border-[#F87171]/60 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#FECACA] shadow-sm">
-                  Exited · Lost
+                  {twoPlayerForfeitWinner ? 'Exited · Lost' : 'Donkey · Exited'}
                 </span>
               </div>
             ) : donkeyPlayer ? (
@@ -438,7 +438,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               {donkeyPlayer && isRemovedLoser
                 ? twoPlayerForfeitWinner
                   ? 'Match Won by Opponent Exit'
-                  : 'Player Exited'
+                  : 'Final-Two Exit · Last Donkey'
                 : donkeyPlayer
                   ? 'The Last Donkey Is'
                   : 'Simultaneous Finish'}
@@ -447,7 +447,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               {donkeyPlayer && isRemovedLoser
                 ? twoPlayerForfeitWinner
                   ? `${twoPlayerForfeitWinner.name} Wins!`
-                  : `${donkeyPlayer.name} Lost`
+                  : donkeyPlayer.name
                 : donkeyPlayer
                   ? donkeyPlayer.name
                   : 'No Donkey This Round'}
@@ -667,7 +667,11 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                     <span className="font-bold text-[#261E18] truncate">{donkeyPlayer.name}</span>
                   </div>
                   <span className="text-xs font-bold text-[#D95732] shrink-0 tabular-nums">
-                    {isRemovedLoser ? 'Exited · Lost' : `Donkey (${donkeyPlayer.hand.length})`}
+                    {isRemovedLoser
+                      ? twoPlayerForfeitWinner
+                        ? 'Exited · Lost'
+                        : 'Donkey · Exited'
+                      : `Donkey (${donkeyPlayer.hand.length})`}
                   </span>
                 </div>
               )}

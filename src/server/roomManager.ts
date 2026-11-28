@@ -1639,10 +1639,12 @@ export class RoomManager {
     }
 
     // AUD-013: Close ghost bot-only rooms if zero human seats remain (disconnected humans still keep room alive)
+    const isFinalTwoForfeitFinish =
+      res.state.phase === 'finished' && res.state.donkeyPlayerId === playerId;
     const remainingHumans = room.seats.filter((s) => s.type === 'human');
     if (remainingHumans.length === 0) {
-      // If a 2-player forfeit (or final exit) legitimately completed the match, persist it as Completed
-      // before closing the empty room so 2-player forfeit losses are recorded accurately!
+      // If a final-two forfeit (or final exit) legitimately completed the match, persist it as Completed
+      // before closing the empty room so forfeit losses & preserved ranks are recorded accurately!
       if (room.gameState.phase === 'finished') {
         room.status = 'finished';
         room.finishedAt = Date.now();
@@ -1652,7 +1654,9 @@ export class RoomManager {
       return {
         ok: true,
         reason: 'voluntary_exit',
-        message: 'Exited game between tricks.',
+        message: isFinalTwoForfeitFinish
+          ? (res.state.endReason ?? 'Exited game between tricks.')
+          : 'Exited game between tricks.',
       };
     }
 
@@ -1669,10 +1673,8 @@ export class RoomManager {
     }
 
     const redist = res.state.lastRedistribution;
-    const isTwoPlayerForfeitFinish =
-      res.state.players.length === 2 && res.state.phase === 'finished';
 
-    if (isTwoPlayerForfeitFinish) {
+    if (isFinalTwoForfeitFinish) {
       this.emitNote(
         room,
         'warning',
@@ -1690,7 +1692,7 @@ export class RoomManager {
     return {
       ok: true,
       reason: 'voluntary_exit',
-      message: isTwoPlayerForfeitFinish
+      message: isFinalTwoForfeitFinish
         ? (res.state.endReason ?? 'Exited game between tricks.')
         : redist
           ? `Exited between tricks. ${redist.cardsDistributedCount} cards redistributed clockwise.`
@@ -2013,12 +2015,12 @@ export class RoomManager {
         room.suspendedHostId = null;
         room.aiHostActive = true;
       }
-      const isTwoPlayerForfeitFinish =
-        res.state.players.length === 2 && res.state.phase === 'finished';
+      const isFinalTwoForfeitFinish =
+        res.state.phase === 'finished' && res.state.donkeyPlayerId === playerId;
       this.emitNote(
         room,
         'error',
-        isTwoPlayerForfeitFinish
+        isFinalTwoForfeitFinish
           ? (res.state.endReason ??
               `${player?.name ?? 'Player'} was removed after 3 consecutive missed turns and loses.`)
           : `${player?.name ?? 'Player'} was removed after 3 consecutive missed turns. Their ${res.redistribution?.cardsDistributedCount ?? 0} cards were redistributed clockwise.`

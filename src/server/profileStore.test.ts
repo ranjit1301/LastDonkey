@@ -494,4 +494,127 @@ describe('ProfileStore — Guest Profiles, Recovery Codes, Match History & Stats
     assert.equal(interruptedEntry.outcome, 'interrupted');
     assert.equal(interruptedEntry.donkeyName, null, 'Interrupted match must never fabricate a Donkey');
   });
+
+  it('records 4P online and Practice final-two voluntary exits as Donkey forfeit losses while preserving prior wins and excluding earlier >2 active exits', async () => {
+    const { store } = await createMemoryStore();
+    const p1 = await store.createGuestProfile({ nickname: 'Asha', avatarId: 'surili' });
+    const p2 = await store.createGuestProfile({ nickname: 'Babloo', avatarId: 'babloo-uncle' });
+    const p3 = await store.createGuestProfile({ nickname: 'Cara', avatarId: 'gappu' });
+    const p4 = await store.createGuestProfile({ nickname: 'Dev', avatarId: 'rocky-raja' });
+
+    // 4P Online match:
+    // - Asha finishes #1 on Trick 1
+    // - Babloo exits early while 3 active remain (Babloo, Cara, Dev) -> exited_early (excluded from win/loss)
+    // - Cara exits when only Cara & Dev remain active -> Cara = Donkey (exited_forfeit loss), Dev = #2 Safe (win)
+    let gs = createInitialGameState(
+      [
+        { id: 's1', name: 'Asha', type: 'human', avatarId: 'surili' },
+        { id: 's2', name: 'Babloo', type: 'human', avatarId: 'babloo-uncle' },
+        { id: 's3', name: 'Cara', type: 'human', avatarId: 'gappu' },
+        { id: 's4', name: 'Dev', type: 'human', avatarId: 'rocky-raja' },
+      ],
+      {
+        customHands: [
+          [makeCard('spades', 14)],
+          [makeCard('spades', 12), makeCard('hearts', 4)],
+          [makeCard('spades', 10), makeCard('clubs', 7)],
+          [makeCard('spades', 8), makeCard('diamonds', 9)],
+        ],
+      }
+    );
+
+    for (const [pid, cid] of [
+      ['s1', 'spades-14'],
+      ['s2', 'spades-12'],
+      ['s3', 'spades-10'],
+      ['s4', 'spades-8'],
+    ]) {
+      gs = (playCard(gs, pid, cid) as { ok: true; state: GameState }).state;
+    }
+    gs = continueAfterTrick(gs);
+
+    const earlyExit = removePlayerAndRedistribute(gs, 's2', 'voluntary_exit', () => 0);
+    assert.equal(earlyExit.ok, true);
+    if (!earlyExit.ok) return;
+    gs = earlyExit.state;
+
+    const finalTwoExit = removePlayerAndRedistribute(gs, 's3', 'voluntary_exit', () => 0);
+    assert.equal(finalTwoExit.ok, true);
+    if (!finalTwoExit.ok) return;
+
+    await store.recordMatchCompleted({
+      matchId: 'match_4p_final_two_forfeit',
+      mode: 'online',
+      roomCode: 'F2EXIT',
+      tableName: '4P Final Two Exit',
+      difficulty: 'medium',
+      gameState: finalTwoExit.state,
+      participantProfiles: new Map([
+        ['s1', p1.profile.playerId],
+        ['s2', p2.profile.playerId],
+        ['s3', p3.profile.playerId],
+        ['s4', p4.profile.playerId],
+      ]),
+      departedSafeIds: new Set(['s1']),
+    });
+
+    const ashaHist = await store.getProfileWithHistory(p1.profile.playerId);
+    const bablooHist = await store.getProfileWithHistory(p2.profile.playerId);
+    const caraHist = await store.getProfileWithHistory(p3.profile.playerId);
+    const devHist = await store.getProfileWithHistory(p4.profile.playerId);
+
+    // Asha (#1 departed safe) -> Win
+    assert.deepEqual(ashaHist?.onlineStats, { gamesPlayed: 1, wins: 1, losses: 0, winPercentage: 100 });
+    assert.equal(ashaHist?.completedGames[0].yourStatus, 'departed_safe');
+    assert.equal(ashaHist?.completedGames[0].yourFinishOrder, 1);
+
+    // Babloo (exited when 3 active remained) -> exited_early (excluded from win/loss stats)
+    assert.deepEqual(bablooHist?.onlineStats, { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 });
+    assert.equal(bablooHist?.completedGames[0].yourStatus, 'exited_early');
+    assert.equal(bablooHist?.completedGames[0].outcome, 'exited');
+
+    // Cara (exited when 2 active remained) -> exited_forfeit Loss!
+    assert.deepEqual(caraHist?.onlineStats, { gamesPlayed: 1, wins: 0, losses: 1, winPercentage: 0 });
+    assert.equal(caraHist?.completedGames[0].yourStatus, 'exited_forfeit');
+    assert.equal(caraHist?.completedGames[0].outcome, 'loss');
+
+    // Dev (remaining active player) -> Safe #2 Win!
+    assert.deepEqual(devHist?.onlineStats, { gamesPlayed: 1, wins: 1, losses: 0, winPercentage: 100 });
+    assert.equal(devHist?.completedGames[0].yourStatus, 'finished_safe');
+    assert.equal(devHist?.completedGames[0].yourFinishOrder, 2);
+
+    // 4P Practice vs Bots final-two forfeit also records as a Practice loss (separate from Online)
+    const practiceSubmit = await store.recordPracticeMatchCompleted(p4.profile.playerId, {
+      matchId: 'practice_4p_final_two_forfeit',
+      difficulty: 'easy',
+      playerCount: 4,
+      yourSeatPlayerId: 'human',
+      yourDisplayName: 'Dev',
+      yourAvatarId: 'rocky-raja',
+      yourFinishOrder: null,
+      yourIsDonkey: true,
+      yourRemoved: true,
+      donkeySeatPlayerId: 'human',
+      donkeyName: 'Dev',
+      endReason: 'Dev exited with 2 active players remaining and is the Donkey. Bot 3 finishes safe (#3)!',
+      tricksPlayed: 5,
+      standings: [
+        { seatPlayerId: 'b1', name: 'Bot 1', type: 'bot', finishOrder: 1, isDonkey: false, removed: false, departedSafe: false, cardCount: 0 },
+        { seatPlayerId: 'b2', name: 'Bot 2', type: 'bot', finishOrder: 2, isDonkey: false, removed: false, departedSafe: false, cardCount: 0 },
+        { seatPlayerId: 'b3', name: 'Bot 3', type: 'bot', finishOrder: 3, isDonkey: false, removed: false, departedSafe: false, cardCount: 2 },
+        { seatPlayerId: 'human', name: 'Dev', type: 'human', finishOrder: null, isDonkey: true, removed: true, departedSafe: false, cardCount: 0 },
+      ],
+    });
+    assert.equal(practiceSubmit.ok, true);
+
+    const devAfterPractice = await store.getProfileWithHistory(p4.profile.playerId);
+    assert.deepEqual(devAfterPractice?.practiceStats, { gamesPlayed: 1, wins: 0, losses: 1, winPercentage: 0 });
+    assert.deepEqual(devAfterPractice?.onlineStats, { gamesPlayed: 1, wins: 1, losses: 0, winPercentage: 100 });
+    const practiceEntry = devAfterPractice?.completedGames.find(
+      (g) => g.matchId === 'practice_4p_final_two_forfeit'
+    );
+    assert.equal(practiceEntry?.yourStatus, 'exited_forfeit');
+    assert.equal(practiceEntry?.outcome, 'loss');
+  });
 });
+
