@@ -3021,4 +3021,174 @@ describe('2-Player Online Exit / Removal & Guest Character Avatars', () => {
   });
 });
 
+describe('Finish Game Behaviour for Safe Finishers & Private Room Protections', () => {
+  it('auto-resolves remaining bots and completes the match when a safe-finished human clicks Finish Game with only bots left', () => {
+    const completedRooms: string[] = [];
+    const notifications: RoomNotification[] = [];
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: (_room, note) => notifications.push(note),
+        onRoomClosed: () => {},
+        onMatchCompleted: (room) => completedRooms.push(room.roomCode),
+      },
+      { cleanupIntervalMs: 0, botDelayMs: 5000, trickSuccessDelayMs: 5000, trickFailDelayMs: 5000 }
+    );
+
+    try {
+      const host = manager.createRoom({
+        playerName: 'Asha',
+        capacity: 3,
+        visibility: 'private',
+        turnTimerSeconds: 0,
+      });
+      assert.equal(host.ok, true);
+      if (!host.ok) return;
+
+      // Private room must NEVER appear in public room directory
+      assert.equal(
+        manager.getPublicRooms().some((r) => r.roomCode === host.room.roomCode),
+        false
+      );
+
+      assert.equal(manager.addBot(host.room.roomCode, host.playerId).ok, true);
+      assert.equal(manager.addBot(host.room.roomCode, host.playerId).ok, true);
+      assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
+
+      const room = manager.getRoom(host.room.roomCode)!;
+      const gs = room.gameState!;
+
+      // Before securing a safe position, Finish Game MUST be rejected
+      const blocked = manager.finishGameForSafePlayer(room.roomCode, host.playerId);
+      assert.equal(blocked.ok, false);
+
+      // Simulate Host having officially finished #1 safely with 0 cards while 2 bots remain active
+      const hostPlayer = gs.players.find((p) => p.id === host.playerId)!;
+      const bots = gs.players.filter((p) => p.type === 'bot');
+      bots[0].hand.push(...hostPlayer.hand);
+      hostPlayer.hand = [];
+      hostPlayer.finished = true;
+      hostPlayer.finishOrder = 1;
+      gs.finishOrder = [host.playerId];
+      gs.finishGroups = [[host.playerId]];
+      gs.isFirstTurnOfGame = false;
+      gs.currentTurnPlayerId = bots[0].id;
+      gs.currentTrick = {
+        trickNumber: 2,
+        ledSuit: null,
+        plays: [],
+        expectedPlayerIds: bots.map((b) => b.id),
+      };
+
+      const finishRes = manager.finishGameForSafePlayer(room.roomCode, host.playerId);
+      assert.equal(finishRes.ok, true, finishRes.ok ? '' : finishRes.error);
+      if (!finishRes.ok) return;
+
+      assert.equal(finishRes.mode, 'completed');
+      assert.equal(finishRes.snapshot.matchStatus, 'completed');
+      assert.equal(finishRes.snapshot.yourFinishOrder, 1);
+      assert.ok(
+        finishRes.snapshot.donkeySeatPlayerId &&
+          finishRes.snapshot.donkeySeatPlayerId !== host.playerId,
+        'One of the remaining bots must be declared Donkey'
+      );
+      assert.equal(room.status, 'finished');
+      assert.equal(completedRooms.includes(room.roomCode), true);
+    } finally {
+      manager.disposeAll();
+    }
+  });
+
+  it('detaches a safe-finished player gracefully when other humans remain, locks rank #1, emits zero abandonment wording, and lets remaining humans continue', () => {
+    const departedSafeEvents: Array<{ roomCode: string; playerId: string; finishOrder: number }> =
+      [];
+    const notifications: RoomNotification[] = [];
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: (_room, note) => notifications.push(note),
+        onRoomClosed: () => {},
+        onPlayerDepartedSafe: (room, playerId, finishOrder) =>
+          departedSafeEvents.push({ roomCode: room.roomCode, playerId, finishOrder }),
+      },
+      { cleanupIntervalMs: 0, botDelayMs: 5000, trickSuccessDelayMs: 5000, trickFailDelayMs: 5000 }
+    );
+
+    try {
+      const p1 = manager.createRoom({
+        playerName: 'Asha',
+        capacity: 3,
+        visibility: 'private',
+        turnTimerSeconds: 0,
+      });
+      assert.equal(p1.ok, true);
+      if (!p1.ok) return;
+
+      const p2 = manager.joinRoom({ roomCode: p1.room.roomCode, playerName: 'Dev' });
+      const p3 = manager.joinRoom({ roomCode: p1.room.roomCode, playerName: 'Maya' });
+      assert.equal(p2.ok && p3.ok, true);
+      if (!p2.ok || !p3.ok) return;
+
+      assert.equal(manager.startGame(p1.room.roomCode, p1.playerId).ok, true);
+      const room = manager.getRoom(p1.room.roomCode)!;
+      const gs = room.gameState!;
+
+      // Mark P1 officially finished #1 safely while P2 & P3 continue
+      const p1Game = gs.players.find((p) => p.id === p1.playerId)!;
+      const p2Game = gs.players.find((p) => p.id === p2.playerId)!;
+      p2Game.hand.push(...p1Game.hand);
+      p1Game.hand = [];
+      p1Game.finished = true;
+      p1Game.finishOrder = 1;
+      gs.finishOrder = [p1.playerId];
+      gs.finishGroups = [[p1.playerId]];
+      gs.isFirstTurnOfGame = false;
+      gs.currentTurnPlayerId = p2.playerId;
+      gs.currentTrick = {
+        trickNumber: 2,
+        ledSuit: null,
+        plays: [],
+        expectedPlayerIds: [p2.playerId, p3.playerId],
+      };
+
+      const notesBefore = notifications.length;
+      const res = manager.finishGameForSafePlayer(room.roomCode, p1.playerId);
+      assert.equal(res.ok, true, res.ok ? '' : res.error);
+      if (!res.ok) return;
+
+      assert.equal(res.mode, 'in_progress');
+      assert.equal(res.snapshot.matchStatus, 'ongoing');
+      assert.equal(res.snapshot.yourFinishOrder, 1);
+      assert.equal(room.status, 'playing');
+      assert.equal(room.departedSafePlayerIds.has(p1.playerId), true);
+      assert.equal(departedSafeEvents.length, 1);
+      assert.equal(departedSafeEvents[0].finishOrder, 1);
+
+      // Must NEVER emit "Player Left", "User Exited", or "Left in Middle" messages
+      const newNotes = notifications.slice(notesBefore);
+      for (const n of newNotes) {
+        assert.equal(/player left|user exited|left in middle|abandoned/i.test(n.message), false);
+      }
+
+      // Remaining players see P1 as finished #1 and departedSafe, NOT removed
+      const p2View = manager.buildClientView(room, p2.playerId);
+      const p1InView = p2View.gameState!.players.find((p) => p.id === p1.playerId)!;
+      assert.equal(p1InView.finished, true);
+      assert.equal(p1InView.finishOrder, 1);
+      assert.equal(p1InView.removed, false);
+      assert.equal(p1InView.departedSafe, true);
+
+      // Remaining humans can continue playing their legal cards normally
+      const p2Self = p2View.gameState!.players.find((p) => p.id === p2.playerId)!;
+      const legalCard = p2Self.hand?.[0];
+      assert.ok(legalCard);
+      const playRes = manager.playCardAction(room.roomCode, p2.playerId, legalCard.id);
+      assert.equal(playRes.ok, true);
+    } finally {
+      manager.disposeAll();
+    }
+  });
+});
+
+
 

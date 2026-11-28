@@ -3,6 +3,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
+import { isDifficultyMode } from './src/engine/index.ts';
+import { createLastDonkeyDb } from './src/server/db.ts';
+import { ProfileStore, type MatchStandingEntry } from './src/server/profileStore.ts';
 import { createMultiplayerRuntime } from './src/server/wsHandler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -22,12 +25,60 @@ function resolveTrustProxy(raw: string | undefined, prod: boolean): boolean | nu
   return prod ? 1 : false;
 }
 
-const runtime = createMultiplayerRuntime();
+const db = createLastDonkeyDb();
+const profileStore = new ProfileStore(db);
+const runtime = createMultiplayerRuntime({ profileStore });
 const { roomManager } = runtime;
 const startedAtMs = Date.now();
 let isShuttingDown = false;
 
+function createIpRateLimiter(opts: {
+  windowMs: number;
+  maxRequests: number;
+  maxTrackedIps?: number;
+}) {
+  const hits = new Map<string, number[]>();
+  const maxTracked = opts.maxTrackedIps ?? 2000;
+  return (req: express.Request): boolean => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const recent = (hits.get(clientIp) ?? []).filter((ts) => now - ts < opts.windowMs);
+    if (recent.length >= opts.maxRequests) {
+      hits.set(clientIp, recent);
+      return false;
+    }
+    recent.push(now);
+    hits.set(clientIp, recent);
+    if (hits.size > maxTracked) {
+      const oldestIp = hits.keys().next().value;
+      if (oldestIp) hits.delete(oldestIp);
+    }
+    return true;
+  };
+}
+
+function parseProfileBearer(req: express.Request): { playerId: string; secret: string } | null {
+  const auth = req.header('authorization');
+  if (!auth || !auth.startsWith('Bearer ')) return null;
+  const token = auth.slice('Bearer '.length).trim();
+  const sep = token.indexOf(':');
+  if (sep <= 0 || sep >= token.length - 1) return null;
+  const playerId = token.slice(0, sep).trim();
+  const secret = token.slice(sep + 1).trim();
+  if (!playerId || !secret) return null;
+  return { playerId, secret };
+}
+
 async function startServer() {
+  await db.init();
+  const interruptedCount = await profileStore.markInterruptedOngoingMatchesOnStartup();
+  if (interruptedCount > 0) {
+    console.log(
+      `[server] Marked ${interruptedCount} stale ongoing online match(es) as interrupted on startup.`
+    );
+  }
+  console.log(`[server] Persistence ready (${db.dialectLabel}).`);
+
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY, isProduction));
@@ -67,33 +118,20 @@ async function startServer() {
     res.json({ rooms: roomManager.getPublicRooms() });
   });
 
-  // Lightweight bounded per-IP sliding-window rate limiter for room validation
-  const validateRateMap = new Map<string, number[]>();
-  const VALIDATE_WINDOW_MS = 60_000;
-  const VALIDATE_MAX_PER_WINDOW = 30;
-  const VALIDATE_MAX_TRACKED_IPS = 2000;
+  const allowValidate = createIpRateLimiter({ windowMs: 60_000, maxRequests: 30 });
+  const allowGuestCreate = createIpRateLimiter({ windowMs: 60_000, maxRequests: 15 });
+  const allowRecovery = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 6 });
+  const allowPracticeSave = createIpRateLimiter({ windowMs: 60_000, maxRequests: 30 });
 
   // Validate room code or invitation link before joining (works even when user isn't logged in)
   app.get('/api/rooms/validate', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
-    const recent = (validateRateMap.get(clientIp) ?? []).filter(
-      (ts) => now - ts < VALIDATE_WINDOW_MS
-    );
-    if (recent.length >= VALIDATE_MAX_PER_WINDOW) {
-      validateRateMap.set(clientIp, recent);
+    if (!allowValidate(req)) {
       res.status(429).json({
         ok: false,
         error: 'Too many room validation requests. Please wait a moment.',
       });
       return;
-    }
-    recent.push(now);
-    validateRateMap.set(clientIp, recent);
-    if (validateRateMap.size > VALIDATE_MAX_TRACKED_IPS) {
-      const oldestIp = validateRateMap.keys().next().value;
-      if (oldestIp) validateRateMap.delete(oldestIp);
     }
 
     const code = typeof req.query.code === 'string' ? req.query.code : '';
@@ -108,6 +146,190 @@ async function startServer() {
       return;
     }
     res.json(result);
+  });
+
+  // =========================================================================
+  // PLAYER PROFILES & GAME HISTORY REST API (Guest-first + Recovery Codes)
+  // =========================================================================
+
+  const requireAuthenticatedProfile = async (
+    req: express.Request,
+    res: express.Response
+  ): Promise<string | null> => {
+    const creds = parseProfileBearer(req);
+    if (!creds) {
+      res.status(401).json({ ok: false, error: 'Missing profile credentials.' });
+      return null;
+    }
+    const profile = await profileStore.authenticateProfile(creds.playerId, creds.secret);
+    if (!profile) {
+      res.status(401).json({ ok: false, error: 'Invalid or expired profile credentials.' });
+      return null;
+    }
+    return profile.playerId;
+  };
+
+  app.post('/api/profile/guest', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowGuestCreate(req)) {
+        res.status(429).json({
+          ok: false,
+          error: 'Too many guest profile requests. Please wait a moment.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const created = await profileStore.createGuestProfile({
+        nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
+        avatarId: typeof body.avatarId === 'string' ? body.avatarId : undefined,
+      });
+      res.status(201).json({ ok: true, ...created });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/profile/me', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const data = await profileStore.getProfileWithHistory(playerId);
+      if (!data) {
+        res.status(404).json({ ok: false, error: 'Profile not found.' });
+        return;
+      }
+      res.json({ ok: true, ...data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.patch('/api/profile/me', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const updated = await profileStore.updateProfile(playerId, {
+        nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
+        avatarId: typeof body.avatarId === 'string' ? body.avatarId : undefined,
+      });
+      if (!updated.ok) {
+        res.status(400).json(updated);
+        return;
+      }
+      res.json({ ok: true, profile: updated.profile });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/profile/recovery-code/rotate', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const rotated = await profileStore.rotateRecoveryCode(playerId);
+      if (!rotated.ok) {
+        res.status(400).json(rotated);
+        return;
+      }
+      res.json(rotated);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/profile/recover', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowRecovery(req)) {
+        res.status(429).json({
+          ok: false,
+          error: 'Too many recovery attempts. Please wait 15 minutes before trying again.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const code = typeof body.recoveryCode === 'string' ? body.recoveryCode : '';
+      const recovered = await profileStore.recoverProfileByCode(code);
+      if (!recovered.ok) {
+        res.status(400).json(recovered);
+        return;
+      }
+      res.json({ ok: true, ...recovered.result });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/matches/:matchId', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const matchId = typeof req.params.matchId === 'string' ? req.params.matchId : '';
+      const summary = await profileStore.getMatchSummaryForPlayer(matchId, playerId);
+      if (!summary) {
+        res.status(404).json({ ok: false, error: 'Match not found.' });
+        return;
+      }
+      res.json({ ok: true, match: summary });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/matches/practice', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowPracticeSave(req)) {
+        res.status(429).json({
+          ok: false,
+          error: 'Too many match save requests. Please wait a moment.',
+        });
+        return;
+      }
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const difficulty = isDifficultyMode(body.difficulty) ? body.difficulty : 'easy';
+      const standings = Array.isArray(body.standings)
+        ? (body.standings as MatchStandingEntry[])
+        : [];
+      const saved = await profileStore.recordPracticeMatchCompleted(playerId, {
+        matchId: typeof body.matchId === 'string' ? body.matchId : '',
+        difficulty,
+        playerCount: Number(body.playerCount),
+        yourSeatPlayerId: typeof body.yourSeatPlayerId === 'string' ? body.yourSeatPlayerId : 'p1',
+        yourDisplayName: typeof body.yourDisplayName === 'string' ? body.yourDisplayName : 'You',
+        yourAvatarId: typeof body.yourAvatarId === 'string' ? body.yourAvatarId : null,
+        yourFinishOrder:
+          typeof body.yourFinishOrder === 'number' && Number.isInteger(body.yourFinishOrder)
+            ? body.yourFinishOrder
+            : null,
+        yourIsDonkey: Boolean(body.yourIsDonkey),
+        yourRemoved: Boolean(body.yourRemoved),
+        donkeySeatPlayerId:
+          typeof body.donkeySeatPlayerId === 'string' ? body.donkeySeatPlayerId : null,
+        donkeyName: typeof body.donkeyName === 'string' ? body.donkeyName : null,
+        endReason: typeof body.endReason === 'string' ? body.endReason : null,
+        tricksPlayed: Number(body.tricksPlayed ?? 0),
+        standings,
+        startedAt: typeof body.startedAt === 'number' ? body.startedAt : undefined,
+        completedAt: typeof body.completedAt === 'number' ? body.completedAt : undefined,
+      });
+      if (!saved.ok) {
+        res.status(400).json(saved);
+        return;
+      }
+      res.status(201).json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // Return clean JSON 404 for unknown API paths instead of falling through to index.html
@@ -294,6 +516,7 @@ async function startServer() {
 
     runtime.dispose();
     wss.close();
+    db.close();
 
     const forceExitTimer = setTimeout(() => {
       console.error('[server] Forced exit after graceful shutdown timeout.');

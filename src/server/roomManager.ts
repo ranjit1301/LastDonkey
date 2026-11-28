@@ -10,6 +10,7 @@ import {
   markPlayerConnection,
   playCard,
   removePlayerAndRedistribute,
+  resolveRemainingBotMatch,
   type DifficultyMode,
   type GameState,
   type PlayerConfig,
@@ -25,6 +26,8 @@ import { derivePlayerExpressionStates } from '../lib/facialExpressions.ts';
 import type {
   ClientGameStateView,
   ClientRoomState,
+  FinishedGameSnapshot,
+  FinishedGameStanding,
   PendingHostTransfer,
   PublicRoomSummary,
   RematchState,
@@ -76,6 +79,11 @@ export interface InternalRoom {
   vacancyExpiresAt: number | null;
   seats: RoomSeat[];
   sessionTokens: Map<string, string>; // sessionToken -> playerId
+  seatProfileIds: Map<string, string>; // seatPlayerId -> permanent profilePlayerId
+  matchId: string | null;
+  matchStartedAt: number | null;
+  matchParticipantProfiles: Map<string, string>; // snapshotted at match start
+  departedSafePlayerIds: Set<string>;
   removedPlayerIds: Set<string>;
   gameState: GameState | null;
   rematch: RematchState | null;
@@ -99,6 +107,10 @@ export interface RoomEventSink {
   onPlayerKicked?: (roomCode: string, playerId: string, reason: string) => void;
   onRoomCodeChanged?: (oldCode: string, newCode: string, room: InternalRoom) => void;
   onPlayerDetached?: (roomCode: string, playerId: string, reason: string) => void;
+  onMatchStarted?: (room: InternalRoom) => void;
+  onPlayerDepartedSafe?: (room: InternalRoom, playerId: string, finishOrder: number) => void;
+  onMatchCompleted?: (room: InternalRoom) => void;
+  onMatchAbandoned?: (room: InternalRoom, reason: string) => void;
 }
 
 export interface RoomManagerOptions {
@@ -444,6 +456,7 @@ export class RoomManager {
             connected: p.connected,
             consecutiveMissedTurns: p.consecutiveMissedTurns,
             avatarColor: p.avatarColor,
+            departedSafe: room.departedSafePlayerIds.has(p.id),
             ...((p.avatarId ?? p.botAvatarId)
               ? {
                   avatarId: p.avatarId ?? p.botAvatarId,
@@ -474,6 +487,7 @@ export class RoomManager {
       gameState: sanitizedGame,
       rematch: room.rematch ? { ...room.rematch, votes: { ...room.rematch.votes } } : null,
       yourPlayerId: viewerPlayerId,
+      matchId: room.matchId,
       removedFromOngoingGame: room.removedPlayerIds.has(viewerPlayerId),
       closeReason: room.closeReason,
     };
@@ -488,6 +502,7 @@ export class RoomManager {
     difficulty?: DifficultyMode;
     avatarId?: string;
     savedAvatarId?: string;
+    profilePlayerId?: string;
   }):
     | { ok: true; room: InternalRoom; playerId: string; sessionToken: string }
     | { ok: false; error: string } {
@@ -566,6 +581,13 @@ export class RoomManager {
       vacancyExpiresAt: null,
       seats: [seat],
       sessionTokens: new Map([[sessionToken, playerId]]),
+      seatProfileIds: params.profilePlayerId
+        ? new Map([[playerId, params.profilePlayerId]])
+        : new Map(),
+      matchId: null,
+      matchStartedAt: null,
+      matchParticipantProfiles: new Map(),
+      departedSafePlayerIds: new Set(),
       removedPlayerIds: new Set(),
       gameState: null,
       rematch: null,
@@ -592,6 +614,7 @@ export class RoomManager {
     inviteToken?: string;
     avatarId?: string;
     savedAvatarId?: string;
+    profilePlayerId?: string;
   }):
     | { ok: true; room: InternalRoom; playerId: string; sessionToken: string }
     | { ok: false; error: string } {
@@ -643,6 +666,9 @@ export class RoomManager {
 
     room.seats.push(seat);
     room.sessionTokens.set(sessionToken, playerId);
+    if (params.profilePlayerId) {
+      room.seatProfileIds.set(playerId, params.profilePlayerId);
+    }
     this.touchRoom(room);
 
     // Clear public vacancy timeout if a replacement joined!
@@ -1318,9 +1344,13 @@ export class RoomManager {
   }
 
   private closeRoom(room: InternalRoom, reason: string): void {
+    const wasPlayingMatch = room.status === 'playing' && Boolean(room.matchId);
     this.clearAllTimers(room);
     room.status = 'closed';
     room.closeReason = reason;
+    if (wasPlayingMatch) {
+      this.sink.onMatchAbandoned?.(room, reason);
+    }
     const memberIds = room.seats.map((s) => s.playerId);
     this.rooms.delete(room.roomCode);
     this.recordExpiredCode(room.roomCode);
@@ -1408,9 +1438,19 @@ export class RoomManager {
     room.seats = seatsToPlay;
     room.capacity = seatsToPlay.length;
     room.removedPlayerIds.clear();
+    room.departedSafePlayerIds.clear();
     room.rematch = null;
     room.status = 'playing';
     room.finishedAt = null;
+    room.matchId = crypto.randomUUID();
+    room.matchStartedAt = Date.now();
+    room.matchParticipantProfiles = new Map();
+    for (const s of seatsToPlay) {
+      const pid = room.seatProfileIds.get(s.playerId);
+      if (pid) {
+        room.matchParticipantProfiles.set(s.playerId, pid);
+      }
+    }
     this.touchRoom(room);
 
     for (const excluded of excludedSeats) {
@@ -1447,6 +1487,7 @@ export class RoomManager {
       }
     }
 
+    this.sink.onMatchStarted?.(room);
     this.emitNote(room, 'success', 'Cards dealt! Game started — Ace of Spades leads.');
     this.sink.onRoomUpdated(room);
     this.scheduleNextServerStep(room);
@@ -1600,6 +1641,13 @@ export class RoomManager {
     // AUD-013: Close ghost bot-only rooms if zero human seats remain (disconnected humans still keep room alive)
     const remainingHumans = room.seats.filter((s) => s.type === 'human');
     if (remainingHumans.length === 0) {
+      // If a 2-player forfeit (or final exit) legitimately completed the match, persist it as Completed
+      // before closing the empty room so 2-player forfeit losses are recorded accurately!
+      if (room.gameState.phase === 'finished') {
+        room.status = 'finished';
+        room.finishedAt = Date.now();
+        this.sink.onMatchCompleted?.(room);
+      }
       this.closeRoom(room, 'All human players left the game.');
       return {
         ok: true,
@@ -1650,6 +1698,177 @@ export class RoomManager {
     };
   }
 
+  private buildFinishedGameStandings(room: InternalRoom): FinishedGameStanding[] {
+    if (!room.gameState) return [];
+    const gs = room.gameState;
+    return gs.players
+      .map((p) => ({
+        seatPlayerId: p.id,
+        name: p.name,
+        type: p.type,
+        avatarId: p.avatarId ?? p.botAvatarId,
+        avatarColor: p.avatarColor,
+        finishOrder: p.finishOrder,
+        isDonkey: gs.donkeyPlayerId === p.id,
+        removed: p.removed,
+        departedSafe: room.departedSafePlayerIds.has(p.id),
+        cardCount: p.hand.length,
+      }))
+      .sort((a, b) => {
+        const rankWeight = (entry: FinishedGameStanding): number => {
+          if (entry.finishOrder !== null) return entry.finishOrder;
+          if (entry.isDonkey && !entry.removed) return 100;
+          if (entry.isDonkey && entry.removed) return 101;
+          if (entry.removed) return 102;
+          return 50;
+        };
+        const diff = rankWeight(a) - rankWeight(b);
+        if (diff !== 0) return diff;
+        return a.name.localeCompare(b.name);
+      });
+  }
+
+  /**
+   * Graceful Finish Game action strictly for players who have ALREADY secured a safe finishing position:
+   * - Locks their achieved finishOrder.
+   * - Never treats them as abandoned or lost.
+   * - If only bots remain active, auto-resolves the remaining game using existing rules so one bot becomes Donkey.
+   * - If other human players remain active, detaches this player cleanly without "Player Left" / "User Exited" / "Left in Middle" messaging,
+   *   and lets the remaining humans continue playing normally until final completion.
+   */
+  public finishGameForSafePlayer(
+    roomCode: string,
+    playerId: string
+  ):
+    | { ok: true; mode: 'completed' | 'in_progress'; snapshot: FinishedGameSnapshot }
+    | { ok: false; error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status !== 'playing' || !room.gameState) {
+      return { ok: false, error: 'No active game in progress.' };
+    }
+
+    const gamePlayer = room.gameState.players.find((p) => p.id === playerId);
+    if (
+      !gamePlayer ||
+      !gamePlayer.finished ||
+      gamePlayer.hand.length > 0 ||
+      gamePlayer.removed ||
+      gamePlayer.finishOrder === null
+    ) {
+      return {
+        ok: false,
+        error: 'Finish Game is only available after you have secured a safe finishing position.',
+      };
+    }
+
+    const lockedFinishOrder = gamePlayer.finishOrder;
+    const remainingActiveHumans = room.gameState.players.filter(
+      (p) => p.type === 'human' && p.id !== playerId && !p.finished && !p.removed
+    );
+
+    // Case 1: Only bots remain actively playing — auto-resolve immediately using real Last Donkey rules!
+    if (remainingActiveHumans.length === 0) {
+      const resolved = resolveRemainingBotMatch(room.gameState, this.opts.rng);
+      if (!resolved.ok) return resolved;
+
+      this.clearTurnAndBotTimers(room);
+      if (room.trickTimer) {
+        clearTimeout(room.trickTimer);
+        room.trickTimer = undefined;
+      }
+
+      room.gameState = resolved.state;
+      room.status = 'finished';
+      room.finishedAt = Date.now();
+      this.touchRoom(room);
+
+      const donkey = room.gameState.players.find(
+        (p) => p.id === room.gameState?.donkeyPlayerId
+      );
+      this.sink.onMatchCompleted?.(room);
+      this.emitNote(
+        room,
+        'info',
+        donkey
+          ? `Game Over! ${donkey.name} is the Last Donkey.`
+          : 'Game Over! All remaining players finished simultaneously.'
+      );
+      this.sink.onRoomUpdated(room);
+
+      const viewerState = this.buildClientView(room, playerId);
+      const snapshot: FinishedGameSnapshot = {
+        matchId: room.matchId,
+        roomCode: room.roomCode,
+        tableName: room.tableName,
+        difficulty: room.difficulty,
+        matchStatus: 'completed',
+        yourSeatPlayerId: playerId,
+        yourName: gamePlayer.name,
+        yourAvatarId: gamePlayer.avatarId ?? gamePlayer.botAvatarId,
+        yourFinishOrder: lockedFinishOrder,
+        donkeySeatPlayerId: donkey ? donkey.id : null,
+        donkeyName: donkey ? donkey.name : null,
+        endReason: room.gameState.endReason,
+        tricksPlayed: room.gameState.trickHistory.length,
+        standings: this.buildFinishedGameStandings(room),
+        gameState: viewerState.gameState,
+      };
+      return { ok: true, mode: 'completed', snapshot };
+    }
+
+    // Case 2: Other human players are still actively playing — detach gracefully & keep match ongoing!
+    room.departedSafePlayerIds.add(playerId);
+    const seatIdx = room.seats.findIndex((s) => s.playerId === playerId);
+    if (seatIdx >= 0) {
+      room.seats.splice(seatIdx, 1);
+    }
+    this.revokePlayerTokens(room, playerId);
+    this.touchRoom(room);
+
+    if (
+      room.pendingHostTransfer &&
+      (room.pendingHostTransfer.fromPlayerId === playerId ||
+        room.pendingHostTransfer.toPlayerId === playerId)
+    ) {
+      room.pendingHostTransfer = null;
+    }
+
+    // Preserve finished & finishOrder untouched; mark socket connection false without flagging removed
+    room.gameState = markPlayerConnection(room.gameState, playerId, false);
+
+    // If the safe-finishing player was the room host, hand room controls smoothly to AI Room Host
+    // without using "Player Left" / "User Exited" / "Left in Middle" language.
+    if (room.hostPlayerId === playerId || room.suspendedHostId === playerId) {
+      room.hostPlayerId = null;
+      room.suspendedHostId = null;
+      room.aiHostActive = true;
+      this.emitNote(room, 'info', 'AI Room Host is now managing the room.');
+    }
+
+    this.sink.onPlayerDepartedSafe?.(room, playerId, lockedFinishOrder);
+    this.sink.onRoomUpdated(room);
+
+    const snapshot: FinishedGameSnapshot = {
+      matchId: room.matchId,
+      roomCode: room.roomCode,
+      tableName: room.tableName,
+      difficulty: room.difficulty,
+      matchStatus: 'ongoing',
+      yourSeatPlayerId: playerId,
+      yourName: gamePlayer.name,
+      yourAvatarId: gamePlayer.avatarId ?? gamePlayer.botAvatarId,
+      yourFinishOrder: lockedFinishOrder,
+      donkeySeatPlayerId: null,
+      donkeyName: null,
+      endReason: null,
+      tricksPlayed: room.gameState.trickHistory.length,
+      standings: this.buildFinishedGameStandings(room),
+      gameState: null,
+    };
+
+    return { ok: true, mode: 'in_progress', snapshot };
+  }
+
   private clearTurnAndBotTimers(room: InternalRoom): void {
     if (room.turnTimer) clearTimeout(room.turnTimer);
     if (room.botTimer) clearTimeout(room.botTimer);
@@ -1670,6 +1889,7 @@ export class RoomManager {
       }
       room.status = 'finished';
       room.finishedAt = Date.now();
+      this.sink.onMatchCompleted?.(room);
       const donkey = room.gameState.players.find((p) => p.id === room.gameState?.donkeyPlayerId);
       this.emitNote(
         room,

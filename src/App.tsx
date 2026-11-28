@@ -13,6 +13,7 @@ import {
   formatCard,
   handleMissedTurn,
   playCard,
+  resolveRemainingBotMatch,
   type GameState,
 } from './engine';
 import { executeLocalVoluntaryExit } from './lib/localExit';
@@ -30,6 +31,12 @@ import {
 } from './lib/multiplayerClient';
 import { MultiTabSessionCoordinator } from './lib/multiTabSession';
 import {
+  ensureGuestProfile,
+  getProfileAuthCredentials,
+  submitPracticeMatch,
+  updateMyProfile,
+} from './lib/profileClient';
+import {
   buildDefaultPlayers,
   generateRoomCode,
   getBotDelayMs,
@@ -41,17 +48,31 @@ import {
   type AppSettings,
   type LocalLobbyConfig,
 } from './lib/settings';
-import type { ClientRoomState, RoomNotification } from './server/roomTypes';
+import type { ProfileWithHistory } from './server/profileStore';
+import type {
+  ClientRoomState,
+  FinishedGameSnapshot,
+  RoomNotification,
+} from './server/roomTypes';
 import { CardTableScreen } from './screens/CardTableScreen';
 import { CreateGameScreen, type CreateRoomMode } from './screens/CreateGameScreen';
 import { GameLobbyScreen } from './screens/GameLobbyScreen';
 import { GameResultsScreen } from './screens/GameResultsScreen';
 import { HowToPlayScreen } from './screens/HowToPlayScreen';
+import { ProfileScreen } from './screens/ProfileScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { WelcomeScreen } from './screens/WelcomeScreen';
 
-type AppScreen = 'welcome' | 'create' | 'lobby' | 'table' | 'results' | 'rules' | 'settings';
+type AppScreen =
+  | 'welcome'
+  | 'create'
+  | 'lobby'
+  | 'table'
+  | 'results'
+  | 'rules'
+  | 'settings'
+  | 'profile';
 
 interface MultiTabConflictState {
   mode: 'duplicate_detected' | 'superseded';
@@ -99,6 +120,13 @@ export default function App() {
   const [localGame, setLocalGame] = useState<GameState | null>(null);
   const [practiceEndedEarly, setPracticeEndedEarly] = useState(false);
 
+  // Guest-first Player Profile & Game History state
+  const [profileData, setProfileData] = useState<ProfileWithHistory | null>(null);
+  const [profileRecoveryCode, setProfileRecoveryCode] = useState<string | undefined>(undefined);
+  const [departedSafeSnapshot, setDepartedSafeSnapshot] = useState<FinishedGameSnapshot | null>(
+    null
+  );
+
   // Authoritative Online Multiplayer state
   const [onlineRoom, setOnlineRoom] = useState<ClientRoomState | null>(null);
   const [connectionInfo, setConnectionInfo] = useState<ConnectionStatusInfo>({
@@ -119,6 +147,11 @@ export default function App() {
   onlineRoomRef.current = onlineRoom;
   const localGameRef = useRef<GameState | null>(null);
   localGameRef.current = localGame;
+  const localMatchMetaRef = useRef<{
+    matchId: string;
+    startedAt: number;
+    submitted: boolean;
+  } | null>(null);
   const exitPendingRef = useRef<boolean>(false);
   const leaveFallbackTimerRef = useRef<number | null>(null);
   const initialInviteRef = useRef(incomingInvite);
@@ -222,12 +255,29 @@ export default function App() {
         }
 
         setScreen((curr) => {
-          if (curr === 'rules' || curr === 'settings') return curr;
+          if (curr === 'rules' || curr === 'settings' || curr === 'profile') return curr;
           if (room.status === 'waiting') return 'lobby';
           if (room.status === 'playing') return 'table';
           if (room.status === 'finished') return 'results';
           return 'welcome';
         });
+      },
+      onFinishGameAck: (snapshot) => {
+        exitPendingRef.current = false;
+        clearLeaveFallback();
+        setTableOverlay(null);
+        if (snapshot.matchStatus === 'ongoing') {
+          coordinator.releaseOwnership();
+          setOnlineRoom(null);
+          prevOnlinePhaseRef.current = null;
+          prevOnlinePlaysRef.current = 0;
+          setDepartedSafeSnapshot(snapshot);
+          setScreen('results');
+          playTrickSuccessSound(settingsRef.current.soundEnabled);
+        } else {
+          setDepartedSafeSnapshot(null);
+          setScreen('results');
+        }
       },
       onReconnected: () => {
         pushToast('success', 'Reconnected! Your seat and game state are synced.');
@@ -371,6 +421,42 @@ export default function App() {
     saveSettings(next);
   }, []);
 
+  // Automatically initialize or hydrate the server-backed guest profile on mount
+  useEffect(() => {
+    let active = true;
+    void ensureGuestProfile({
+      nickname: settingsRef.current.playerName || undefined,
+      avatarId: settingsRef.current.selectedAvatarId || undefined,
+    }).then((res) => {
+      if (!active || !res.ok) return;
+      setProfileData(res.data);
+      if (res.recoveryCode) setProfileRecoveryCode(res.recoveryCode);
+      // If user has no local avatar/name yet, adopt the server-persisted profile defaults
+      const curr = settingsRef.current;
+      const shouldAdoptName = !curr.playerName.trim() && Boolean(res.data.profile.nickname);
+      const shouldAdoptAvatar = !curr.selectedAvatarId && Boolean(res.data.profile.avatarId);
+      if (shouldAdoptName || shouldAdoptAvatar) {
+        updateSettings({
+          ...curr,
+          playerName: shouldAdoptName ? res.data.profile.nickname : curr.playerName,
+          selectedAvatarId: shouldAdoptAvatar ? res.data.profile.avatarId : curr.selectedAvatarId,
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [updateSettings]);
+
+  const syncProfileIdentity = useCallback((updates: { nickname?: string; avatarId?: string }) => {
+    if (!updates.nickname && !updates.avatarId) return;
+    void updateMyProfile(updates).then((res) => {
+      if (res.ok) {
+        setProfileData((prev) => (prev ? { ...prev, profile: res.profile } : prev));
+      }
+    });
+  }, []);
+
   const openRulesFrom = (from: AppScreen) => {
     if (from === 'table') {
       setOverlayNowMs(Date.now());
@@ -422,6 +508,7 @@ export default function App() {
     }
     const safeConfig = validation.config;
     setOnlineRoom(null);
+    setDepartedSafeSnapshot(null);
     setTableOverlay(null);
     setLocalTurnDeadlineAt(null);
     setPracticeEndedEarly(false);
@@ -430,6 +517,15 @@ export default function App() {
     const fresh = createInitialGameState(safeConfig.players, {
       difficulty: safeConfig.difficulty,
     });
+    const newMatchId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `prac_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    localMatchMetaRef.current = {
+      matchId: newMatchId,
+      startedAt: Date.now(),
+      submitted: false,
+    };
     setLocalGame(fresh);
     setScreen('table');
     playDealSound(settingsRef.current.soundEnabled);
@@ -439,9 +535,27 @@ export default function App() {
     if (onlineRoom || localLobby.mode !== 'bots' || !localGame) return;
     if (localGame.phase === 'finished') return;
     const humanSeat = localGame.players.find((p) => p.type === 'human');
-    if (!humanSeat || !humanSeat.finished || humanSeat.finishOrder === null || humanSeat.hand.length > 0) {
+    if (
+      !humanSeat ||
+      !humanSeat.finished ||
+      humanSeat.finishOrder === null ||
+      humanSeat.hand.length > 0
+    ) {
       return;
     }
+
+    // Auto-resolve remaining bots using real Last Donkey rules so one bot legitimately becomes Donkey
+    const resolved = resolveRemainingBotMatch(localGame);
+    if (resolved.ok) {
+      localGameRef.current = resolved.state;
+      setLocalGame(resolved.state);
+      setPracticeEndedEarly(false);
+      setScreen('results');
+      playGameOverSound(settingsRef.current.soundEnabled);
+      return;
+    }
+
+    // Fallback safety if resolution failed unexpectedly
     setPracticeEndedEarly(true);
     setScreen('results');
     playTrickSuccessSound(settingsRef.current.soundEnabled);
@@ -603,6 +717,52 @@ export default function App() {
     handleLocalContinueTrick,
   ]);
 
+  // Persist completed Practice vs Bots matches idempotently to Profile Game History (separate from Online stats)
+  useEffect(() => {
+    if (onlineRoom || localLobby.mode !== 'bots' || !localGame || localGame.phase !== 'finished') {
+      return;
+    }
+    const meta = localMatchMetaRef.current;
+    if (!meta || meta.submitted) return;
+    const humanSeat = localGame.players.find((p) => p.type === 'human');
+    if (!humanSeat) return;
+    meta.submitted = true;
+
+    const donkey = localGame.donkeyPlayerId
+      ? localGame.players.find((p) => p.id === localGame.donkeyPlayerId) ?? null
+      : null;
+
+    void submitPracticeMatch({
+      matchId: meta.matchId,
+      difficulty: localGame.difficulty,
+      playerCount: localGame.players.length,
+      yourSeatPlayerId: humanSeat.id,
+      yourDisplayName: humanSeat.name,
+      yourAvatarId: humanSeat.avatarId ?? humanSeat.botAvatarId ?? null,
+      yourFinishOrder: humanSeat.finishOrder,
+      yourIsDonkey: localGame.donkeyPlayerId === humanSeat.id,
+      yourRemoved: humanSeat.removed,
+      donkeySeatPlayerId: donkey ? donkey.id : null,
+      donkeyName: donkey ? donkey.name : null,
+      endReason: localGame.endReason,
+      tricksPlayed: localGame.trickHistory.length,
+      standings: localGame.players.map((p) => ({
+        seatPlayerId: p.id,
+        name: p.name,
+        type: p.type,
+        avatarId: p.avatarId ?? p.botAvatarId,
+        avatarColor: p.avatarColor,
+        finishOrder: p.finishOrder,
+        isDonkey: localGame.donkeyPlayerId === p.id,
+        removed: p.removed,
+        departedSafe: false,
+        cardCount: p.hand.length,
+      })),
+      startedAt: meta.startedAt,
+      completedAt: Date.now(),
+    });
+  }, [onlineRoom, localLobby.mode, localGame]);
+
   // Local transition to results screen
   useEffect(() => {
     if (onlineRoom || screen !== 'table' || !localGame || localGame.phase !== 'finished') return;
@@ -658,6 +818,17 @@ export default function App() {
     exitPendingRef.current = true;
     // Wait strictly for server acknowledgement ('left_room') before disconnecting or navigating away
     client.send({ type: 'voluntary_exit' });
+  };
+
+  const requestOnlineFinishGame = () => {
+    const client = mpClientRef.current;
+    if (!client || !client.isConnected()) {
+      pushToast('warning', 'Reconnecting to server — please wait before finishing.');
+      return;
+    }
+    if (exitPendingRef.current) return;
+    exitPendingRef.current = true;
+    client.send({ type: 'finish_game' });
   };
 
   const handleTakeOverInThisTab = () => {
@@ -855,12 +1026,19 @@ export default function App() {
           incomingInvite={incomingInvite}
           onClearIncomingInvite={clearInviteParams}
           onSavePlayerName={(playerName) => updateSettings({ ...settings, playerName })}
-          onSaveAvatarId={(selectedAvatarId) => updateSettings({ ...settings, selectedAvatarId })}
+          onSaveAvatarId={(selectedAvatarId) => {
+            updateSettings({ ...settings, selectedAvatarId });
+            if (selectedAvatarId) syncProfileIdentity({ avatarId: selectedAvatarId });
+          }}
           onOpenCreateRoom={(playerName, avatarId) => {
             updateSettings({
               ...settings,
               playerName,
               selectedAvatarId: avatarId ?? settings.selectedAvatarId,
+            });
+            syncProfileIdentity({
+              nickname: playerName,
+              avatarId: avatarId || undefined,
             });
             setCreateInitialMode('online');
             setScreen('create');
@@ -869,6 +1047,10 @@ export default function App() {
             cancelPendingRestore();
             const chosenAvatarId = avatarId ?? settings.selectedAvatarId;
             updateSettings({ ...settings, playerName, selectedAvatarId: chosenAvatarId });
+            syncProfileIdentity({
+              nickname: playerName,
+              avatarId: chosenAvatarId || undefined,
+            });
             const cfg: LocalLobbyConfig = sanitizeLocalLobbyConfig({
               roomCode: generateRoomCode(),
               tableName: 'Practice vs Bots',
@@ -879,6 +1061,7 @@ export default function App() {
               players: buildDefaultPlayers(4, playerName, 'bots', Math.random, chosenAvatarId || undefined),
             });
             setOnlineRoom(null);
+            setDepartedSafeSnapshot(null);
             setLocalLobby(cfg);
             setScreen('lobby');
           }}
@@ -895,19 +1078,49 @@ export default function App() {
             cancelPendingRestore();
             const chosenAvatarId = avatarId ?? settings.selectedAvatarId;
             updateSettings({ ...settings, playerName, selectedAvatarId: chosenAvatarId });
+            syncProfileIdentity({
+              nickname: playerName,
+              avatarId: chosenAvatarId || undefined,
+            });
             setLocalGame(null);
+            setDepartedSafeSnapshot(null);
+            const profileCreds = getProfileAuthCredentials();
             mpClientRef.current?.send({
               type: 'join_room',
               roomCode,
               playerName,
               inviteToken,
               ...(chosenAvatarId ? { avatarId: chosenAvatarId } : {}),
+              ...(profileCreds ?? {}),
             });
           }}
           onHowToPlay={() => openRulesFrom('welcome')}
           onSettings={() => openSettingsFrom('welcome')}
+          onOpenProfile={() => {
+            setReturnScreen('welcome');
+            setScreen('profile');
+          }}
           externalError={homeError}
           onDismissError={() => setHomeError(null)}
+        />
+      );
+    }
+
+    if (screen === 'profile') {
+      return (
+        <ProfileScreen
+          initialData={profileData}
+          initialRecoveryCode={profileRecoveryCode}
+          onProfileSynced={(nextData, nextRecoveryCode) => {
+            setProfileData(nextData);
+            if (nextRecoveryCode) setProfileRecoveryCode(nextRecoveryCode);
+            updateSettings({
+              ...settingsRef.current,
+              playerName: nextData.profile.nickname,
+              selectedAvatarId: nextData.profile.avatarId,
+            });
+          }}
+          onBack={() => setScreen('welcome')}
         />
       );
     }
@@ -921,7 +1134,10 @@ export default function App() {
           defaultTurnTimer={settings.turnTimerSeconds}
           defaultDifficulty={settings.defaultDifficulty}
           onBack={() => setScreen('welcome')}
-          onSaveAvatarId={(selectedAvatarId) => updateSettings({ ...settings, selectedAvatarId })}
+          onSaveAvatarId={(selectedAvatarId) => {
+            updateSettings({ ...settings, selectedAvatarId });
+            if (selectedAvatarId) syncProfileIdentity({ avatarId: selectedAvatarId });
+          }}
           onCreateOnlineRoom={(params) => {
             cancelPendingRestore();
             const chosenAvatarId = params.avatarId ?? settings.selectedAvatarId;
@@ -931,7 +1147,13 @@ export default function App() {
               selectedAvatarId: chosenAvatarId,
               defaultDifficulty: params.difficulty,
             });
+            syncProfileIdentity({
+              nickname: params.playerName,
+              avatarId: chosenAvatarId || undefined,
+            });
             setLocalGame(null);
+            setDepartedSafeSnapshot(null);
+            const profileCreds = getProfileAuthCredentials();
             mpClientRef.current?.send({
               type: 'create_room',
               playerName: params.playerName,
@@ -941,6 +1163,7 @@ export default function App() {
               turnTimerSeconds: params.turnTimerSeconds,
               difficulty: params.difficulty,
               ...(chosenAvatarId ? { avatarId: chosenAvatarId } : {}),
+              ...(profileCreds ?? {}),
             });
           }}
           onCreateLocalLobby={(cfg) => {
@@ -953,6 +1176,7 @@ export default function App() {
               selectedAvatarId: hostAvatarId,
             });
             setOnlineRoom(null);
+            setDepartedSafeSnapshot(null);
             setLocalLobby(safe);
             setScreen('lobby');
           }}
@@ -1067,6 +1291,7 @@ export default function App() {
               }}
               isPracticeVsBots={!onlineRoom && localLobby.mode === 'bots'}
               onFinishPracticeEarly={handleFinishPracticeEarly}
+              onOnlineFinishGame={requestOnlineFinishGame}
               onOnlineRespondHostTransfer={(accept) =>
                 mpClientRef.current?.send({ type: 'transfer_host_respond', accept })
               }
@@ -1148,21 +1373,35 @@ export default function App() {
 
     if (screen === 'results') {
       const activeGameState = onlineRoom?.gameState ?? localGame;
-      if (activeGameState) {
+      if (activeGameState || departedSafeSnapshot) {
         return (
           <GameResultsScreen
             gameState={activeGameState}
             onlineRoom={onlineRoom}
+            departedSafeSnapshot={activeGameState ? null : departedSafeSnapshot}
             practiceEndedEarly={!onlineRoom && practiceEndedEarly}
             animationsEnabled={settings.animationsEnabled}
             onLocalPlayAgain={() => startLocalMatch(localLobby)}
             onBackToLobby={() => {
               setPracticeEndedEarly(false);
+              setDepartedSafeSnapshot(null);
               setLocalGame(null);
               setScreen('lobby');
             }}
+            onViewProfile={() => {
+              setPracticeEndedEarly(false);
+              setDepartedSafeSnapshot(null);
+              if (onlineRoom) {
+                mpClientRef.current?.send({ type: 'leave_room' });
+                setOnlineRoom(null);
+              }
+              setLocalGame(null);
+              setReturnScreen('welcome');
+              setScreen('profile');
+            }}
             onMainMenu={() => {
               setPracticeEndedEarly(false);
+              setDepartedSafeSnapshot(null);
               if (onlineRoom) {
                 leaveOnlineCompletely();
               } else {

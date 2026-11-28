@@ -9,6 +9,8 @@ import {
   Globe,
   Link2,
   Lock,
+  MessageCircle,
+  MessageSquare,
   Play,
   Plus,
   RefreshCw,
@@ -22,6 +24,13 @@ import { PlayerAvatar } from '../components/BotAvatar';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { DifficultySelector } from '../components/DifficultySelector';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
+import {
+  buildInviteMessage,
+  buildSmsShareUrl,
+  buildWhatsAppShareUrl,
+  copyTextWithFallback,
+  isMobileUserAgent,
+} from '../lib/roomInvite';
 import {
   addLocalLobbySeat,
   AVATAR_COLORS,
@@ -79,7 +88,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   onRetryReconnect,
   onReturnHome,
 }) => {
-  const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
+  const [copiedType, setCopiedType] = useState<'code' | 'link' | 'sms' | null>(null);
   const [editingAvatarSeatKey, setEditingAvatarSeatKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const avatarPickerSectionRef = useRef<HTMLElement | null>(null);
@@ -106,17 +115,26 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     ? onlineRoom.hostPlayerId === onlineRoom.yourPlayerId
     : true;
 
-  const inviteUrl =
-    onlineRoom && onlineRoom.inviteToken
-      ? `${window.location.origin}/?room=${encodeURIComponent(onlineRoom.roomCode)}&invite=${encodeURIComponent(onlineRoom.inviteToken)}`
-      : '';
+  const sharePayload = onlineRoom
+    ? buildInviteMessage({
+        origin: window.location.origin,
+        roomCode: onlineRoom.roomCode,
+        inviteToken: onlineRoom.inviteToken,
+        tableName: onlineRoom.tableName,
+        visibility: onlineRoom.visibility,
+      })
+    : null;
+  const inviteUrl = sharePayload?.inviteUrl ?? '';
+  const inviteMessage = sharePayload?.message ?? '';
+  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const whatsAppUrl = inviteMessage ? buildWhatsAppShareUrl(inviteMessage) : '';
+  const smsUrl = inviteMessage ? buildSmsShareUrl(inviteMessage, userAgent) : '';
+  const isMobileDevice = isMobileUserAgent(userAgent);
 
-  const handleCopy = (text: string, kind: 'code' | 'link') => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
+  const handleCopy = (text: string, kind: 'code' | 'link' | 'sms') => {
+    void copyTextWithFallback(text);
     setCopiedType(kind);
-    window.setTimeout(() => setCopiedType(null), 1800);
+    window.setTimeout(() => setCopiedType(null), 2000);
   };
 
   // Local lobby helpers (enforcing Seat-0 guardrail & Practice vs Bots / Pass-and-Play mode sync)
@@ -338,27 +356,87 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               )}
             </div>
 
-            {/* Invitation Sharing & Host Controls (Sections 17 & 21) */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleCopy(inviteUrl, 'link')}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                {copiedType === 'link' ? (
-                  <Check className="w-3.5 h-3.5 text-[#365B40]" />
-                ) : (
-                  <Link2 className="w-3.5 h-3.5 text-[#D95732]" />
+            {/* Invitation Sharing (WhatsApp, SMS/Messages, Copy Link, Copy Code) & Host Controls */}
+            <div className="pt-2.5 border-t border-[#E2D6C4] space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#6E6052]">
+                Invite Friends
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {whatsAppUrl && (
+                  <a
+                    href={whatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="invite-whatsapp"
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#25D366]/15 border border-[#25D366]/45 text-xs font-bold text-[#14532D] hover:bg-[#25D366]/25 inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-[#15803D]" />
+                    WhatsApp
+                  </a>
                 )}
-                {copiedType === 'link' ? 'Invite Link Copied' : 'Copy Invite Link'}
-              </button>
+
+                {smsUrl &&
+                  (isMobileDevice ? (
+                    <a
+                      href={smsUrl}
+                      data-testid="invite-sms"
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#365B40] inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 text-[#365B40]" />
+                      SMS / Messages
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="invite-sms"
+                      onClick={() => handleCopy(inviteMessage, 'sms')}
+                      title="Copy invite text to paste into Messages or SMS"
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#365B40] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      {copiedType === 'sms' ? (
+                        <Check className="w-3.5 h-3.5 text-[#365B40]" />
+                      ) : (
+                        <MessageSquare className="w-3.5 h-3.5 text-[#365B40]" />
+                      )}
+                      {copiedType === 'sms' ? 'Message Copied for SMS' : 'SMS / Messages'}
+                    </button>
+                  ))}
+
+                <button
+                  type="button"
+                  data-testid="invite-copy-link"
+                  onClick={() => handleCopy(inviteUrl, 'link')}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedType === 'link' ? (
+                    <Check className="w-3.5 h-3.5 text-[#365B40]" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5 text-[#D95732]" />
+                  )}
+                  {copiedType === 'link' ? 'Invite Link Copied' : 'Copy Link'}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="invite-copy-code"
+                  onClick={() => handleCopy(roomCode, 'code')}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedType === 'code' ? (
+                    <Check className="w-3.5 h-3.5 text-[#365B40]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[#D95732]" />
+                  )}
+                  {copiedType === 'code' ? 'Code Copied' : `Copy Code (${roomCode})`}
+                </button>
+              </div>
 
               {isHumanHost && (
-                <>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={onOnlineRevokeInvite}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#5C4E41] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[36px] px-3 py-1 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#5C4E41] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
                     title="Revoke old invite link and create a new one"
                   >
                     <ShieldOff className="w-3.5 h-3.5" />
@@ -368,13 +446,13 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   <button
                     type="button"
                     onClick={onOnlineRegenerateCode}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#5C4E41] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[36px] px-3 py-1 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#5C4E41] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
                     title="Generate a fresh 6-character room code"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     New Code
                   </button>
-                </>
+                </div>
               )}
             </div>
           </section>

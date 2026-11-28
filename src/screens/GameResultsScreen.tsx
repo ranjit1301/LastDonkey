@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Clock, Home, Play, RotateCcw, Trophy, Users, X } from 'lucide-react';
+import { Check, Clock, Home, Play, RefreshCw, RotateCcw, Trophy, User, Users, X } from 'lucide-react';
 import { PlayerAvatar } from '../components/BotAvatar';
 import { ConfettiBurst } from '../components/CelebrationEffects';
 import { ConnectionBanner } from '../components/ConnectionBanner';
@@ -10,16 +10,24 @@ import { DIFFICULTY_META, sortHand, type GameState } from '../engine';
 import { shouldPlayGameAnimations } from '../lib/gameAnimations';
 import { shouldUseCompactResultsHand } from '../lib/handLayout';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
-import type { ClientGameStateView, ClientRoomState } from '../server/roomTypes';
+import { fetchMatchStatus } from '../lib/profileClient';
+import type { GameHistoryEntry } from '../server/profileStore';
+import type {
+  ClientGameStateView,
+  ClientRoomState,
+  FinishedGameSnapshot,
+} from '../server/roomTypes';
 
 interface GameResultsScreenProps {
-  gameState: GameState | ClientGameStateView;
+  gameState: GameState | ClientGameStateView | null;
   onlineRoom?: ClientRoomState | null;
+  departedSafeSnapshot?: FinishedGameSnapshot | null;
   practiceEndedEarly?: boolean;
   animationsEnabled?: boolean;
   onLocalPlayAgain?: () => void;
   onBackToLobby?: () => void;
   onMainMenu: () => void;
+  onViewProfile?: () => void;
   // Section 20 online rematch actions
   onOnlineRequestRematch?: () => void;
   onOnlineRespondRematch?: (accept: boolean) => void;
@@ -31,11 +39,13 @@ interface GameResultsScreenProps {
 export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
   gameState,
   onlineRoom,
+  departedSafeSnapshot = null,
   practiceEndedEarly = false,
   animationsEnabled = true,
   onLocalPlayAgain,
   onBackToLobby,
   onMainMenu,
+  onViewProfile,
   onOnlineRequestRematch,
   onOnlineRespondRematch,
   onOnlineStartRematch,
@@ -44,6 +54,8 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [showWinConfetti, setShowWinConfetti] = useState(false);
+  const [polledMatch, setPolledMatch] = useState<GameHistoryEntry | null>(null);
+  const [pollingStatus, setPollingStatus] = useState(false);
 
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -60,11 +72,237 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
 
   const animationsActive = shouldPlayGameAnimations(animationsEnabled, prefersReducedMotion);
 
+  // Poll backend match status while showing a departed-safe "Game in Progress" snapshot
+  useEffect(() => {
+    if (!departedSafeSnapshot?.matchId || gameState) return;
+    if (polledMatch && polledMatch.status !== 'ongoing') return;
+
+    let cancelled = false;
+    const pollOnce = async () => {
+      const res = await fetchMatchStatus(departedSafeSnapshot.matchId!);
+      if (!cancelled && res.ok) {
+        setPolledMatch(res.match);
+      }
+    };
+
+    void pollOnce();
+    const id = window.setInterval(() => {
+      void pollOnce();
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [departedSafeSnapshot?.matchId, gameState, polledMatch]);
+
   useEffect(() => {
     if (!onlineRoom?.rematch) return;
     const id = window.setInterval(() => setNowMs(Date.now()), 500);
     return () => window.clearInterval(id);
   }, [onlineRoom?.rematch]);
+
+  const viewerFinishedSafe = gameState
+    ? (() => {
+        const humanPlayer = gameState.players.find((p) => p.type === 'human') ?? null;
+        const viewerPlayer = onlineRoom
+          ? gameState.players.find((p) => p.id === onlineRoom.yourPlayerId) ?? null
+          : humanPlayer;
+        return Boolean(viewerPlayer?.finished) && viewerPlayer?.id !== gameState.donkeyPlayerId;
+      })()
+    : Boolean(departedSafeSnapshot);
+
+  useEffect(() => {
+    if (!animationsActive || !viewerFinishedSafe) {
+      setShowWinConfetti(false);
+      return;
+    }
+    setShowWinConfetti(true);
+    const timer = window.setTimeout(() => setShowWinConfetti(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [animationsActive, viewerFinishedSafe]);
+
+  // Dedicated Results view for a safe-finished player who left while other humans continue playing
+  if (!gameState && departedSafeSnapshot) {
+    const liveStatus = polledMatch?.status ?? departedSafeSnapshot.matchStatus;
+    const isStillOngoing = liveStatus === 'ongoing';
+    const liveStandings =
+      polledMatch && polledMatch.standings.length > 0
+        ? polledMatch.standings
+        : departedSafeSnapshot.standings;
+    const liveDonkeyName = polledMatch?.donkeyName ?? departedSafeSnapshot.donkeyName;
+    const liveTricks = polledMatch?.tricksPlayed ?? departedSafeSnapshot.tricksPlayed;
+    const liveEndReason = polledMatch?.endReason ?? departedSafeSnapshot.endReason;
+
+    const handleManualRefresh = async () => {
+      if (!departedSafeSnapshot.matchId || pollingStatus) return;
+      setPollingStatus(true);
+      const res = await fetchMatchStatus(departedSafeSnapshot.matchId);
+      setPollingStatus(false);
+      if (res.ok) setPolledMatch(res.match);
+    };
+
+    return (
+      <div className="min-h-screen cream-surface overflow-x-hidden flex flex-col">
+        <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2">
+          <span className="font-display text-xl font-bold text-[#D95732]">Last Donkey</span>
+          <span className="text-xs font-semibold text-[#6E6052]">
+            {DIFFICULTY_META[departedSafeSnapshot.difficulty ?? 'easy'].shortTag} ·{' '}
+            {isStillOngoing ? 'Game in Progress' : 'Match Complete'}
+          </span>
+        </header>
+
+        <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
+          <section
+            data-testid="departed-safe-results-hero"
+            className="rounded-3xl felt-surface p-6 sm:p-8 text-center flex flex-col items-center shadow-lg"
+          >
+            <div className="w-20 h-20 rounded-full bg-[#245C36] border-2 border-[#F5C954] flex items-center justify-center shadow-lg">
+              <Trophy className="w-10 h-10 text-[#F5C954]" />
+            </div>
+
+            <span
+              data-testid="match-progress-badge"
+              className={`mt-4 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider border ${
+                isStillOngoing
+                  ? 'bg-[#3D2B08]/90 border-[#F5C954]/60 text-[#FEF3C7]'
+                  : 'bg-[#143D24]/90 border-[#86EFAC]/55 text-[#ECFDF3]'
+              }`}
+            >
+              {isStillOngoing ? (
+                <>
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  Game in Progress
+                </>
+              ) : liveStatus === 'completed' ? (
+                <>
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  Match Completed
+                </>
+              ) : (
+                'Match Ended'
+              )}
+            </span>
+
+            <h1 className="mt-2 font-display text-3xl sm:text-5xl font-bold text-white">
+              You Finished #{departedSafeSnapshot.yourFinishOrder}
+            </h1>
+
+            <p className="mt-2.5 text-sm text-[#D6E8DC] max-w-md leading-relaxed">
+              {isStillOngoing
+                ? `Your safe #${departedSafeSnapshot.yourFinishOrder} position is locked. Remaining players are still finishing the round — your stats and Game History will update automatically once the Last Donkey is decided.`
+                : liveDonkeyName
+                  ? `Final result recorded! ${liveDonkeyName} finished as the Last Donkey. Your safe #${departedSafeSnapshot.yourFinishOrder} win has been added to your Profile & Game History.`
+                  : liveEndReason || 'The match has concluded and your Game History is updated.'}
+            </p>
+
+            {isStillOngoing && departedSafeSnapshot.matchId && (
+              <button
+                type="button"
+                onClick={() => void handleManualRefresh()}
+                disabled={pollingStatus}
+                className="mt-4 min-h-[38px] px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${pollingStatus ? 'animate-spin' : ''}`} />
+                {pollingStatus ? 'Checking...' : 'Refresh Status'}
+              </button>
+            )}
+          </section>
+
+          <section className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-5">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-[#D95732]" />
+                <h2 className="font-display text-lg font-bold text-[#261E18]">
+                  {isStillOngoing ? 'Current Standings' : 'Final Standings'}
+                </h2>
+              </div>
+              <span className="text-xs font-mono text-[#6E6052] tabular-nums">
+                Room {departedSafeSnapshot.roomCode} · {liveTricks} tricks
+              </span>
+            </div>
+
+            <div className="divide-y divide-[#DFD3C1]">
+              {liveStandings.map((entry) => (
+                <div
+                  key={entry.seatPlayerId}
+                  className="py-2.5 flex items-center justify-between gap-3 text-sm"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="font-mono font-bold text-xs text-[#365B40] w-10 shrink-0 tabular-nums">
+                      {entry.finishOrder !== null
+                        ? `#${entry.finishOrder}`
+                        : entry.isDonkey && !isStillOngoing
+                          ? 'Last'
+                          : '—'}
+                    </span>
+                    <PlayerAvatar
+                      name={entry.name}
+                      type={entry.type}
+                      avatarColor={entry.avatarColor ?? '#365B40'}
+                      avatarId={entry.avatarId}
+                      botAvatarId={entry.avatarId}
+                      playerId={entry.seatPlayerId}
+                      size="xs"
+                      animated={false}
+                    />
+                    <span className="font-semibold text-[#261E18] truncate">
+                      {entry.name}
+                      {entry.seatPlayerId === departedSafeSnapshot.yourSeatPlayerId ? ' (You)' : ''}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-xs font-semibold shrink-0 tabular-nums ${
+                      entry.finishOrder !== null
+                        ? 'text-[#365B40]'
+                        : entry.isDonkey && !isStillOngoing
+                          ? 'text-[#D95732] font-bold'
+                          : 'text-[#6E6052]'
+                    }`}
+                  >
+                    {entry.finishOrder !== null
+                      ? 'Safe'
+                      : entry.isDonkey && !isStillOngoing
+                        ? 'Last Donkey'
+                        : entry.removed
+                          ? 'Exited'
+                          : isStillOngoing
+                            ? 'Playing'
+                            : '—'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-1">
+            {onViewProfile && (
+              <button
+                type="button"
+                onClick={onViewProfile}
+                className="min-h-[52px] px-6 py-3 rounded-full btn-forest-3d font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <User className="w-4 h-4" />
+                View Profile &amp; History
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onMainMenu}
+              className="min-h-[52px] px-6 py-3 rounded-full bg-[#EFE6D8] hover:bg-[#E5D9C6] border border-[#DDD1BE] text-[#261E18] font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Home className="w-4 h-4" />
+              Home
+            </button>
+          </div>
+        </main>
+        <ConfettiBurst active={showWinConfetti} />
+      </div>
+    );
+  }
+
+  if (!gameState) {
+    return null;
+  }
 
   const donkeyPlayer =
     gameState.players.find((p) => p.id === gameState.donkeyPlayerId) ?? null;
@@ -105,26 +343,11 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
       : 0;
   const isRematchWindowOpen = rematchSecondsLeft !== null && rematchSecondsLeft > 0;
 
-  const viewerPlayer = onlineRoom
-    ? gameState.players.find((p) => p.id === onlineRoom.yourPlayerId) ?? null
-    : humanPlayer;
   const isRemovedLoser = Boolean(donkeyPlayer?.removed);
   const twoPlayerForfeitWinner =
     gameState.players.length === 2 && isRemovedLoser
       ? gameState.players.find((p) => p.finished && p.id !== donkeyPlayer?.id) ?? null
       : null;
-  const viewerFinishedSafe =
-    Boolean(viewerPlayer?.finished) && viewerPlayer?.id !== gameState.donkeyPlayerId;
-
-  useEffect(() => {
-    if (!animationsActive || !viewerFinishedSafe) {
-      setShowWinConfetti(false);
-      return;
-    }
-    setShowWinConfetti(true);
-    const timer = window.setTimeout(() => setShowWinConfetti(false), 1500);
-    return () => window.clearTimeout(timer);
-  }, [animationsActive, viewerFinishedSafe]);
 
   return (
     <div className="min-h-screen cream-surface overflow-x-hidden flex flex-col">
@@ -584,6 +807,17 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 </button>
               )}
             </>
+          )}
+
+          {onViewProfile && (
+            <button
+              type="button"
+              onClick={onViewProfile}
+              className="min-h-[52px] px-6 py-3 rounded-full bg-[#F4ECE0] hover:bg-[#EADFD0] border border-[#D8CBB8] text-[#261E18] font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <User className="w-4 h-4 text-[#365B40]" />
+              Profile &amp; History
+            </button>
           )}
 
           <button

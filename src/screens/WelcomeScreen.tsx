@@ -11,16 +11,11 @@ import {
   Plus,
   RefreshCw,
   Settings,
-  Smile,
   User,
   Users,
 } from 'lucide-react';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { PlayerAvatar } from '../components/BotAvatar';
-import {
-  FacialExpressionDemoModal,
-  type ExpressionDemoTab,
-} from '../components/FacialExpressionDemoModal';
 import { PlayingCard } from '../components/PlayingCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { DIFFICULTY_META, makeCard } from '../engine';
@@ -46,6 +41,7 @@ interface WelcomeScreenProps {
   }) => void;
   onHowToPlay: () => void;
   onSettings: () => void;
+  onOpenProfile?: () => void;
   externalError?: string | null;
   onDismissError?: () => void;
 }
@@ -70,6 +66,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onJoinOnlineRoom,
   onHowToPlay,
   onSettings,
+  onOpenProfile,
   externalError,
   onDismissError,
 }) => {
@@ -99,16 +96,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     setSelectedAvatarId(nextAvatarId);
     onSaveAvatarId(nextAvatarId);
   };
-  const [expressionDemoOpen, setExpressionDemoOpen] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    const demoParam = new URLSearchParams(window.location.search).get('demo');
-    return demoParam === 'expressions' || demoParam === 'relief';
-  });
-  const [expressionDemoTab, setExpressionDemoTab] = useState<ExpressionDemoTab>(() => {
-    if (typeof window === 'undefined') return 'relief';
-    const demoParam = new URLSearchParams(window.location.search).get('demo');
-    return demoParam === 'expressions' ? 'failed' : 'relief';
-  });
 
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
@@ -280,7 +267,19 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
         {/* Clean Top Navigation Bar */}
         <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {onOpenProfile && (
+              <button
+                type="button"
+                data-testid="open-profile-button"
+                onClick={onOpenProfile}
+                className="min-h-[42px] px-3.5 sm:px-4 py-2 rounded-full bg-[#FFFDF9]/95 border border-[#E5DAC8] shadow-sm text-xs sm:text-sm font-bold text-[#2B211A] hover:bg-white hover:border-[#365B40] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <User className="w-4 h-4 text-[#365B40]" />
+                Profile
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onSettings}
@@ -297,19 +296,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             >
               <HelpCircle className="w-4 h-4 text-[#2B211A]" />
               How to Play
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-expression-demo"
-              onClick={() => {
-                setExpressionDemoTab('relief');
-                setExpressionDemoOpen(true);
-              }}
-              className="min-h-[42px] px-3.5 sm:px-4 py-2 rounded-full bg-[#FFF4DC] border border-[#E7C67A] shadow-sm text-xs sm:text-sm font-bold text-[#5A3604] hover:bg-[#FDECC4] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Smile className="w-4 h-4 text-[#D95732]" />
-              Expression Demo
             </button>
           </div>
 
@@ -797,12 +783,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </section>
         </div>
       </main>
-
-      <FacialExpressionDemoModal
-        open={expressionDemoOpen}
-        initialTab={expressionDemoTab}
-        onClose={() => setExpressionDemoOpen(false)}
-      />
     </div>
   );
 };

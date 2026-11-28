@@ -1,5 +1,6 @@
 import { WebSocket, type WebSocketServer } from 'ws';
 import { RoomManager, type InternalRoom, type RoomManagerOptions } from './roomManager.ts';
+import type { ProfileStore } from './profileStore.ts';
 import type { ClientMessage, LeaveRoomReason, ServerMessage } from './roomTypes.ts';
 
 export interface SocketMeta {
@@ -14,6 +15,7 @@ export interface SocketMeta {
 
 export interface MultiplayerRuntimeOptions {
   roomManagerOptions?: RoomManagerOptions;
+  profileStore?: ProfileStore;
   heartbeatIntervalMs?: number; // Default: 25_000ms
   maxMissedPongs?: number; // Default: 2 (~50s tolerance so temporary latency never disconnects players)
   maxRoomCreatesPerMinute?: number; // Default: 6 per socket
@@ -122,6 +124,85 @@ export function createMultiplayerRuntime(
           }
         }
       },
+      onMatchStarted(room) {
+        if (!options.profileStore || !room.matchId || !room.gameState) return;
+        const matchId = room.matchId;
+        const participants = room.gameState.players.map((p) => ({
+          seatPlayerId: p.id,
+          profilePlayerId: room.matchParticipantProfiles.get(p.id) ?? null,
+          displayName: p.name,
+          playerType: p.type,
+          avatarId: p.avatarId ?? p.botAvatarId ?? null,
+          avatarColor: p.avatarColor,
+          seatIndex: p.seatIndex,
+        }));
+        void options.profileStore
+          .recordMatchStarted({
+            matchId,
+            mode: 'online',
+            roomCode: room.roomCode,
+            tableName: room.tableName,
+            difficulty: room.difficulty,
+            participants,
+            startedAt: room.matchStartedAt ?? Date.now(),
+          })
+          .catch((err) => {
+            console.error(
+              '[profileStore] Failed to record match start:',
+              err instanceof Error ? err.message : err
+            );
+          });
+      },
+      onPlayerDepartedSafe(room, playerId, finishOrder) {
+        if (!options.profileStore || !room.matchId) return;
+        void options.profileStore
+          .recordPlayerDepartedSafe({
+            matchId: room.matchId,
+            seatPlayerId: playerId,
+            finishOrder,
+            gameState: room.gameState ?? undefined,
+            departedSafeIds: new Set(room.departedSafePlayerIds),
+          })
+          .catch((err) => {
+            console.error(
+              '[profileStore] Failed to record safe departure:',
+              err instanceof Error ? err.message : err
+            );
+          });
+      },
+      onMatchCompleted(room) {
+        if (!options.profileStore || !room.matchId || !room.gameState) return;
+        void options.profileStore
+          .recordMatchCompleted({
+            matchId: room.matchId,
+            mode: 'online',
+            roomCode: room.roomCode,
+            tableName: room.tableName,
+            difficulty: room.difficulty,
+            gameState: room.gameState,
+            participantProfiles: new Map(room.matchParticipantProfiles),
+            departedSafeIds: new Set(room.departedSafePlayerIds),
+            startedAt: room.matchStartedAt ?? undefined,
+            completedAt: room.finishedAt ?? Date.now(),
+          })
+          .catch((err) => {
+            console.error(
+              '[profileStore] Failed to record match completion:',
+              err instanceof Error ? err.message : err
+            );
+          });
+      },
+      onMatchAbandoned(room, reason) {
+        if (!options.profileStore || !room.matchId) return;
+        void options.profileStore
+          .recordMatchAbandoned(room.matchId, reason)
+          .catch((err) => {
+            console.error(
+              '[profileStore] Failed to record match abandonment:',
+              err instanceof Error ? err.message : err
+            );
+          });
+      },
     },
     options.roomManagerOptions
   );
@@ -178,7 +259,7 @@ export function createMultiplayerRuntime(
         meta.missedPongs = 0;
       });
 
-      ws.on('message', (raw) => {
+      ws.on('message', async (raw) => {
         // Any inbound message proves the connection is alive
         meta.missedPongs = 0;
 
@@ -243,6 +324,23 @@ export function createMultiplayerRuntime(
               return fail('Too many rooms created recently. Please wait a moment.');
             }
 
+            let verifiedProfileId: string | undefined;
+            if (options.profileStore && msg.profilePlayerId && msg.profileSecret) {
+              try {
+                const profile = await options.profileStore.authenticateProfile(
+                  String(msg.profilePlayerId),
+                  String(msg.profileSecret)
+                );
+                if (profile) verifiedProfileId = profile.playerId;
+              } catch {
+                // Continue gracefully as guest if DB lookup temporarily fails
+              }
+            }
+
+            if (ws.readyState !== WebSocket.OPEN || (meta.roomCode && meta.playerId)) {
+              return;
+            }
+
             const res = roomManager.createRoom({
               playerName: String(msg.playerName ?? ''),
               tableName: msg.tableName ? String(msg.tableName) : undefined,
@@ -252,6 +350,7 @@ export function createMultiplayerRuntime(
               difficulty: msg.difficulty,
               avatarId: msg.avatarId ? String(msg.avatarId) : undefined,
               savedAvatarId: msg.savedAvatarId ? String(msg.savedAvatarId) : undefined,
+              profilePlayerId: verifiedProfileId,
             });
             if (!res.ok) return fail(res.error);
 
@@ -278,12 +377,31 @@ export function createMultiplayerRuntime(
               return fail('Please leave your current room before joining another.');
             }
             if (!consumeAuthAttempt()) return;
+
+            let verifiedProfileId: string | undefined;
+            if (options.profileStore && msg.profilePlayerId && msg.profileSecret) {
+              try {
+                const profile = await options.profileStore.authenticateProfile(
+                  String(msg.profilePlayerId),
+                  String(msg.profileSecret)
+                );
+                if (profile) verifiedProfileId = profile.playerId;
+              } catch {
+                // Continue gracefully if DB lookup temporarily fails
+              }
+            }
+
+            if (ws.readyState !== WebSocket.OPEN || (meta.roomCode && meta.playerId)) {
+              return;
+            }
+
             const res = roomManager.joinRoom({
               roomCode: String(msg.roomCode ?? ''),
               playerName: String(msg.playerName ?? ''),
               inviteToken: msg.inviteToken ? String(msg.inviteToken) : undefined,
               avatarId: msg.avatarId ? String(msg.avatarId) : undefined,
               savedAvatarId: msg.savedAvatarId ? String(msg.savedAvatarId) : undefined,
+              profilePlayerId: verifiedProfileId,
             });
             if (!res.ok) return fail(res.error);
 
@@ -468,6 +586,27 @@ export function createMultiplayerRuntime(
               roomCode: exitingCode,
               reason: res.reason,
               message: res.message,
+            });
+            break;
+          }
+
+          case 'finish_game': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const finishingCode = meta.roomCode;
+            const finishingPlayerId = meta.playerId;
+            const res = roomManager.finishGameForSafePlayer(finishingCode, finishingPlayerId);
+            if (!res.ok) return fail(res.error);
+
+            if (res.mode === 'in_progress') {
+              // Detach socket cleanly without emitting left_room so client stays on Results ("Game in Progress")
+              socketsByPlayer.delete(finishingPlayerId);
+              meta.roomCode = null;
+              meta.playerId = null;
+            }
+
+            sendMsg(ws, {
+              type: 'finish_game_ack',
+              snapshot: res.snapshot,
             });
             break;
           }

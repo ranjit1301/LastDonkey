@@ -1,5 +1,5 @@
 import { ACE_OF_SPADES_ID, createDeck, dealCards, shuffleDeck } from './deck.ts';
-import { chooseRandomLegalCard } from './bot.ts';
+import { chooseBotCard, chooseRandomLegalCard } from './bot.ts';
 import type {
   Card,
   DifficultyMode,
@@ -987,3 +987,65 @@ export function getCurrentHighestLedPlay(state: GameState): TrickPlay | null {
 
   return ledPlays[0] ?? null;
 }
+
+/**
+ * Deterministically resolves the remainder of a game when ALL remaining active
+ * (non-finished, non-removed) players are bots, using the exact existing Last Donkey
+ * rules (`continueAfterTrick`, `chooseBotCard`, `playCard`) so one bot legitimately
+ * becomes the Last Donkey.
+ *
+ * Returns `{ ok: false, error }` if any active human player still holds cards.
+ */
+export function resolveRemainingBotMatch(
+  initialState: GameState,
+  rng: () => number = Math.random
+): PlayResponse {
+  if (initialState.phase === 'finished') {
+    return { ok: true, state: initialState };
+  }
+
+  const activeHumans = getActivePlayers(initialState.players).filter((p) => p.type === 'human');
+  if (activeHumans.length > 0) {
+    return {
+      ok: false,
+      error: 'Cannot auto-resolve while other human players are still active.',
+    };
+  }
+
+  let current = initialState;
+  const MAX_STEPS = 2000;
+
+  for (let step = 0; step < MAX_STEPS; step++) {
+    if (current.phase === 'finished') {
+      return { ok: true, state: current };
+    }
+
+    if (current.phase === 'trick_result') {
+      current = continueAfterTrick(current);
+      continue;
+    }
+
+    const turnId = current.currentTurnPlayerId;
+    if (!turnId) {
+      return { ok: false, error: 'Unable to determine active bot turn.' };
+    }
+    const activeBot = current.players.find((p) => p.id === turnId);
+    if (!activeBot || activeBot.type !== 'bot' || !isPlayerActive(activeBot)) {
+      return { ok: false, error: 'Non-bot active player encountered during bot resolution.' };
+    }
+
+    const card =
+      chooseBotCard(current, activeBot.id, current.difficulty, rng) ??
+      chooseRandomLegalCard(current, activeBot.id, rng);
+    if (!card) {
+      return { ok: false, error: 'Bot had no legal card available during resolution.' };
+    }
+
+    const next = playCard(current, activeBot.id, card.id, { isAutoPlay: true });
+    if (!next.ok) return next;
+    current = next.state;
+  }
+
+  return { ok: false, error: 'Bot auto-resolution exceeded maximum step safety limit.' };
+}
+

@@ -125,6 +125,7 @@ interface CardTableScreenProps {
   onVoluntaryExit: (exitingPlayerId?: string) => void;
   isPracticeVsBots?: boolean;
   onFinishPracticeEarly?: () => void;
+  onOnlineFinishGame?: () => void;
   onOnlineRespondHostTransfer?: (accept: boolean) => void;
 }
 
@@ -149,6 +150,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   onVoluntaryExit,
   isPracticeVsBots = false,
   onFinishPracticeEarly,
+  onOnlineFinishGame,
   onOnlineRespondHostTransfer,
 }) => {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
@@ -352,7 +354,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         gameState.phase === 'trick_result' ||
         gameState.currentTrick.plays.length === 0));
 
-  // Practice vs Bots only: allow finishing the practice session early ONLY after official finish confirmation
+  // Practice vs Bots: allow Finish Game after securing a safe position (auto-resolves bots)
   const canFinishPracticeEarly = useMemo(
     () =>
       !isOnline &&
@@ -374,12 +376,28 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     ]
   );
 
-  // Close the early-finish dialog automatically if the practice match ends naturally
+  // Online games: allow Finish Game once the player has officially secured a safe finishing position
+  const canFinishSafeOnline =
+    isOnline &&
+    Boolean(onOnlineFinishGame) &&
+    gameState.phase !== 'finished' &&
+    perspectivePlayer.finished &&
+    !perspectivePlayer.removed &&
+    perspectivePlayer.finishOrder !== null &&
+    perspectivePlayer.cardCount === 0;
+
+  const canFinishGameNow = canFinishPracticeEarly || canFinishSafeOnline;
+  const otherActiveHumansCount = players.filter(
+    (p) => p.type === 'human' && p.id !== perspectivePlayer.id && !p.finished && !p.removed
+  ).length;
+  const isTwoPlayerMatch = players.length === 2;
+
+  // Close the Finish Game dialog automatically if the match ends naturally
   useEffect(() => {
-    if (!canFinishPracticeEarly) {
+    if (!canFinishGameNow) {
       setConfirmFinishPractice(false);
     }
-  }, [canFinishPracticeEarly]);
+  }, [canFinishGameNow]);
 
   // Escape key dismisses active confirmation modals cleanly for keyboard users
   useEffect(() => {
@@ -1030,7 +1048,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     reliefFrame={getPlayerReliefFrame(opp)}
                     showHumanFace
                     activeTurn={isTurn}
-                    disconnected={!opp.connected && opp.type === 'human'}
+                    disconnected={!opp.connected && opp.type === 'human' && !opp.finished}
                     penaltyDelta={penaltyDelta}
                     animated={animationsActive}
                   />
@@ -1303,13 +1321,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               <div className="text-center sm:text-left">
                 You finished safe in{' '}
                 <strong className="text-[#F5C954]">#{perspectivePlayer.finishOrder}</strong> place!{' '}
-                {canFinishPracticeEarly
-                  ? 'You can finish this practice game now or keep watching the bots.'
+                {canFinishGameNow
+                  ? otherActiveHumansCount === 0
+                    ? 'Click Finish Game to resolve the bots now, or keep watching.'
+                    : 'Your rank is locked — click Finish Game to view results while others finish.'
                   : 'Watching the remaining players finish.'}
               </div>
-              {canFinishPracticeEarly && (
+              {canFinishGameNow && (
                 <button
                   type="button"
+                  data-testid="finish-game-button"
                   onClick={() => setConfirmFinishPractice(true)}
                   className="shrink-0 min-h-[44px] px-5 py-2.5 rounded-full btn-orange-3d font-display font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
@@ -1528,11 +1549,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             <p className="mt-2 text-sm text-[#5C4E41] leading-relaxed">
               {isFinishedOnlineExit
                 ? perspectivePlayer.finished
-                  ? 'You have already finished your cards. Leaving now will preserve your finishing position and will not affect the remaining players.'
+                  ? 'You have already secured a safe finishing position. Use Finish Game to view results without affecting remaining players, or leave the table now.'
                   : 'You are no longer active in this round. Leaving now will return you to the Welcome screen.'
-                : isPassAndPlay
-                  ? `${perspectivePlayer.name}’s remaining cards will be shuffled and distributed clockwise among the remaining active players, and the match will continue for everyone else.`
-                  : 'Your remaining cards will be shuffled and distributed clockwise among the remaining active players so the game can continue fairly.'}
+                : isTwoPlayerMatch
+                  ? 'In a 2-player game, exiting before finishing counts as a forfeit loss and your opponent wins immediately.'
+                  : isPassAndPlay
+                    ? `${perspectivePlayer.name}’s remaining cards will be shuffled and distributed clockwise among the remaining active players, and the match will continue for everyone else.`
+                    : 'Your remaining cards will be shuffled and distributed clockwise among the remaining active players so the game can continue fairly.'}
             </p>
             <div className="mt-6 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
               <button
@@ -1561,8 +1584,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         </div>
       )}
 
-      {/* Practice vs Bots Early Finish Confirmation Dialog */}
-      {confirmFinishPractice && canFinishPracticeEarly && (
+      {/* Safe-Finished Player: Finish Game Confirmation Dialog (Online & Practice vs Bots) */}
+      {confirmFinishPractice && canFinishGameNow && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
@@ -1575,10 +1598,12 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="finish-practice-title" className="font-display text-xl font-bold">
-              Finish Practice Game?
+              Finish Game?
             </h2>
             <p className="mt-2 text-sm text-[#5C4E41] leading-relaxed">
-              You have finished your cards. Would you like to end this practice game?
+              {otherActiveHumansCount === 0
+                ? `Your safe #${perspectivePlayer.finishOrder ?? 1} position is locked. The remaining bots will finish automatically under standard rules to determine the Last Donkey.`
+                : `Your safe #${perspectivePlayer.finishOrder ?? 1} position is locked. You will go to the Results page while the remaining players continue playing — your stats and history will update automatically once the match ends.`}
             </p>
             <div className="mt-6 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
               <button
@@ -1590,9 +1615,14 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               </button>
               <button
                 type="button"
+                data-testid="confirm-finish-game-button"
                 onClick={() => {
                   setConfirmFinishPractice(false);
-                  onFinishPracticeEarly?.();
+                  if (canFinishSafeOnline) {
+                    onOnlineFinishGame?.();
+                  } else {
+                    onFinishPracticeEarly?.();
+                  }
                 }}
                 className="min-h-[44px] px-5 py-2 rounded-xl bg-[#D95732] hover:bg-[#C44B27] text-white text-sm font-bold cursor-pointer"
               >

@@ -1,6 +1,7 @@
 import type {
   ClientMessage,
   ClientRoomState,
+  FinishedGameSnapshot,
   LeaveRoomReason,
   PublicRoomSummary,
   RoomNotification,
@@ -30,6 +31,7 @@ const NON_QUEUEABLE_IN_ROOM_ACTIONS: ReadonlySet<ClientMessage['type']> = new Se
   'rematch_respond',
   'rematch_start',
   'voluntary_exit',
+  'finish_game',
 ]);
 
 export type ConnectionStatus =
@@ -71,6 +73,7 @@ export interface MultiplayerCallbacks {
   onSessionActiveElsewhere?: (info: { roomCode: string; message: string }) => void;
   onSessionSuperseded?: (info: { roomCode: string; message: string }) => void;
   onReconnected?: (roomCode: string) => void;
+  onFinishGameAck?: (snapshot: FinishedGameSnapshot) => void;
 }
 
 function readStoredSession(): StoredOnlineSession | null {
@@ -407,6 +410,13 @@ export class MultiplayerClient {
           this.clearSessionState();
           this.closeSocketCleanly();
           this.callbacks.onRoomClosed(msg.reason);
+          break;
+        case 'finish_game_ack':
+          if (msg.snapshot.matchStatus === 'ongoing') {
+            this.clearSessionState();
+            this.closeSocketCleanly();
+          }
+          this.callbacks.onFinishGameAck?.(msg.snapshot);
           break;
       }
     };

@@ -198,6 +198,7 @@ describe('Phase 2 Batch 3 — Active Game Timer & Online Trick-Banner Fixes', ()
   it('communicates clearly when a turn starts while Rules or Settings is open and shows exact online remaining time on return', () => {
     const baseRoom: ClientRoomState = {
       roomCode: 'TIME01',
+      matchId: null,
       tableName: 'Timer Test',
       visibility: 'private',
       status: 'playing',

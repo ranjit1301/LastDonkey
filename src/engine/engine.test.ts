@@ -21,6 +21,7 @@ import {
   markPlayerConnection,
   playCard,
   removePlayerAndRedistribute,
+  resolveRemainingBotMatch,
   shuffleDeck,
   type DifficultyMode,
   type GameState,
@@ -1317,5 +1318,80 @@ describe('2-Player Shuffle Fairness & 2-Player Exit / Removal Rules', () => {
     assert.match(removed.state.endReason ?? '', /3 consecutive missed turns and loses\. Player 2 wins!/i);
   });
 });
+
+describe('15. Safe-Finisher Bot-Only Auto-Resolution (resolveRemainingBotMatch)', () => {
+  it('auto-resolves remaining bot players using authentic Last Donkey rules, locks human finishOrder, conserves 52 cards, and names a bot Donkey', () => {
+    const rng = createSeededRng(424242);
+    const players: PlayerConfig[] = [
+      { id: 'human', name: 'You', type: 'human' },
+      { id: 'b1', name: 'Babloo Uncle', type: 'bot' },
+      { id: 'b2', name: 'Gappu', type: 'bot' },
+      { id: 'b3', name: 'Surili', type: 'bot' },
+    ];
+
+    // Deal a full 52-card game and let bots play until the human finishes safely (#1/#2) while >=2 bots remain
+    // For determinism, craft a 52-card deal where human holds only A♠ so human finishes #1 on Trick 1!
+    const fullDeck = shuffleDeck(createDeck(), rng).filter((c) => c.id !== ACE_OF_SPADES_ID);
+    const b1Hand = fullDeck.slice(0, 17);
+    const b2Hand = fullDeck.slice(17, 34);
+    const b3Hand = fullDeck.slice(34, 51);
+
+    let gs = createInitialGameState(players, {
+      difficulty: 'medium',
+      customHands: [[makeCard('spades', 14)], b1Hand, b2Hand, b3Hand],
+    });
+
+    // While human is still active, resolveRemainingBotMatch MUST reject
+    const premature = resolveRemainingBotMatch(gs, rng);
+    assert.equal(premature.ok, false);
+
+    // Play Trick 1 until human finishes safely (or pick custom safe Trick 1 with Spades in every bot hand)
+    const spadeIds = fullDeck.filter((c) => c.suit === 'spades');
+    const nonSpades = fullDeck.filter((c) => c.suit !== 'spades');
+    gs = createInitialGameState(players, {
+      difficulty: 'medium',
+      customHands: [
+        [makeCard('spades', 14)],
+        [spadeIds[0], ...nonSpades.slice(0, 16)],
+        [spadeIds[1], ...nonSpades.slice(16, 32)],
+        [...spadeIds.slice(2), ...nonSpades.slice(32)],
+      ],
+    });
+
+    gs = (playCard(gs, 'human', ACE_OF_SPADES_ID) as { ok: true; state: GameState }).state;
+    gs = (playCard(gs, 'b1', spadeIds[0].id) as { ok: true; state: GameState }).state;
+    gs = (playCard(gs, 'b2', spadeIds[1].id) as { ok: true; state: GameState }).state;
+    gs = (playCard(gs, 'b3', spadeIds[2].id) as { ok: true; state: GameState }).state;
+
+    assert.equal(gs.phase, 'trick_result');
+    assert.equal(gs.players[0].finished, true);
+    assert.equal(gs.players[0].finishOrder, 1);
+
+    // Auto-resolve all remaining bots!
+    const resolved = resolveRemainingBotMatch(gs, rng);
+    assert.equal(resolved.ok, true);
+    if (!resolved.ok) return;
+
+    const finalState = resolved.state;
+    assert.equal(finalState.phase, 'finished');
+    assert.equal(finalState.players[0].finished, true);
+    assert.equal(finalState.players[0].finishOrder, 1, 'Human locked rank #1 must be preserved');
+    assert.ok(
+      finalState.donkeyPlayerId && finalState.donkeyPlayerId !== 'human',
+      'One remaining bot must become Donkey'
+    );
+
+    const donkey = finalState.players.find((p) => p.id === finalState.donkeyPlayerId)!;
+    assert.equal(donkey.type, 'bot');
+    assert.ok(donkey.hand.length >= 1);
+
+    // Exact 52-card conservation
+    const totalCards =
+      finalState.players.reduce((sum, p) => sum + p.hand.length, 0) +
+      finalState.removedCards.length;
+    assert.equal(totalCards, 52);
+  });
+});
+
 
 

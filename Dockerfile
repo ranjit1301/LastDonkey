@@ -36,8 +36,8 @@ COPY --from=builder --chown=node:node /app/src/lib/trickHistory.ts ./src/lib/tri
 COPY --from=builder --chown=node:node /app/src/lib/botAvatars.ts ./src/lib/botAvatars.ts
 COPY --from=builder --chown=node:node /app/src/lib/facialExpressions.ts ./src/lib/facialExpressions.ts
 
-# Ensure non-root runtime user can read all app files and node_modules
-RUN chown -R node:node /app
+# Ensure non-root runtime user can read all app files, node_modules, and write local SQLite fallback DB
+RUN mkdir -p /app/data && chown -R node:node /app
 USER node
 
 # Documentation hint only: explicitly configure Northflank public HTTP(S) ingress target port as 3000

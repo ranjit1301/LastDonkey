@@ -76,6 +76,7 @@ export interface ClientPlayerView {
   avatarColor: string;
   avatarId?: string;
   botAvatarId?: string;
+  departedSafe?: boolean;
 }
 
 export interface ClientGameStateView extends Omit<GameState, 'players'> {
@@ -103,8 +104,40 @@ export interface ClientRoomState {
   gameState: ClientGameStateView | null;
   rematch: RematchState | null;
   yourPlayerId: string;
+  matchId: string | null;
   removedFromOngoingGame: boolean;
   closeReason: string | null;
+}
+
+export interface FinishedGameStanding {
+  seatPlayerId: string;
+  name: string;
+  type: PlayerType;
+  avatarId?: string;
+  avatarColor?: string;
+  finishOrder: number | null;
+  isDonkey: boolean;
+  removed: boolean;
+  departedSafe: boolean;
+  cardCount: number;
+}
+
+export interface FinishedGameSnapshot {
+  matchId: string | null;
+  roomCode: string;
+  tableName: string;
+  difficulty: DifficultyMode;
+  matchStatus: 'ongoing' | 'completed';
+  yourSeatPlayerId: string;
+  yourName: string;
+  yourAvatarId?: string;
+  yourFinishOrder: number;
+  donkeySeatPlayerId: string | null;
+  donkeyName: string | null;
+  endReason: string | null;
+  tricksPlayed: number;
+  standings: FinishedGameStanding[];
+  gameState?: ClientGameStateView | null;
 }
 
 // Client -> Server WebSocket Messages
@@ -119,6 +152,8 @@ export type ClientMessage =
       difficulty?: DifficultyMode;
       avatarId?: string;
       savedAvatarId?: string;
+      profilePlayerId?: string;
+      profileSecret?: string;
     }
   | {
       type: 'join_room';
@@ -127,6 +162,8 @@ export type ClientMessage =
       inviteToken?: string;
       avatarId?: string;
       savedAvatarId?: string;
+      profilePlayerId?: string;
+      profileSecret?: string;
     }
   | {
       type: 'reconnect';
@@ -142,6 +179,7 @@ export type ClientMessage =
   | { type: 'cancel_room' }
   | { type: 'play_card'; cardId: string }
   | { type: 'voluntary_exit' }
+  | { type: 'finish_game' }
   | { type: 'transfer_host_request'; targetPlayerId: string }
   | { type: 'transfer_host_respond'; accept: boolean }
   | { type: 'revoke_invite' }
@@ -190,6 +228,10 @@ export type ServerMessage =
       type: 'session_superseded';
       roomCode: string;
       message: string;
+    }
+  | {
+      type: 'finish_game_ack';
+      snapshot: FinishedGameSnapshot;
     }
   | {
       type: 'pong';
