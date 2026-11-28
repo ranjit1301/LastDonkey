@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  BarChart3,
   Bot,
   Check,
   ChevronDown,
@@ -18,8 +19,22 @@ import {
 } from 'lucide-react';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { PlayerAvatar } from '../components/BotAvatar';
+import {
+  ProfileAccordionSection,
+  ProfilePaginatedHistoryList,
+} from '../components/ProfileAccordion';
 import { DIFFICULTY_META } from '../engine';
 import { getBotAvatarById } from '../lib/botAvatars';
+import {
+  DEFAULT_EXPANDED_PROFILE_SECTION,
+  HISTORY_PAGE_SIZE,
+  createInitialHistoryVisibleCounts,
+  getNextHistoryVisibleLimit,
+  partitionCompletedHistory,
+  toggleProfileAccordionSection,
+  type ProfileAccordionSectionId,
+  type ProfileHistorySectionId,
+} from '../lib/profileAccordion';
 import {
   fetchMyProfile,
   recoverProfileByCode,
@@ -37,6 +52,7 @@ import type {
 interface ProfileScreenProps {
   initialData: ProfileWithHistory | null;
   initialRecoveryCode?: string;
+  defaultExpandedSection?: ProfileAccordionSectionId | null;
   onProfileSynced: (data: ProfileWithHistory, recoveryCode?: string) => void;
   onBack: () => void;
 }
@@ -63,50 +79,50 @@ const StatsCard: React.FC<{
   accentClass: string;
   testId: string;
 }> = ({ title, subtitle, icon, stats, accentClass, testId }) => (
-  <section
+  <div
     data-testid={testId}
-    className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-4 sm:p-5 space-y-3 shadow-xs"
+    className="rounded-2xl bg-[#FAF5ED] border border-[#DFD3C1] p-3.5 sm:p-4 space-y-2.5"
   >
     <div className="flex items-start justify-between gap-2">
-      <div>
-        <h2 className="font-display text-lg font-bold text-[#261E18] flex items-center gap-2">
+      <div className="min-w-0">
+        <h3 className="font-display text-base font-bold text-[#261E18] flex items-center gap-2">
           {icon}
-          <span>{title}</span>
-        </h2>
+          <span className="truncate">{title}</span>
+        </h3>
         <p className="text-[11px] text-[#6E6052] mt-0.5">{subtitle}</p>
       </div>
       <span
-        className={`px-2.5 py-1 rounded-xl text-xs font-mono font-bold tabular-nums shrink-0 ${accentClass}`}
+        className={`px-2 py-0.5 rounded-lg text-xs font-mono font-bold tabular-nums shrink-0 ${accentClass}`}
       >
         {stats.winPercentage}% Win
       </span>
     </div>
 
-    <div className="grid grid-cols-4 gap-2 text-center tabular-nums">
-      <div className="rounded-2xl bg-[#FAF5ED] border border-[#E4D8C6] py-2.5 px-1.5">
-        <div className="font-mono text-lg sm:text-xl font-bold text-[#261E18]">
+    <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-center tabular-nums">
+      <div className="rounded-xl bg-[#F4ECE0] border border-[#E4D8C6] py-2 px-1">
+        <div className="font-mono text-base sm:text-lg font-bold text-[#261E18]">
           {stats.gamesPlayed}
         </div>
         <div className="text-[11px] font-medium text-[#6E6052]">Played</div>
       </div>
-      <div className="rounded-2xl bg-[#FAF5ED] border border-[#E4D8C6] py-2.5 px-1.5">
-        <div className="font-mono text-lg sm:text-xl font-bold text-[#2E6340]">{stats.wins}</div>
+      <div className="rounded-xl bg-[#F4ECE0] border border-[#E4D8C6] py-2 px-1">
+        <div className="font-mono text-base sm:text-lg font-bold text-[#2E6340]">{stats.wins}</div>
         <div className="text-[11px] font-medium text-[#6E6052]">Wins</div>
       </div>
-      <div className="rounded-2xl bg-[#FAF5ED] border border-[#E4D8C6] py-2.5 px-1.5">
-        <div className="font-mono text-lg sm:text-xl font-bold text-[#B92D14]">
+      <div className="rounded-xl bg-[#F4ECE0] border border-[#E4D8C6] py-2 px-1">
+        <div className="font-mono text-base sm:text-lg font-bold text-[#B92D14]">
           {stats.losses}
         </div>
         <div className="text-[11px] font-medium text-[#6E6052]">Losses</div>
       </div>
-      <div className="rounded-2xl bg-[#FAF5ED] border border-[#E4D8C6] py-2.5 px-1.5">
-        <div className="font-mono text-lg sm:text-xl font-bold text-[#9A5B00]">
+      <div className="rounded-xl bg-[#F4ECE0] border border-[#E4D8C6] py-2 px-1">
+        <div className="font-mono text-base sm:text-lg font-bold text-[#9A5B00]">
           {stats.winPercentage}%
         </div>
         <div className="text-[11px] font-medium text-[#6E6052]">Win %</div>
       </div>
     </div>
-  </section>
+  </div>
 );
 
 const HistoryCard: React.FC<{
@@ -280,6 +296,7 @@ const HistoryCard: React.FC<{
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   initialData,
   initialRecoveryCode,
+  defaultExpandedSection = DEFAULT_EXPANDED_PROFILE_SECTION,
   onProfileSynced,
   onBack,
 }) => {
@@ -297,7 +314,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [recoverOpen, setRecoverOpen] = useState(false);
   const [recoverInput, setRecoverInput] = useState('');
   const [recovering, setRecovering] = useState(false);
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'online' | 'practice_bots'>('all');
+  const [expandedSection, setExpandedSection] = useState<ProfileAccordionSectionId | null>(
+    defaultExpandedSection
+  );
+  const [historyVisibleCounts, setHistoryVisibleCounts] = useState<
+    Record<ProfileHistorySectionId, number>
+  >(() => createInitialHistoryVisibleCounts(HISTORY_PAGE_SIZE));
 
   const refreshProfile = async () => {
     setLoading(true);
@@ -320,6 +342,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const profile: PlayerProfileSummary | null = data?.profile ?? null;
   const avatarProfile = getBotAvatarById(profile?.avatarId);
+
+  const handleToggleSection = (sectionId: ProfileAccordionSectionId) => {
+    setExpandedSection((prev) => toggleProfileAccordionSection(prev, sectionId));
+  };
+
+  const handleLoadMore = (sectionId: ProfileHistorySectionId, totalCount: number) => {
+    setHistoryVisibleCounts((prev) => ({
+      ...prev,
+      [sectionId]: getNextHistoryVisibleLimit(prev[sectionId], totalCount, HISTORY_PAGE_SIZE),
+    }));
+  };
 
   const handleCopy = async (text: string, key: 'id' | 'recovery') => {
     await copyTextWithFallback(text);
@@ -396,6 +429,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setData(res.data);
     setNicknameInput(res.data.profile.nickname);
     setRecoveryCode(res.recoveryCode);
+    setHistoryVisibleCounts(createInitialHistoryVisibleCounts(HISTORY_PAGE_SIZE));
     setRecoverInput('');
     setRecoverOpen(false);
     onProfileSynced(res.data, res.recoveryCode);
@@ -405,13 +439,28 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     });
   };
 
-  const filteredCompleted = (data?.completedGames ?? []).filter((g) =>
-    historyFilter === 'all' ? true : g.mode === historyFilter
+  const onlineStats = data?.onlineStats ?? {
+    gamesPlayed: 0,
+    wins: 0,
+    losses: 0,
+    winPercentage: 0,
+  };
+  const practiceStats = data?.practiceStats ?? {
+    gamesPlayed: 0,
+    wins: 0,
+    losses: 0,
+    winPercentage: 0,
+  };
+  const ongoingGames = data?.ongoingGames ?? [];
+
+  const { allCompleted, onlineCompleted, practiceCompleted } = useMemo(
+    () => partitionCompletedHistory(data?.completedGames ?? []),
+    [data?.completedGames]
   );
 
   return (
     <div className="min-h-screen cream-surface overflow-x-hidden flex flex-col">
-      <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3">
+      <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-4 pb-2.5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -443,7 +492,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </button>
       </header>
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 pb-12 pt-2 space-y-5">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 pb-10 pt-2 space-y-4">
         {feedback && (
           <div
             role={feedback.kind === 'error' ? 'alert' : 'status'}
@@ -460,9 +509,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {/* Identity Card */}
         <section
           data-testid="profile-identity-card"
-          className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-5 space-y-4 shadow-xs"
+          className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-4 sm:p-5 space-y-3.5 shadow-xs"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
             <div className="flex items-center gap-3.5">
               <PlayerAvatar
                 name={profile?.nickname ?? 'Guest'}
@@ -523,7 +572,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </div>
           )}
 
-          <form onSubmit={handleSaveNickname} className="flex flex-col sm:flex-row gap-2.5 pt-1">
+          <form onSubmit={handleSaveNickname} className="flex flex-col sm:flex-row gap-2.5 pt-0.5">
             <input
               type="text"
               maxLength={20}
@@ -531,12 +580,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               onChange={(e) => setNicknameInput(e.target.value)}
               aria-label="Profile nickname"
               placeholder="Your nickname"
-              className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-sm font-semibold text-[#261E18] focus:outline-none focus:border-[#D95732]"
+              className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-sm font-semibold text-[#261E18] focus:outline-none focus:border-[#D95732]"
             />
             <button
               type="submit"
               disabled={saving || !nicknameInput.trim()}
-              className="min-h-[46px] px-5 py-2 rounded-xl bg-[#365B40] hover:bg-[#2B4B34] text-white text-sm font-bold cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#365B40] hover:bg-[#2B4B34] text-white text-sm font-bold cursor-pointer disabled:opacity-50"
             >
               {saving ? 'Saving...' : 'Save Nickname'}
             </button>
@@ -548,34 +597,141 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </p>
         </section>
 
-        {/* Separate Online Competitive & Practice vs Bots Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <StatsCard
-            title="Online Competitive"
-            subtitle="Completed multiplayer rooms · 2P forfeits included"
-            icon={<Globe className="w-4 h-4 text-[#D95732]" />}
-            stats={
-              data?.onlineStats ?? { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 }
+        {/* Compact Single-Open Accordion Sections */}
+        <div className="space-y-2.5" data-testid="profile-accordion-group">
+          {/* 1. Statistics */}
+          <ProfileAccordionSection
+            sectionId="statistics"
+            title="Statistics"
+            icon={<BarChart3 className="w-4 h-4 text-[#D95732]" aria-hidden="true" />}
+            summary={`Online ${onlineStats.winPercentage}% · Practice ${practiceStats.winPercentage}%`}
+            isExpanded={expandedSection === 'statistics'}
+            onToggle={() => handleToggleSection('statistics')}
+            testId="statistics-section"
+          >
+            <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3">
+              <StatsCard
+                title="Online Competitive"
+                subtitle="Completed multiplayer rooms · Forfeits included"
+                icon={<Globe className="w-4 h-4 text-[#D95732] shrink-0" aria-hidden="true" />}
+                stats={onlineStats}
+                accentClass="bg-[#FEECE8] text-[#9A2511] border border-[#E59887]"
+                testId="online-stats-card"
+              />
+              <StatsCard
+                title="Practice vs Bots"
+                subtitle="Solo practice matches · Kept separate from Online"
+                icon={<Bot className="w-4 h-4 text-[#365B40] shrink-0" aria-hidden="true" />}
+                stats={practiceStats}
+                accentClass="bg-[#EBF5EE] text-[#1E4A2C] border border-[#B2D3BC]"
+                testId="practice-stats-card"
+              />
+            </div>
+          </ProfileAccordionSection>
+
+          {/* 2. Ongoing Games */}
+          <ProfileAccordionSection
+            sectionId="ongoing"
+            title="Ongoing Games"
+            icon={<Clock className="w-4 h-4 text-[#C98500]" aria-hidden="true" />}
+            count={ongoingGames.length}
+            countClassName={ongoingGames.length > 0 ? 'text-[#8A4F00]' : 'text-[#6E6052]'}
+            summary={ongoingGames.length > 0 ? 'In progress' : 'None active'}
+            isExpanded={expandedSection === 'ongoing'}
+            onToggle={() => handleToggleSection('ongoing')}
+            testId="ongoing-games-section"
+          >
+            {ongoingGames.length === 0 ? (
+              <div className="mt-2.5 rounded-2xl bg-[#FAF5ED] border border-dashed border-[#D8CBB8] px-4 py-5 text-center text-xs text-[#6E6052]">
+                No ongoing games right now. If you finish safe early in a multiplayer match while
+                others continue playing, it appears here as <strong>Game in Progress</strong> until
+                final completion.
+              </div>
+            ) : (
+              <div className="mt-2.5 space-y-2.5">
+                {ongoingGames.map((entry) => (
+                  <HistoryCard key={entry.matchId} entry={entry} />
+                ))}
+              </div>
+            )}
+          </ProfileAccordionSection>
+
+          {/* 3. Completed Game History (All modes, latest 10 + Load More) */}
+          <ProfileAccordionSection
+            sectionId="completed"
+            title="Completed Game History"
+            icon={<Trophy className="w-4 h-4 text-[#D95732]" aria-hidden="true" />}
+            count={allCompleted.length}
+            summary={allCompleted.length > 0 ? 'Latest first' : 'No matches yet'}
+            isExpanded={expandedSection === 'completed'}
+            onToggle={() => handleToggleSection('completed')}
+            testId="completed-games-section"
+          >
+            <ProfilePaginatedHistoryList
+              sectionId="completed"
+              entries={allCompleted}
+              visibleLimit={historyVisibleCounts.completed}
+              emptyMessage="No completed games recorded yet. Play an Online match or Practice vs Bots game to see your full match history here."
+              onLoadMore={() => handleLoadMore('completed', allCompleted.length)}
+              renderEntry={(entry) => <HistoryCard key={entry.matchId} entry={entry} />}
+            />
+          </ProfileAccordionSection>
+
+          {/* 4. Online Competitive History */}
+          <ProfileAccordionSection
+            sectionId="online_history"
+            title="Online Competitive History"
+            icon={<Globe className="w-4 h-4 text-[#D95732]" aria-hidden="true" />}
+            count={onlineCompleted.length}
+            summary={
+              onlineStats.gamesPlayed > 0
+                ? `${onlineStats.wins}W · ${onlineStats.losses}L`
+                : 'No online matches'
             }
-            accentClass="bg-[#FEECE8] text-[#9A2511] border border-[#E59887]"
-            testId="online-stats-card"
-          />
-          <StatsCard
-            title="Practice vs Bots"
-            subtitle="Solo practice matches · Kept separate from Online"
-            icon={<Bot className="w-4 h-4 text-[#365B40]" />}
-            stats={
-              data?.practiceStats ?? { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 }
+            isExpanded={expandedSection === 'online_history'}
+            onToggle={() => handleToggleSection('online_history')}
+            testId="online-history-section"
+          >
+            <ProfilePaginatedHistoryList
+              sectionId="online_history"
+              entries={onlineCompleted}
+              visibleLimit={historyVisibleCounts.online_history}
+              emptyMessage="No completed Online Competitive games yet. Join or create an Online room to track your competitive match history here."
+              onLoadMore={() => handleLoadMore('online_history', onlineCompleted.length)}
+              renderEntry={(entry) => <HistoryCard key={entry.matchId} entry={entry} />}
+            />
+          </ProfileAccordionSection>
+
+          {/* 5. Practice vs Bots History */}
+          <ProfileAccordionSection
+            sectionId="practice_history"
+            title="Practice vs Bots History"
+            icon={<Bot className="w-4 h-4 text-[#365B40]" aria-hidden="true" />}
+            count={practiceCompleted.length}
+            summary={
+              practiceStats.gamesPlayed > 0
+                ? `${practiceStats.wins}W · ${practiceStats.losses}L`
+                : 'No practice matches'
             }
-            accentClass="bg-[#EBF5EE] text-[#1E4A2C] border border-[#B2D3BC]"
-            testId="practice-stats-card"
-          />
+            isExpanded={expandedSection === 'practice_history'}
+            onToggle={() => handleToggleSection('practice_history')}
+            testId="practice-history-section"
+          >
+            <ProfilePaginatedHistoryList
+              sectionId="practice_history"
+              entries={practiceCompleted}
+              visibleLimit={historyVisibleCounts.practice_history}
+              emptyMessage="No completed Practice vs Bots games yet. Play a solo Practice match against AI bots to see your history here."
+              onLoadMore={() => handleLoadMore('practice_history', practiceCompleted.length)}
+              renderEntry={(entry) => <HistoryCard key={entry.matchId} entry={entry} />}
+            />
+          </ProfileAccordionSection>
         </div>
 
         {/* Recovery Code & Device Transfer Card */}
         <section
           data-testid="recovery-code-card"
-          className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-5 space-y-3.5 shadow-xs"
+          className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-4 sm:p-5 space-y-3 shadow-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -675,88 +831,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </button>
               </div>
             </form>
-          )}
-        </section>
-
-        {/* Game History — Ongoing Games Section */}
-        <section
-          data-testid="ongoing-games-section"
-          className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-5 space-y-3 shadow-xs"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-[#261E18] flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#C98500]" />
-              <span>Ongoing Games</span>
-              <span className="text-xs font-mono font-semibold text-[#7D5106] tabular-nums">
-                ({data?.ongoingGames.length ?? 0})
-              </span>
-            </h2>
-          </div>
-
-          {!data || data.ongoingGames.length === 0 ? (
-            <div className="rounded-2xl bg-[#FAF5ED] border border-dashed border-[#D8CBB8] px-4 py-6 text-center text-xs text-[#6E6052]">
-              No ongoing games right now. If you finish safe early in a multiplayer match while
-              others continue playing, it appears here as <strong>Game in Progress</strong> until
-              final completion.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {data.ongoingGames.map((entry) => (
-                <HistoryCard key={entry.matchId} entry={entry} />
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Game History — Completed Games Section */}
-        <section
-          data-testid="completed-games-section"
-          className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-5 space-y-3.5 shadow-xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-[#261E18] flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-[#D95732]" />
-              <span>Completed Games</span>
-              <span className="text-xs font-mono font-semibold text-[#6E6052] tabular-nums">
-                ({filteredCompleted.length})
-              </span>
-            </h2>
-
-            <div className="inline-flex gap-1 p-1 rounded-xl bg-[#E9DFCE]">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'online', label: 'Online' },
-                  { id: 'practice_bots', label: 'Practice' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setHistoryFilter(tab.id)}
-                  className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                    historyFilter === tab.id
-                      ? 'bg-[#365B40] text-white'
-                      : 'text-[#4E4136] hover:text-[#261E18]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredCompleted.length === 0 ? (
-            <div className="rounded-2xl bg-[#FAF5ED] border border-dashed border-[#D8CBB8] px-4 py-6 text-center text-xs text-[#6E6052]">
-              No completed games recorded yet. Play an Online match or Practice vs Bots game to see
-              your full match history here.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {filteredCompleted.map((entry) => (
-                <HistoryCard key={entry.matchId} entry={entry} />
-              ))}
-            </div>
           )}
         </section>
       </main>
