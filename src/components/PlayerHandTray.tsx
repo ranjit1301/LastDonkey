@@ -12,6 +12,7 @@ import {
   computeScrollTargetForRange,
   getAutoScrollPlayableTarget,
   getHandLayoutSpec,
+  type HandCardSize,
 } from '../lib/handLayout';
 import type { CardSelectionState } from '../lib/tableTurnState';
 import { PlayingCard } from './PlayingCard';
@@ -26,6 +27,10 @@ interface PlayerHandTrayProps {
   selectedCardId: string | null;
   getCardSelectionState: (cardId: string) => CardSelectionState;
   onCardTap: (card: Card) => void;
+  /** Optional mobile-only card size cap to keep local avatar inside short viewports (undefined on desktop) */
+  mobileCardSizeOverride?: HandCardSize;
+  /** Tighten mobile-only vertical chrome when viewport height is constrained (never alters sm+ desktop) */
+  compactMobile?: boolean;
 }
 
 interface ScrollMetrics {
@@ -51,6 +56,8 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
   selectedCardId,
   getCardSelectionState,
   onCardTap,
+  mobileCardSizeOverride,
+  compactMobile = false,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
@@ -72,6 +79,12 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
   });
 
   const layoutSpec = useMemo(() => getHandLayoutSpec(sortedHand.length), [sortedHand.length]);
+  const effectiveCardSize: HandCardSize = mobileCardSizeOverride ?? layoutSpec.cardSize;
+  // Preserve >= 38px exposed card tap strip when a 11-18 card mobile hand steps down to 'sm' (56px wide)
+  const effectiveOverlapClass =
+    mobileCardSizeOverride === 'sm' && layoutSpec.tier === 'medium'
+      ? '-space-x-[18px] sm:-space-x-5'
+      : layoutSpec.overlapClass;
   const suitGroups = useMemo(
     () => buildSuitJumpGroups(sortedHand, ledSuit),
     [sortedHand, ledSuit]
@@ -310,7 +323,11 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                     aria-label={`Jump to ${SUIT_NAMES[group.suit]} (${group.count} ${
                       group.count === 1 ? 'card' : 'cards'
                     }${highlightPlayableSuit ? ', active suit' : ''})`}
-                    className={`min-h-[32px] px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums transition-colors cursor-pointer ${
+                    className={`${
+                      compactMobile
+                        ? 'min-h-[28px] sm:min-h-[32px] py-0.5 sm:py-1'
+                        : 'min-h-[32px] py-1'
+                    } px-2 sm:px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums transition-colors cursor-pointer ${
                       highlightPlayableSuit
                         ? 'bg-[#F5C954] text-[#1A1205] ring-1 ring-[#FFF3BF] shadow-xs'
                         : 'bg-[#123921]/90 hover:bg-[#1B5130] border border-white/15 text-[#E5F2E9]'
@@ -393,7 +410,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
             />
           )}
 
-          {/* Vertical padding pt-6 sm:pt-7 pb-3 guarantees lifted selected cards (-20px + 3px ring) & dimmed cards (+6px) never clip */}
+          {/* Vertical padding guarantees lifted selected cards & dimmed cards never clip */}
           <div
             ref={scrollRef}
             aria-label="Playable hand cards"
@@ -404,12 +421,14 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
             onTouchCancel={handleTouchEnd}
-            className="w-full overflow-x-auto touch-pan-x hand-scrollbar pt-6 sm:pt-7 pb-3 [@media(max-height:500px)]:pt-5 [@media(max-height:500px)]:pb-2 px-2 rounded-lg"
+            className={`w-full overflow-x-auto touch-pan-x hand-scrollbar ${
+              compactMobile ? 'pt-4 pb-1.5 sm:pt-7 sm:pb-3' : 'pt-4 sm:pt-7 pb-2 sm:pb-3'
+            } [@media(max-height:500px)]:pt-4 [@media(max-height:500px)]:pb-1.5 px-2 rounded-lg`}
           >
             <div
               ref={stripRef}
               data-hand-tier={layoutSpec.tier}
-              className={`flex items-end justify-start sm:justify-center min-w-max mx-auto ${layoutSpec.overlapClass}`}
+              className={`flex items-end justify-start sm:justify-center min-w-max mx-auto ${effectiveOverlapClass}`}
             >
               {sortedHand.map((card) => {
                 const cardState = getCardSelectionState(card.id);
@@ -431,7 +450,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                   >
                     <PlayingCard
                       card={card}
-                      size={layoutSpec.cardSize}
+                      size={effectiveCardSize}
                       playable={cardState.isSelectable}
                       selected={isSelected}
                       dimmed={cardState.isVisuallyDisabled}

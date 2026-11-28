@@ -60,6 +60,7 @@ import {
   shouldHidePassAndPlayHand,
   shouldShowPassAndPlayPrivacyCurtain,
 } from '../lib/localExit';
+import { computeMobileTableLayout } from '../lib/tableSeatLayout';
 import { deriveTableTurnState } from '../lib/tableTurnState';
 import {
   buildTurnKey,
@@ -294,6 +295,57 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     }
     return ordered;
   }, [players, perspectivePlayer.id]);
+
+  // Live viewport size (respects mobile browser visualViewport height when address/nav bars change)
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => {
+    if (typeof window === 'undefined') {
+      return { width: 1280, height: 800 };
+    }
+    return {
+      width: window.innerWidth,
+      height: Math.round(window.visualViewport?.height ?? window.innerHeight),
+    };
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncViewport = () => {
+      const nextWidth = window.innerWidth;
+      const nextHeight = Math.round(window.visualViewport?.height ?? window.innerHeight);
+      setViewportSize((prev) =>
+        prev.width === nextWidth && prev.height === nextHeight
+          ? prev
+          : { width: nextWidth, height: nextHeight }
+      );
+    };
+    syncViewport();
+    window.addEventListener('resize', syncViewport, { passive: true });
+    window.visualViewport?.addEventListener('resize', syncViewport);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.visualViewport?.removeEventListener('resize', syncViewport);
+    };
+  }, []);
+
+  const mobileLayout = useMemo(
+    () =>
+      computeMobileTableLayout({
+        viewportWidth: viewportSize.width,
+        viewportHeight: viewportSize.height,
+        totalPlayers: players.length,
+        playedCardsCount: gameState.currentTrick.plays.length,
+        handSize: perspectivePlayer.hand.length,
+        hasMediumAssist: difficulty === 'medium',
+      }),
+    [
+      viewportSize.width,
+      viewportSize.height,
+      players.length,
+      gameState.currentTrick.plays.length,
+      perspectivePlayer.hand.length,
+      difficulty,
+    ]
+  );
 
   // Single authoritative turn & card-selection state (matches server-side getLegalCards rules)
   const turnState = useMemo(
@@ -823,9 +875,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     : '';
 
   return (
-    <div className="min-h-screen h-[100dvh] flex flex-col felt-surface overflow-hidden">
+    <div
+      data-testid="card-table-viewport"
+      className="h-[100dvh] max-h-[100dvh] flex flex-col felt-surface overflow-hidden overscroll-none"
+    >
       {/* Top Wooden/Forest Header Bar */}
-      <header className="shrink-0 walnut-rail px-2.5 sm:px-5 py-1.5 sm:py-2 [@media(max-height:500px)]:py-1 flex items-center justify-between gap-1.5 sm:gap-2 z-20">
+      <header
+        className={`shrink-0 walnut-rail px-2.5 sm:px-5 pt-[max(0.375rem,env(safe-area-inset-top))] ${
+          mobileLayout.density === 'ultra' ? 'pb-1' : 'pb-1.5'
+        } sm:py-2 [@media(max-height:500px)]:py-1 flex items-center justify-between gap-1.5 sm:gap-2 z-20`}
+      >
         {/* Left: Exit Button (Disabled Mid-Trick per Section 10) + Room Code */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
@@ -984,7 +1043,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Body Wrapper: Table Felt + Desktop Easy Mode Discarded-Card Sidebar */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Main Table Felt Body */}
-        <main className="flex-1 min-w-0 min-h-0 relative flex flex-col justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-6 py-1.5 sm:py-2 overflow-x-hidden overflow-y-auto">
+        <main className="flex-1 min-w-0 min-h-0 relative flex flex-col justify-between gap-1 sm:gap-2 px-2 sm:px-6 pt-1 sm:pt-2 pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:pb-2 overflow-x-hidden overflow-y-auto">
         {/* MEDIUM MODE ONLY: Exact Remaining Suit Counts + Occasional Unobtrusive Hint */}
         {difficulty === 'medium' && (
           <MediumAssistBar removedCards={gameState.removedCards} hint={mediumHint} />
@@ -996,7 +1055,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           data-testid="original-opponents-row"
           className="relative z-10 shrink-0 w-full max-w-5xl mx-auto"
         >
-          <div className="flex items-stretch justify-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap">
+          <div className={mobileLayout.opponentContainerClass}>
             {opponents.map((opp) => {
               const isTurn =
                 gameState.phase === 'playing' && gameState.currentTurnPlayerId === opp.id;
@@ -1010,19 +1069,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 failedOutcome?.collectorId === opp.id &&
                 failedAnimStage !== 'idle';
 
-              const cardWidthClass =
-                opponents.length <= 2
-                  ? 'flex-1 max-w-[200px] min-w-[126px]'
-                  : opponents.length === 3
-                    ? 'flex-1 max-w-[180px] min-w-[98px]'
-                    : 'flex-1 max-w-[168px] min-w-[84px] sm:min-w-[116px]';
+              const compactMobilePadding = mobileLayout.isDenseMobileOpponents
+                ? 'px-1 py-1 sm:px-3.5 sm:py-2.5'
+                : 'px-1.5 py-1.5 sm:px-3.5 sm:py-2.5';
 
               return (
                 <div
                   key={opp.id}
                   data-player-seat-id={opp.id}
                   data-active-seat={isTurn ? 'true' : 'false'}
-                  className={`relative rounded-2xl px-2 py-2 sm:px-3.5 sm:py-2.5 flex flex-col items-center text-center transition-all border ${cardWidthClass} ${
+                  className={`relative rounded-xl sm:rounded-2xl ${compactMobilePadding} flex flex-col items-center text-center transition-all border ${mobileLayout.opponentCardClass} ${
                     isPenalizedHighlight
                       ? 'bg-[#451717]/95 border-[#F87171] shadow-[0_0_20px_rgba(248,113,113,0.42)]'
                       : isTurn
@@ -1041,7 +1097,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     avatarId={opp.avatarId ?? opp.botAvatarId}
                     botAvatarId={opp.botAvatarId}
                     playerId={opp.id}
-                    size={opponents.length >= 4 ? 'sm' : 'md'}
+                    size={mobileLayout.opponentAvatarSize}
                     expression={facialState.expression}
                     expressionIntensity={facialState.intensity}
                     failStreak={facialState.consecutiveFailStreak}
@@ -1054,33 +1110,66 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   />
 
                   <div
-                    className="mt-1.5 w-full font-bold text-xs sm:text-sm text-white truncate leading-tight"
+                    className={`${
+                      mobileLayout.isDenseMobileOpponents
+                        ? 'mt-1 text-[10px] sm:mt-1.5 sm:text-sm'
+                        : 'mt-1 sm:mt-1.5 text-xs sm:text-sm'
+                    } w-full font-bold text-white truncate leading-tight`}
                     title={opp.name}
                   >
                     {opp.name}
                   </div>
 
-                  <div className="mt-0.5 text-[11px] sm:text-xs text-[#C8DFD0] tabular-nums leading-tight flex items-center justify-center gap-1 flex-wrap">
+                  <div
+                    className={`mt-0.5 ${
+                      mobileLayout.isDenseMobileOpponents
+                        ? 'text-[10px] sm:text-xs flex-nowrap sm:flex-wrap'
+                        : 'text-[11px] sm:text-xs flex-wrap'
+                    } text-[#C8DFD0] tabular-nums leading-tight flex items-center justify-center gap-0.5 sm:gap-1 max-w-full overflow-hidden`}
+                  >
                     {opp.removed ? (
-                      <span className="text-[#FCA5A5] font-semibold">Removed</span>
+                      <span className="text-[#FCA5A5] font-semibold truncate">Removed</span>
                     ) : opp.finished ? (
-                      <span className="text-[#86EFAC] font-semibold">
+                      <span className="text-[#86EFAC] font-semibold truncate">
                         Safe #{opp.finishOrder}
                       </span>
                     ) : (
                       <>
-                        <span className="font-semibold text-[#E8F5EC]">
-                          {opp.cardCount} {opp.cardCount === 1 ? 'card' : 'cards'}
+                        <span className="font-semibold text-[#E8F5EC] whitespace-nowrap">
+                          {mobileLayout.isDenseMobileOpponents ? (
+                            <>
+                              <span className="sm:hidden">{opp.cardCount}c</span>
+                              <span className="hidden sm:inline">
+                                {opp.cardCount} {opp.cardCount === 1 ? 'card' : 'cards'}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              {opp.cardCount} {opp.cardCount === 1 ? 'card' : 'cards'}
+                            </>
+                          )}
                         </span>
                         {!opp.connected && opp.type === 'human' ? (
-                          <span className="inline-flex items-center gap-0.5 text-[#FCA5A5] font-semibold">
+                          <span className="inline-flex items-center gap-0.5 text-[#FCA5A5] font-semibold whitespace-nowrap">
                             <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
                             <span>Off</span>
                           </span>
                         ) : isTurn ? (
-                          <span className="text-[#F5C954] font-bold">· Turn</span>
+                          <span
+                            className={`text-[#F5C954] font-bold whitespace-nowrap ${
+                              mobileLayout.isDenseMobileOpponents ? 'hidden sm:inline' : ''
+                            }`}
+                          >
+                            · Turn
+                          </span>
                         ) : hasPlayedThisTrick ? (
-                          <span className="text-[#86EFAC] font-semibold">· Played</span>
+                          <span
+                            className={`text-[#86EFAC] font-semibold whitespace-nowrap ${
+                              mobileLayout.isDenseMobileOpponents ? 'hidden sm:inline' : ''
+                            }`}
+                          >
+                            · Played
+                          </span>
                         ) : null}
                       </>
                     )}
@@ -1095,12 +1184,12 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         <section
           aria-label="Current trick"
           data-testid="original-center-felt"
-          className="grow shrink-0 min-h-[120px] flex flex-col items-center justify-center gap-2 sm:gap-3 py-1 relative z-10"
+          className="flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 sm:gap-3 py-0.5 sm:py-1 relative z-10"
         >
           {/* Led Suit Pill / Leading Cue */}
-          <div className="flex items-center justify-center gap-2 flex-wrap">
+          <div className="flex items-center justify-center gap-2 flex-wrap shrink-0">
             {ledSuit ? (
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF7F0] text-[#1D1B18] px-3.5 py-1 text-xs sm:text-sm font-bold shadow-[0_6px_16px_rgba(0,0,0,0.28)] border border-black/10">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF7F0] text-[#1D1B18] px-3 sm:px-3.5 py-0.5 sm:py-1 text-xs sm:text-sm font-bold shadow-[0_6px_16px_rgba(0,0,0,0.28)] border border-black/10">
                 <span className="text-[#5C5347] font-semibold">Suit:</span>
                 <span
                   className={`text-base sm:text-lg leading-none ${
@@ -1114,7 +1203,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 </span>
               </div>
             ) : (
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#133820]/90 border border-white/15 px-3.5 py-1 text-xs font-semibold text-[#DCECE1] tabular-nums">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#133820]/90 border border-white/15 px-3 sm:px-3.5 py-0.5 sm:py-1 text-xs font-semibold text-[#DCECE1] tabular-nums">
                 <Sparkles className="w-3.5 h-3.5 text-[#F5C954] shrink-0" aria-hidden="true" />
                 <span>
                   {gameState.isFirstTurnOfGame
@@ -1128,9 +1217,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           </div>
 
           {/* Played Cards on Open Green Felt */}
-          <div className="w-full max-w-4xl flex items-end justify-center gap-2 sm:gap-3.5 flex-wrap px-1 min-h-[96px] sm:min-h-[122px]">
+          <div
+            className={`w-full max-w-4xl flex items-end justify-center ${
+              mobileLayout.playedCardSize === 'xs'
+                ? 'gap-1 sm:gap-3.5 min-h-[72px] sm:min-h-[122px]'
+                : 'gap-1.5 sm:gap-3.5 min-h-[82px] sm:min-h-[122px]'
+            } flex-nowrap sm:flex-wrap px-1`}
+          >
             {gameState.currentTrick.plays.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-white/18 bg-[#123820]/35 px-5 py-4 text-xs sm:text-sm text-[#C8DFD0]/85 text-center">
+              <div className="rounded-2xl border border-dashed border-white/18 bg-[#123820]/35 px-4 sm:px-5 py-2.5 sm:py-4 text-xs sm:text-sm text-[#C8DFD0]/85 text-center">
                 {gameState.isFirstTurnOfGame
                   ? 'Waiting for the Ace of Spades (A♠) to start the match'
                   : 'Waiting for the first card of this trick'}
@@ -1154,7 +1249,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       scale: isFailedCardsHiddenInFlight ? 0.88 : 1,
                     }}
                     transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                    className={`flex flex-col items-center gap-1 ${
+                    className={`flex flex-col items-center gap-0.5 sm:gap-1 min-w-0 ${
                       isFailedShakeActive
                         ? 'failed-trick-card-shake'
                         : isSuccessSweepActive
@@ -1173,12 +1268,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     >
                       <PlayingCard
                         card={play.card}
-                        size="sm"
+                        size={mobileLayout.playedCardSize}
                         highlighted={!isFailedCard && isHighest}
                       />
                     </div>
                     <span
-                      className="text-[11px] sm:text-xs font-semibold text-[#EAF4ED] max-w-[74px] sm:max-w-[88px] truncate text-center drop-shadow-xs"
+                      className={`${
+                        mobileLayout.playedCardSize === 'xs'
+                          ? 'text-[10px] sm:text-xs max-w-[52px] sm:max-w-[88px]'
+                          : 'text-[11px] sm:text-xs max-w-[74px] sm:max-w-[88px]'
+                      } font-semibold text-[#EAF4ED] truncate text-center drop-shadow-xs`}
                       title={owner?.name ?? 'Player'}
                     >
                       {owner?.name ?? 'Player'}
@@ -1350,7 +1449,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           ) : (
             <div
               data-active-turn={turnState.canActNow ? 'true' : 'false'}
-              className={`rounded-2xl sm:rounded-3xl border px-2.5 sm:px-3.5 pt-2 pb-2 transition-all ${
+              className={`rounded-2xl sm:rounded-3xl border px-2 sm:px-3.5 pt-1.5 pb-1.5 sm:pt-2 sm:pb-2 transition-all ${
                 turnState.canActNow
                   ? 'turn-area-active'
                   : 'border-white/12 bg-[#10301C]/45'
@@ -1376,34 +1475,41 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 selectedCardId={turnState.validSelectedCard?.id ?? null}
                 getCardSelectionState={turnState.getCardSelectionState}
                 onCardTap={handleCardTap}
+                mobileCardSizeOverride={mobileLayout.handCardSizeOverride}
+                compactMobile={mobileLayout.compactMobileHand}
               />
 
               {/* Bottom Footer Bar: Player Name, Turn Status & Prominent Play Button */}
-              <div className="mt-1 flex items-center justify-between gap-2.5 sm:gap-4 px-1">
-                <div className="min-w-0 flex-1 flex items-center gap-2.5">
+              <div
+                data-testid="local-player-footer"
+                className="mt-1 flex items-center justify-between gap-2 sm:gap-4 px-1"
+              >
+                <div className="min-w-0 flex-1 flex items-center gap-2 sm:gap-2.5">
                   {/* Local player avatar showing real facial expressions & consecutive-failure streaks */}
-                  {(() => {
-                    const localFacial = getPlayerFacialState(perspectivePlayer);
-                    return (
-                      <PlayerAvatar
-                        name={perspectivePlayer.name}
-                        type={perspectivePlayer.type}
-                        avatarColor={perspectivePlayer.avatarColor}
-                        avatarId={perspectivePlayer.avatarId ?? perspectivePlayer.botAvatarId}
-                        botAvatarId={perspectivePlayer.botAvatarId}
-                        playerId={perspectivePlayer.id}
-                        size="sm"
-                        expression={localFacial.expression}
-                        expressionIntensity={localFacial.intensity}
-                        failStreak={localFacial.consecutiveFailStreak}
-                        reliefFrame={getPlayerReliefFrame(perspectivePlayer)}
-                        showHumanFace
-                        activeTurn={turnState.canActNow}
-                        penaltyDelta={getPlayerPenaltyDelta(perspectivePlayer.id)}
-                        animated={animationsActive}
-                      />
-                    );
-                  })()}
+                  <div data-testid="local-player-avatar" className="shrink-0">
+                    {(() => {
+                      const localFacial = getPlayerFacialState(perspectivePlayer);
+                      return (
+                        <PlayerAvatar
+                          name={perspectivePlayer.name}
+                          type={perspectivePlayer.type}
+                          avatarColor={perspectivePlayer.avatarColor}
+                          avatarId={perspectivePlayer.avatarId ?? perspectivePlayer.botAvatarId}
+                          botAvatarId={perspectivePlayer.botAvatarId}
+                          playerId={perspectivePlayer.id}
+                          size="sm"
+                          expression={localFacial.expression}
+                          expressionIntensity={localFacial.intensity}
+                          failStreak={localFacial.consecutiveFailStreak}
+                          reliefFrame={getPlayerReliefFrame(perspectivePlayer)}
+                          showHumanFace
+                          activeTurn={turnState.canActNow}
+                          penaltyDelta={getPlayerPenaltyDelta(perspectivePlayer.id)}
+                          animated={animationsActive}
+                        />
+                      );
+                    })()}
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
@@ -1413,7 +1519,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         {perspectivePlayer.name}
                       </span>
                       {turnState.canActNow && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F5C954] text-[#1A1205] text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider shadow-sm shrink-0">
+                        <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F5C954] text-[#1A1205] text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider shadow-sm shrink-0">
                           <span
                             aria-hidden="true"
                             className="turn-dot-pulse w-1.5 h-1.5 rounded-full bg-[#1B4D2B]"
@@ -1422,13 +1528,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-[#C4DEC9] tabular-nums whitespace-nowrap">
+                    <div className="text-[11px] sm:text-xs text-[#C4DEC9] tabular-nums truncate">
                       <span className="font-semibold text-[#E8F5EC]">
                         {perspectivePlayer.cardCount}{' '}
                         {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
                       </span>
                       {turnState.canActNow && (
-                        <span className="ml-1.5 text-[#FDE68A] font-semibold">
+                        <span className="ml-1 sm:ml-1.5 text-[#FDE68A] font-semibold">
                           · {turnState.legalCards.length} playable
                         </span>
                       )}

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { assignOvalOpponentSeats, estimateOvalViewportBudget } from './tableSeatLayout.ts';
+import {
+  assignOvalOpponentSeats,
+  computeMobileTableLayout,
+  estimateFlatMobileViewportBudget,
+  estimateOvalViewportBudget,
+} from './tableSeatLayout.ts';
 
 describe('Oval Card-Table Dynamic Opponent Arrangement (2 to 6 Players)', () => {
   it('places 2-player opponent at top-center', () => {
@@ -122,3 +127,106 @@ describe('Oval Card-Table Responsive Viewport Verification (360×800 → 430×93
     }
   });
 });
+
+describe('Flat Mobile Card-Table Shared Viewport Layout (2P–6P)', () => {
+  const mobileViewports = [
+    { name: '360×740', width: 360, height: 740 },
+    { name: '375×812', width: 375, height: 812 },
+    { name: '390×844', width: 390, height: 844 },
+    // Simulate real mobile browsers with expanded address/bottom bars
+    { name: '360×640 (browser chrome)', width: 360, height: 640 },
+    { name: '375×680 (browser chrome)', width: 375, height: 680 },
+    { name: '390×700 (browser chrome)', width: 390, height: 700 },
+  ];
+
+  it('keeps all avatars (opponents + local player) inside viewport without vertical or horizontal overflow for 2P–6P', () => {
+    for (const vp of mobileViewports) {
+      for (const totalPlayers of [2, 3, 4, 5, 6]) {
+        const handSize = Math.ceil(52 / totalPlayers);
+        for (const hasMediumAssist of [false, true]) {
+          const budget = estimateFlatMobileViewportBudget({
+            viewportWidth: vp.width,
+            viewportHeight: vp.height,
+            totalPlayers,
+            playedCardsCount: totalPlayers,
+            handSize,
+            hasMediumAssist,
+          });
+          assert.equal(
+            budget.fitsWithoutVerticalScroll,
+            true,
+            `Expected zero vertical overflow at ${vp.name} (${totalPlayers}P, medium=${hasMediumAssist}): estimated ${budget.estimatedTotalHeightPx}px > ${vp.height}px`
+          );
+          assert.equal(
+            budget.hasHorizontalOverflow,
+            false,
+            `Expected zero horizontal overflow at ${vp.name} (${totalPlayers}P): seat=${budget.opponentSeatWidthPx}px, playedRow=${budget.playedCardsRowWidthPx}px`
+          );
+        }
+      }
+    }
+  });
+
+  it('keeps all opponent seats on a single flat horizontal grid row on mobile for 3P–6P', () => {
+    assert.match(
+      computeMobileTableLayout({
+        viewportWidth: 360,
+        viewportHeight: 740,
+        totalPlayers: 3,
+        playedCardsCount: 2,
+        handSize: 17,
+      }).opponentContainerClass,
+      /\bgrid-cols-2\b/
+    );
+    assert.match(
+      computeMobileTableLayout({
+        viewportWidth: 360,
+        viewportHeight: 740,
+        totalPlayers: 4,
+        playedCardsCount: 3,
+        handSize: 13,
+      }).opponentContainerClass,
+      /\bgrid-cols-3\b/
+    );
+    assert.match(
+      computeMobileTableLayout({
+        viewportWidth: 360,
+        viewportHeight: 740,
+        totalPlayers: 5,
+        playedCardsCount: 4,
+        handSize: 11,
+      }).opponentContainerClass,
+      /\bgrid-cols-4\b/
+    );
+    const sixPlayer = computeMobileTableLayout({
+      viewportWidth: 360,
+      viewportHeight: 740,
+      totalPlayers: 6,
+      playedCardsCount: 6,
+      handSize: 9,
+    });
+    assert.match(sixPlayer.opponentContainerClass, /\bgrid-cols-5\b/);
+    assert.equal(sixPlayer.opponentAvatarSize, 'xs');
+    assert.equal(sixPlayer.playedCardSize, 'xs');
+    assert.equal(sixPlayer.isDenseMobileOpponents, true);
+  });
+
+  it('leaves desktop (>= 640px) layout completely unchanged', () => {
+    for (const totalPlayers of [2, 4, 6]) {
+      const desktop = computeMobileTableLayout({
+        viewportWidth: 1280,
+        viewportHeight: 800,
+        totalPlayers,
+        playedCardsCount: totalPlayers,
+        handSize: 13,
+      });
+      assert.equal(desktop.isMobile, false);
+      assert.equal(desktop.density, 'normal');
+      assert.equal(desktop.playedCardSize, 'sm');
+      assert.equal(desktop.handCardSizeOverride, undefined);
+      assert.equal(desktop.compactMobileHand, false);
+      assert.equal(desktop.opponentAvatarSize, totalPlayers - 1 >= 4 ? 'sm' : 'md');
+    }
+  });
+});
+
