@@ -41,6 +41,20 @@ export function isTransientDbError(err: unknown): boolean {
   return TRANSIENT_ERROR_PATTERNS.some((pattern) => upper.includes(pattern.toUpperCase()));
 }
 
+const DUPLICATE_COLUMN_PATTERNS = ['duplicate column name', 'already exists'];
+
+export function isDuplicateColumnError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const lower = msg.toLowerCase();
+  return DUPLICATE_COLUMN_PATTERNS.some((pattern) => lower.includes(pattern));
+}
+
+const MATCHES_OWNERSHIP_COLUMNS: ReadonlyArray<{ name: string; definition: string }> = [
+  { name: 'owner_deployment_id', definition: 'TEXT' },
+  { name: 'owner_instance_id', definition: 'TEXT' },
+  { name: 'lease_expires_at', definition: 'INTEGER' },
+];
+
 export async function withDbRetry<T>(
   operation: () => Promise<T>,
   options: { maxAttempts?: number; baseDelayMs?: number } = {}
@@ -142,7 +156,10 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
         finish_groups_json TEXT,
         started_at INTEGER NOT NULL,
         completed_at INTEGER,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        owner_deployment_id TEXT,
+        owner_instance_id TEXT,
+        lease_expires_at INTEGER
       )`,
       `CREATE TABLE IF NOT EXISTS match_participants (
         match_id TEXT NOT NULL,
@@ -166,6 +183,29 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     ];
 
     await batchWrite(ddl);
+
+    // Idempotent, concurrency-safe migration for existing databases created before
+    // server-instance ownership & lease columns were added.
+    const tableInfo = await execute(`PRAGMA table_info(matches)`);
+    const existingColumns = new Set(
+      tableInfo.rows.map((row) => String((row as Record<string, unknown>).name ?? ''))
+    );
+
+    for (const column of MATCHES_OWNERSHIP_COLUMNS) {
+      if (existingColumns.has(column.name)) continue;
+      try {
+        await execute(`ALTER TABLE matches ADD COLUMN ${column.name} ${column.definition}`);
+      } catch (err) {
+        // Safe under concurrent server startup: another booting instance added the column first.
+        if (!isDuplicateColumnError(err)) {
+          throw err;
+        }
+      }
+    }
+
+    await execute(
+      `CREATE INDEX IF NOT EXISTS idx_matches_owner_lease ON matches(mode, status, owner_deployment_id, lease_expires_at)`
+    );
   };
 
   const close = (): void => {

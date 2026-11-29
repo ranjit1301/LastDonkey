@@ -5,7 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { isDifficultyMode } from './src/engine/index.ts';
 import { createLastDonkeyDb } from './src/server/db.ts';
-import { ProfileStore, type MatchStandingEntry } from './src/server/profileStore.ts';
+import {
+  ProfileStore,
+  resolveServerOwnershipIdentity,
+  type MatchStandingEntry,
+} from './src/server/profileStore.ts';
 import { createMultiplayerRuntime } from './src/server/wsHandler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -25,8 +29,14 @@ function resolveTrustProxy(raw: string | undefined, prod: boolean): boolean | nu
   return prod ? 1 : false;
 }
 
+const MATCH_LEASE_RENEW_INTERVAL_MS = 30_000;
+const STALE_MATCH_RECONCILE_INTERVAL_MS = 60_000;
+const SHUTDOWN_PERSISTENCE_TIMEOUT_MS = 2_500;
+const SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS = 1_500;
+
+const serverOwnership = resolveServerOwnershipIdentity();
 const db = createLastDonkeyDb();
-const profileStore = new ProfileStore(db);
+const profileStore = new ProfileStore(db, serverOwnership);
 const runtime = createMultiplayerRuntime({ profileStore });
 const { roomManager } = runtime;
 const startedAtMs = Date.now();
@@ -71,13 +81,68 @@ function parseProfileBearer(req: express.Request): { playerId: string; secret: s
 
 async function startServer() {
   await db.init();
-  const interruptedCount = await profileStore.markInterruptedOngoingMatchesOnStartup();
+  const interruptedCount = await profileStore.reconcileStaleOngoingMatches();
   if (interruptedCount > 0) {
     console.log(
       `[server] Marked ${interruptedCount} stale ongoing online match(es) as interrupted on startup.`
     );
   }
-  console.log(`[server] Persistence ready (${db.dialectLabel}).`);
+  console.log(
+    `[server] Persistence ready (${db.dialectLabel}, deployment=${serverOwnership.deploymentId}, legacyRecovery=${serverOwnership.canSweepLegacyRows ? 'enabled' : 'disabled'}).`
+  );
+
+  // Periodically renew database ownership leases ONLY for active in-memory online matches
+  // hosted by this process (performs zero DB calls when idle).
+  let leaseRenewInFlight = false;
+  const leaseRenewTimer = setInterval(() => {
+    if (isShuttingDown || leaseRenewInFlight) return;
+    const activeMatchIds = roomManager.getActiveOnlineMatchIds();
+    if (activeMatchIds.length === 0) return;
+    leaseRenewInFlight = true;
+    void profileStore
+      .renewMatchLeases(activeMatchIds)
+      .catch((err) => {
+        console.error(
+          '[server] Failed to renew active match leases:',
+          err instanceof Error ? err.message : err
+        );
+      })
+      .finally(() => {
+        leaseRenewInFlight = false;
+      });
+  }, MATCH_LEASE_RENEW_INTERVAL_MS);
+  if (typeof leaseRenewTimer.unref === 'function') {
+    leaseRenewTimer.unref();
+  }
+
+  // Periodically sweep genuinely expired leases from crashed peer instances in THIS same
+  // deployment (plus legacy NULL-owner rows strictly when enabled on Render production).
+  let staleReconcileInFlight = false;
+  const staleReconcileTimer = setInterval(() => {
+    if (isShuttingDown || staleReconcileInFlight) return;
+    staleReconcileInFlight = true;
+    void profileStore
+      .reconcileStaleOngoingMatches()
+      .then((recoveredCount) => {
+        if (recoveredCount > 0) {
+          console.log(
+            `[server] Recovered ${recoveredCount} expired ongoing online match(es) from crashed instance.`
+          );
+        }
+      })
+      .catch((err) => {
+        console.error(
+          '[server] Failed to reconcile stale ongoing matches:',
+          err instanceof Error ? err.message : err
+        );
+      })
+      .finally(() => {
+        staleReconcileInFlight = false;
+      });
+  }, STALE_MATCH_RECONCILE_INTERVAL_MS);
+  if (typeof staleReconcileTimer.unref === 'function') {
+    staleReconcileTimer.unref();
+  }
 
   const app = express();
   app.disable('x-powered-by');
@@ -498,10 +563,39 @@ async function startServer() {
     console.error('[server] HTTP server error:', err.message);
   });
 
+  /**
+   * Graceful shutdown handler (SIGTERM/SIGINT):
+   * Live multiplayer rooms are held in this process's memory, so active matches hosted by
+   * a shutting-down process do NOT survive process termination (including during a Render
+   * deployment restart). We immediately stop timers and stop accepting new HTTP/WS traffic,
+   * close connected sockets and idle keep-alive connections, mark ONLY this instance's own
+   * ongoing matches as 'interrupted' (bounded by a timeout with explicit rejection handling),
+   * allow in-flight HTTP requests to drain briefly, and only then close the database.
+   */
   const gracefulShutdown = (signal: string) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
     console.log(`[server] Received ${signal}. Starting graceful shutdown...`);
+
+    clearInterval(leaseRenewTimer);
+    clearInterval(staleReconcileTimer);
+
+    const forceExitTimer = setTimeout(() => {
+      console.error('[server] Forced exit after graceful shutdown timeout.');
+      process.exit(1);
+    }, 5000);
+    if (typeof forceExitTimer.unref === 'function') {
+      forceExitTimer.unref();
+    }
+
+    // Stop accepting new HTTP connections immediately and close idle keep-alive sockets
+    // while letting any active in-flight HTTP requests finish before db.close().
+    const serverClosedPromise = new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+    if (typeof server.closeIdleConnections === 'function') {
+      server.closeIdleConnections();
+    }
 
     // Notify connected WebSocket clients cleanly so their auto-reconnect UI engages immediately
     for (const client of wss.clients) {
@@ -516,21 +610,69 @@ async function startServer() {
 
     runtime.dispose();
     wss.close();
-    db.close();
 
-    const forceExitTimer = setTimeout(() => {
-      console.error('[server] Forced exit after graceful shutdown timeout.');
-      process.exit(1);
-    }, 5000);
-    if (typeof forceExitTimer.unref === 'function') {
-      forceExitTimer.unref();
-    }
+    void (async () => {
+      let shutdownPersistTimer: ReturnType<typeof setTimeout> | undefined;
+      let httpDrainTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        // Attach rejection handling directly to the persistence promise so that if the
+        // timeout fires first and db.close() subsequently aborts the in-flight query,
+        // it can never produce an unhandledRejection.
+        const persistPromise = profileStore
+          .markOwnOngoingMatchesInterrupted()
+          .catch((err) => {
+            console.error(
+              '[server] Failed to mark own ongoing matches interrupted during shutdown:',
+              err instanceof Error ? err.message : err
+            );
+            return -2;
+          });
 
-    server.close(() => {
-      clearTimeout(forceExitTimer);
-      console.log('[server] Shutdown complete.');
-      process.exit(0);
-    });
+        const markedCount = await Promise.race<number>([
+          persistPromise,
+          new Promise<number>((resolve) => {
+            shutdownPersistTimer = setTimeout(() => resolve(-1), SHUTDOWN_PERSISTENCE_TIMEOUT_MS);
+            if (typeof shutdownPersistTimer.unref === 'function') {
+              shutdownPersistTimer.unref();
+            }
+          }),
+        ]);
+        if (markedCount > 0) {
+          console.log(
+            `[server] Marked ${markedCount} own ongoing online match(es) as interrupted during shutdown.`
+          );
+        } else if (markedCount === -1) {
+          console.warn(
+            '[server] Timed out marking own ongoing matches interrupted during shutdown; lease expiry will recover them.'
+          );
+        }
+
+        // Wait briefly for in-flight HTTP requests to finish before closing the DB.
+        await Promise.race<void>([
+          serverClosedPromise,
+          new Promise<void>((resolve) => {
+            httpDrainTimer = setTimeout(() => resolve(), SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS);
+            if (typeof httpDrainTimer.unref === 'function') {
+              httpDrainTimer.unref();
+            }
+          }),
+        ]);
+      } finally {
+        if (shutdownPersistTimer) {
+          clearTimeout(shutdownPersistTimer);
+        }
+        if (httpDrainTimer) {
+          clearTimeout(httpDrainTimer);
+        }
+        db.close();
+        if (typeof server.closeAllConnections === 'function') {
+          server.closeAllConnections();
+        }
+        clearTimeout(forceExitTimer);
+        console.log('[server] Shutdown complete.');
+        process.exit(0);
+      }
+    })();
   };
 
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

@@ -279,6 +279,20 @@ export class RoomManager {
   }
 
   /**
+   * Returns matchIds for all currently active in-memory online matches so the
+   * server process can periodically renew their database ownership leases.
+   */
+  public getActiveOnlineMatchIds(): string[] {
+    const activeIds: string[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.status === 'playing' && room.matchId) {
+        activeIds.push(room.matchId);
+      }
+    }
+    return activeIds;
+  }
+
+  /**
    * Cleans up abandoned waiting rooms, idle waiting rooms, and completed finished rooms.
    * NEVER removes an active game in 'playing' status.
    */

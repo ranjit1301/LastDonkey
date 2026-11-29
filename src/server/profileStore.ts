@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import os from 'node:os';
 import type { InStatement } from '@libsql/client';
 import type { DifficultyMode, GameState } from '../engine/index.ts';
 import { getBotAvatarById, pickUniqueBotAvatar } from '../lib/botAvatars.ts';
@@ -138,8 +139,109 @@ export interface PracticeMatchSubmitInput {
   completedAt?: number;
 }
 
+export const DEFAULT_MATCH_LEASE_TTL_MS = 90_000;
+export const DEFAULT_LEGACY_MATCH_STALE_MS = 5 * 60_000;
+
+export interface ServerOwnershipConfig {
+  /** Stable logical deployment identifier (e.g. 'render:srv-xxx', 'cloudrun:ais-dev-xxx'). */
+  deploymentId: string;
+  /** Unique ephemeral process identifier generated once per server boot. */
+  instanceId: string;
+  /** Duration (ms) a match lease remains valid without renewal (default: 90_000ms). */
+  leaseTtlMs?: number;
+  /** Age (ms) before pre-migration NULL-owner matches are considered stale (default: 300_000ms). */
+  legacyStaleMs?: number;
+  /**
+   * Whether this server is the designated production deployment allowed to sweep
+   * pre-migration matches where owner_deployment_id IS NULL.
+   * Always false on AI Studio development and preview deployments.
+   */
+  canSweepLegacyRows?: boolean;
+}
+
+export interface ResolvedServerOwnership {
+  readonly deploymentId: string;
+  readonly instanceId: string;
+  readonly leaseTtlMs: number;
+  readonly legacyStaleMs: number;
+  readonly canSweepLegacyRows: boolean;
+}
+
 const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const UUID_OR_ID_REGEX = /^[a-zA-Z0-9_-]{8,80}$/;
+
+function sanitizeOwnershipIdentifier(raw: string | undefined): string {
+  if (!raw) return '';
+  return raw
+    .trim()
+    .replace(/[^a-zA-Z0-9:._-]/g, '-')
+    .slice(0, 120);
+}
+
+export function generateServerInstanceId(): string {
+  return `inst_${crypto.randomBytes(8).toString('hex')}`;
+}
+
+/**
+ * Resolves the deployment and ephemeral instance ownership identity for this server process.
+ *
+ * Legacy NULL-owner recovery is restricted strictly to the designated production deployment
+ * (Render production by default, or an explicit non-Cloud-Run production host with
+ * SERVER_DEPLOYMENT_ID + ALLOW_LEGACY_MATCH_RECOVERY=true). AI Studio development and preview
+ * Cloud Run deployments are unconditionally barred from sweeping legacy rows.
+ */
+export function resolveServerOwnershipIdentity(
+  env: Record<string, string | undefined> = process.env,
+  hostnameOverride?: string
+): ResolvedServerOwnership {
+  const renderServiceId = sanitizeOwnershipIdentifier(env.RENDER_SERVICE_ID);
+  const renderServiceName = sanitizeOwnershipIdentifier(env.RENDER_SERVICE_NAME);
+  const isRender =
+    env.RENDER?.trim().toLowerCase() === 'true' ||
+    renderServiceId.length > 0 ||
+    renderServiceName.length > 0;
+
+  const kService = sanitizeOwnershipIdentifier(env.K_SERVICE);
+  const kRevision = sanitizeOwnershipIdentifier(env.K_REVISION);
+  const isAiStudioOrCloudRun = !isRender && (kService.length > 0 || kRevision.length > 0);
+  const isPullRequest = env.IS_PULL_REQUEST?.trim().toLowerCase() === 'true';
+  const isProductionNodeEnv = env.NODE_ENV?.trim().toLowerCase() === 'production';
+
+  const explicitDeploymentId = sanitizeOwnershipIdentifier(env.SERVER_DEPLOYMENT_ID);
+  let deploymentId: string;
+  if (explicitDeploymentId.length > 0) {
+    deploymentId = explicitDeploymentId;
+  } else if (isRender) {
+    deploymentId = `render:${renderServiceId || renderServiceName || 'production'}`;
+  } else if (kService.length > 0) {
+    deploymentId = `cloudrun:${kService}`;
+  } else {
+    const host = sanitizeOwnershipIdentifier(hostnameOverride ?? os.hostname()) || 'dev';
+    deploymentId = `local:${host}`;
+  }
+
+  const legacyFlag = env.ALLOW_LEGACY_MATCH_RECOVERY?.trim().toLowerCase();
+  let canSweepLegacyRows = false;
+  if (isAiStudioOrCloudRun || isPullRequest) {
+    // Hard guard: AI Studio dev/preview and pull-request preview deployments must NEVER
+    // sweep pre-migration NULL-owner rows.
+    canSweepLegacyRows = false;
+  } else if (legacyFlag === 'false' || legacyFlag === '0') {
+    canSweepLegacyRows = false;
+  } else if (isRender && isProductionNodeEnv) {
+    canSweepLegacyRows = true;
+  } else if (legacyFlag === 'true' && isProductionNodeEnv && explicitDeploymentId.length > 0) {
+    canSweepLegacyRows = true;
+  }
+
+  return {
+    deploymentId,
+    instanceId: generateServerInstanceId(),
+    leaseTtlMs: DEFAULT_MATCH_LEASE_TTL_MS,
+    legacyStaleMs: DEFAULT_LEGACY_MATCH_STALE_MS,
+    canSweepLegacyRows,
+  };
+}
 
 export function sanitizeNickname(raw: unknown, fallback = 'Player'): string {
   const cleaned = String(raw ?? '')
@@ -263,46 +365,231 @@ function mapHistoryOutcome(
 
 export class ProfileStore {
   private readonly db: LastDonkeyDb;
+  public readonly ownership: ResolvedServerOwnership;
 
-  constructor(db: LastDonkeyDb) {
+  constructor(db: LastDonkeyDb, ownership: Partial<ServerOwnershipConfig> = {}) {
     this.db = db;
+    const deploymentId = sanitizeOwnershipIdentifier(ownership.deploymentId) || 'default';
+    const instanceId =
+      sanitizeOwnershipIdentifier(ownership.instanceId) || generateServerInstanceId();
+    const leaseTtlMs =
+      typeof ownership.leaseTtlMs === 'number' &&
+      Number.isFinite(ownership.leaseTtlMs) &&
+      ownership.leaseTtlMs > 0
+        ? Math.floor(ownership.leaseTtlMs)
+        : DEFAULT_MATCH_LEASE_TTL_MS;
+    const legacyStaleMs =
+      typeof ownership.legacyStaleMs === 'number' &&
+      Number.isFinite(ownership.legacyStaleMs) &&
+      ownership.legacyStaleMs >= 0
+        ? Math.floor(ownership.legacyStaleMs)
+        : DEFAULT_LEGACY_MATCH_STALE_MS;
+
+    this.ownership = {
+      deploymentId,
+      instanceId,
+      leaseTtlMs,
+      legacyStaleMs,
+      canSweepLegacyRows: Boolean(ownership.canSweepLegacyRows),
+    };
+  }
+
+  private buildStaleOngoingWhereClause(now: number): { sql: string; args: (string | number)[] } {
+    const ownedStaleClause = `(
+      mode = 'online'
+      AND status = 'ongoing'
+      AND owner_deployment_id = ?
+      AND owner_instance_id IS NOT NULL
+      AND owner_instance_id != ?
+      AND lease_expires_at IS NOT NULL
+      AND lease_expires_at <= ?
+    )`;
+    const args: (string | number)[] = [
+      this.ownership.deploymentId,
+      this.ownership.instanceId,
+      now,
+    ];
+
+    if (!this.ownership.canSweepLegacyRows) {
+      return { sql: ownedStaleClause, args };
+    }
+
+    const legacyCutoff = now - this.ownership.legacyStaleMs;
+    const legacyClause = `(
+      mode = 'online'
+      AND status = 'ongoing'
+      AND owner_deployment_id IS NULL
+      AND owner_instance_id IS NULL
+      AND updated_at <= ?
+    )`;
+    args.push(legacyCutoff);
+
+    return {
+      sql: `(${ownedStaleClause} OR ${legacyClause})`,
+      args,
+    };
   }
 
   /**
-   * On server startup, transition any leftover 'ongoing' online matches from a prior
-   * crashed or restarted server process into 'interrupted' without fabricating results
-   * or mutating player win/loss statistics.
+   * Renews ownership leases for currently active in-memory online matches owned by this
+   * server instance. Performs zero database calls when matchIds is empty.
    */
-  public async markInterruptedOngoingMatchesOnStartup(now = Date.now()): Promise<number> {
-    const existing = await this.db.execute(
-      `SELECT id FROM matches WHERE mode = 'online' AND status = 'ongoing'`
-    );
-    if (existing.rows.length === 0) return 0;
+  public async renewMatchLeases(
+    matchIds: readonly string[],
+    now = Date.now()
+  ): Promise<number> {
+    const uniqueIds = Array.from(new Set(matchIds.filter((id) => id.length > 0)));
+    if (uniqueIds.length === 0) return 0;
 
-    await this.db.batchWrite([
+    const nextLeaseExpiresAt = now + this.ownership.leaseTtlMs;
+    let totalRenewed = 0;
+    const chunkSize = 100;
+
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const chunk = uniqueIds.slice(i, i + chunkSize);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const res = await this.db.execute(
+        `UPDATE matches
+         SET lease_expires_at = CASE
+               WHEN lease_expires_at IS NULL OR lease_expires_at < ? THEN ?
+               ELSE lease_expires_at
+             END,
+             updated_at = CASE
+               WHEN updated_at < ? THEN ?
+               ELSE updated_at
+             END
+         WHERE mode = 'online'
+           AND status = 'ongoing'
+           AND owner_deployment_id = ?
+           AND owner_instance_id = ?
+           AND id IN (${placeholders})`,
+        [
+          nextLeaseExpiresAt,
+          nextLeaseExpiresAt,
+          now,
+          now,
+          this.ownership.deploymentId,
+          this.ownership.instanceId,
+          ...chunk,
+        ]
+      );
+      totalRenewed += Number(res.rowsAffected ?? 0);
+    }
+
+    return totalRenewed;
+  }
+
+  /**
+   * During graceful process shutdown (SIGTERM/SIGINT), marks ONLY ongoing online matches
+   * owned by this specific server instance as 'interrupted' without touching matches owned
+   * by any other instance or deployment. Preserves safe-finished participant records and
+   * never fabricates wins, losses, or Donkey outcomes.
+   */
+  public async markOwnOngoingMatchesInterrupted(
+    now = Date.now(),
+    reason = 'Match was interrupted by a server restart.'
+  ): Promise<number> {
+    const owned = await this.db.execute(
+      `SELECT id FROM matches
+       WHERE mode = 'online'
+         AND status = 'ongoing'
+         AND owner_deployment_id = ?
+         AND owner_instance_id = ?`,
+      [this.ownership.deploymentId, this.ownership.instanceId]
+    );
+    if (owned.rows.length === 0) return 0;
+
+    const results = await this.db.batchWrite([
       {
         sql: `UPDATE match_participants
               SET participation_status = CASE
-                WHEN participation_status IN ('playing') THEN 'interrupted'
+                WHEN participation_status = 'playing' THEN 'interrupted'
                 ELSE participation_status
               END,
               is_win = NULL,
               is_loss = NULL
-              WHERE match_id IN (SELECT id FROM matches WHERE mode = 'online' AND status = 'ongoing')`,
-        args: [],
+              WHERE match_id IN (
+                SELECT id FROM matches
+                WHERE mode = 'online'
+                  AND status = 'ongoing'
+                  AND owner_deployment_id = ?
+                  AND owner_instance_id = ?
+              )`,
+        args: [this.ownership.deploymentId, this.ownership.instanceId],
+      },
+      {
+        sql: `UPDATE matches
+              SET status = 'interrupted',
+                  end_reason = COALESCE(end_reason, ?),
+                  completed_at = ?,
+                  updated_at = ?,
+                  lease_expires_at = NULL
+              WHERE mode = 'online'
+                AND status = 'ongoing'
+                AND owner_deployment_id = ?
+                AND owner_instance_id = ?`,
+        args: [reason, now, now, this.ownership.deploymentId, this.ownership.instanceId],
+      },
+    ]);
+
+    return Number(results[1]?.rowsAffected ?? 0);
+  }
+
+  /**
+   * Race-safely transitions genuinely stale ongoing online matches (whose owning instance
+   * in THIS SAME deployment stopped renewing its lease past lease_expires_at, or — strictly
+   * on the designated production deployment — pre-migration NULL-owner rows older than
+   * legacyStaleMs) into 'interrupted'.
+   *
+   * Both statements inside the atomic write batch recheck status = 'ongoing', ownership,
+   * and lease_expires_at <= now so a match concurrently renewed or completed by its owner
+   * can NEVER be interrupted.
+   */
+  public async reconcileStaleOngoingMatches(now = Date.now()): Promise<number> {
+    const predicate = this.buildStaleOngoingWhereClause(now);
+
+    const candidates = await this.db.execute(
+      `SELECT id FROM matches WHERE ${predicate.sql}`,
+      predicate.args
+    );
+    if (candidates.rows.length === 0) return 0;
+
+    const results = await this.db.batchWrite([
+      {
+        sql: `UPDATE match_participants
+              SET participation_status = CASE
+                WHEN participation_status = 'playing' THEN 'interrupted'
+                ELSE participation_status
+              END,
+              is_win = NULL,
+              is_loss = NULL
+              WHERE match_id IN (
+                SELECT id FROM matches WHERE ${predicate.sql}
+              )`,
+        args: [...predicate.args],
       },
       {
         sql: `UPDATE matches
               SET status = 'interrupted',
                   end_reason = COALESCE(end_reason, 'Match was interrupted by a server restart.'),
                   completed_at = ?,
-                  updated_at = ?
-              WHERE mode = 'online' AND status = 'ongoing'`,
-        args: [now, now],
+                  updated_at = ?,
+                  lease_expires_at = NULL
+              WHERE ${predicate.sql}`,
+        args: [now, now, ...predicate.args],
       },
     ]);
 
-    return existing.rows.length;
+    return Number(results[1]?.rowsAffected ?? 0);
+  }
+
+  /**
+   * Startup recovery entry point; delegates to ownership- and lease-scoped reconciliation
+   * so booting one server instance never interrupts active matches on another instance or
+   * deployment.
+   */
+  public async markInterruptedOngoingMatchesOnStartup(now = Date.now()): Promise<number> {
+    return this.reconcileStaleOngoingMatches(now);
   }
 
   public async createGuestProfile(input: {
@@ -501,13 +788,19 @@ export class ProfileStore {
 
   public async recordMatchStarted(input: RecordMatchStartedInput): Promise<void> {
     const startedAt = input.startedAt ?? Date.now();
+    const isOnline = input.mode === 'online';
+    const ownerDeploymentId = isOnline ? this.ownership.deploymentId : null;
+    const ownerInstanceId = isOnline ? this.ownership.instanceId : null;
+    const leaseExpiresAt = isOnline ? startedAt + this.ownership.leaseTtlMs : null;
+
     const statements: InStatement[] = [
       {
         sql: `INSERT INTO matches (
           id, mode, status, room_code, table_name, difficulty, player_count,
           donkey_seat_player_id, donkey_name, end_reason, tricks_played,
-          standings_json, finish_groups_json, started_at, completed_at, updated_at
-        ) VALUES (?, ?, 'ongoing', ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, '[]', ?, NULL, ?)
+          standings_json, finish_groups_json, started_at, completed_at, updated_at,
+          owner_deployment_id, owner_instance_id, lease_expires_at
+        ) VALUES (?, ?, 'ongoing', ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, '[]', ?, NULL, ?, ?, ?, ?)
         ON CONFLICT(id) DO NOTHING`,
         args: [
           input.matchId,
@@ -532,6 +825,9 @@ export class ProfileStore {
           ),
           startedAt,
           startedAt,
+          ownerDeploymentId,
+          ownerInstanceId,
+          leaseExpiresAt,
         ],
       },
     ];
@@ -569,6 +865,7 @@ export class ProfileStore {
     departedAt?: number;
   }): Promise<void> {
     const now = input.departedAt ?? Date.now();
+    const nextLeaseExpiresAt = now + this.ownership.leaseTtlMs;
     const statements: InStatement[] = [
       {
         sql: `UPDATE match_participants
@@ -588,12 +885,24 @@ export class ProfileStore {
         sql: `UPDATE matches
               SET standings_json = ?,
                   tricks_played = ?,
-                  updated_at = ?
+                  updated_at = ?,
+                  lease_expires_at = CASE
+                    WHEN mode = 'online'
+                      AND owner_deployment_id = ?
+                      AND owner_instance_id = ?
+                      AND (lease_expires_at IS NULL OR lease_expires_at < ?)
+                    THEN ?
+                    ELSE lease_expires_at
+                  END
               WHERE id = ? AND status = 'ongoing'`,
         args: [
           JSON.stringify(standings),
           input.gameState.trickHistory.length,
           now,
+          this.ownership.deploymentId,
+          this.ownership.instanceId,
+          nextLeaseExpiresAt,
+          nextLeaseExpiresAt,
           input.matchId,
         ],
       });
@@ -617,13 +926,18 @@ export class ProfileStore {
       : null;
     const isFinalTwoForfeit = Boolean(donkeyPlayer && donkeyPlayer.removed);
 
+    const isOnline = input.mode === 'online';
+    const ownerDeploymentId = isOnline ? this.ownership.deploymentId : null;
+    const ownerInstanceId = isOnline ? this.ownership.instanceId : null;
+
     const statements: InStatement[] = [
       {
         sql: `INSERT INTO matches (
           id, mode, status, room_code, table_name, difficulty, player_count,
           donkey_seat_player_id, donkey_name, end_reason, tricks_played,
-          standings_json, finish_groups_json, started_at, completed_at, updated_at
-        ) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          standings_json, finish_groups_json, started_at, completed_at, updated_at,
+          owner_deployment_id, owner_instance_id, lease_expires_at
+        ) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
         ON CONFLICT(id) DO UPDATE SET
           status = 'completed',
           donkey_seat_player_id = excluded.donkey_seat_player_id,
@@ -633,7 +947,10 @@ export class ProfileStore {
           standings_json = excluded.standings_json,
           finish_groups_json = excluded.finish_groups_json,
           completed_at = COALESCE(matches.completed_at, excluded.completed_at),
-          updated_at = excluded.updated_at`,
+          updated_at = excluded.updated_at,
+          owner_deployment_id = COALESCE(matches.owner_deployment_id, excluded.owner_deployment_id),
+          owner_instance_id = COALESCE(matches.owner_instance_id, excluded.owner_instance_id),
+          lease_expires_at = NULL`,
         args: [
           input.matchId,
           input.mode,
@@ -650,6 +967,8 @@ export class ProfileStore {
           startedAt,
           completedAt,
           completedAt,
+          ownerDeploymentId,
+          ownerInstanceId,
         ],
       },
     ];
@@ -744,7 +1063,8 @@ export class ProfileStore {
               SET status = 'abandoned',
                   end_reason = COALESCE(end_reason, ?),
                   completed_at = ?,
-                  updated_at = ?
+                  updated_at = ?,
+                  lease_expires_at = NULL
               WHERE id = ? AND status = 'ongoing'`,
         args: [reason, now, now, matchId],
       },
