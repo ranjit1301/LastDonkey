@@ -48,8 +48,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="lastdonkey.onrender.com"
-                    android:pathPrefix="/" />
+                    android:host="lastdonkey.onrender.com" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="lastdonkey"
+                    android:host="join" />
             </intent-filter>
 
         </activity>

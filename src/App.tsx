@@ -37,6 +37,7 @@ import {
   submitPracticeMatch,
   updateMyProfile,
 } from './lib/profileClient';
+import { parseInviteFromLocation } from './lib/roomInvite';
 import {
   buildDefaultPlayers,
   generateRoomCode,
@@ -91,19 +92,11 @@ export default function App() {
   const [createInitialMode, setCreateInitialMode] = useState<CreateRoomMode>('online');
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
 
-  // Incoming URL invitation params (?room=XXXXXX&invite=TOKEN)
+  // Incoming URL invitation params (/?room=XXXXXX&invite=TOKEN, /join?..., or /invite/XXXXXX?...)
   const [incomingInvite, setIncomingInvite] = useState<{
     roomCode: string;
     inviteToken?: string;
-  } | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    const room = params.get('room');
-    const invite = params.get('invite') ?? undefined;
-    if (room && room.trim().length > 0) {
-      return { roomCode: room.trim().toUpperCase(), inviteToken: invite };
-    }
-    return null;
-  });
+  } | null>(() => parseInviteFromLocation(window.location.search, window.location.pathname));
 
   // Local offline Practice / Pass-and-Play state
   const [localLobby, setLocalLobby] = useState<LocalLobbyConfig>(() => {
@@ -896,8 +889,8 @@ export default function App() {
   // Clear invite URL params once used
   const clearInviteParams = () => {
     setIncomingInvite(null);
-    if (window.location.search) {
-      window.history.replaceState({}, '', window.location.pathname);
+    if (window.location.search || window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
     }
   };
 

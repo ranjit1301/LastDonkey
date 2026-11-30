@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,14 @@ import {
 } from './src/server/profileStore.ts';
 import { createMultiplayerRuntime } from './src/server/wsHandler.ts';
 import { buildAndroidAssetLinks } from './src/server/assetLinks.ts';
+import {
+  buildCanonicalInviteRedirectPath,
+  buildOpenGraphMetadata,
+  injectOpenGraphHtml,
+  isSocialPreviewCrawler,
+  parseInviteRouteParams,
+  resolvePublicOrigin,
+} from './src/server/inviteMetadata.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -183,6 +192,20 @@ async function startServer() {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.status(200).send(JSON.stringify(buildAndroidAssetLinks(), null, 2));
+  });
+
+  // Path-style invite route (/invite/<ROOMCODE>?invite=<TOKEN>):
+  // Serve 200 HTML with room Open Graph tags to link-preview crawlers, and redirect
+  // interactive browsers to /?room=<CODE>&invite=<TOKEN> preserving both parameters.
+  app.get('/invite/:roomCode', (req, res, next) => {
+    if (isSocialPreviewCrawler(req.header('user-agent'))) {
+      next();
+      return;
+    }
+    const inviteToken = typeof req.query.invite === 'string' ? req.query.invite : undefined;
+    const redirectPath = buildCanonicalInviteRedirectPath(req.params.roomCode, inviteToken);
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, redirectPath);
   });
 
   // Public Rooms discovery API (never leaks private rooms)
@@ -415,6 +438,23 @@ async function startServer() {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
   runtime.attach(wss);
 
+  const renderHtmlWithOpenGraph = (baseHtml: string, req: express.Request): string => {
+    const origin = resolvePublicOrigin({
+      protocol: req.protocol,
+      forwardedProto: req.header('x-forwarded-proto'),
+      host: req.get('host'),
+      envAppUrl: process.env.APP_URL,
+      envRenderUrl: process.env.RENDER_EXTERNAL_URL,
+    });
+    const parsed = parseInviteRouteParams({
+      pathname: req.path,
+      roomQuery: req.query.room,
+      inviteQuery: req.query.invite,
+    });
+    const meta = buildOpenGraphMetadata({ origin, roomCode: parsed.roomCode });
+    return injectOpenGraphHtml(baseHtml, meta);
+  };
+
   // Mount Vite middleware in dev, or serve static dist in production
   if (!isProduction) {
     // In dev/preview mode (where HMR & dev SW are disabled), any previously registered
@@ -484,6 +524,19 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    const devIndexHtmlPath = path.resolve(__dirname, 'index.html');
+    app.get(['/', '/join', '/invite/:roomCode'], async (req, res, next) => {
+      try {
+        const rawHtml = await fs.promises.readFile(devIndexHtmlPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const finalHtml = renderHtmlWithOpenGraph(transformed, req);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.status(200).send(finalHtml);
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use((req, res, next) => {
       if (req.method === 'GET' && !req.path.includes('.')) {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -494,9 +547,11 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     const indexHtmlPath = path.join(distDir, 'index.html');
+    const prodIndexHtmlTemplate = fs.readFileSync(indexHtmlPath, 'utf8');
 
     app.use(
       express.static(distDir, {
+        index: false,
         setHeaders(res, filePath) {
           const baseName = path.basename(filePath);
           if (
@@ -515,9 +570,10 @@ async function startServer() {
         },
       })
     );
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.sendFile(indexHtmlPath);
+      res.status(200).send(renderHtmlWithOpenGraph(prodIndexHtmlTemplate, req));
     });
   }
 
