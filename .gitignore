@@ -9,4 +9,11 @@ coverage/
 !.env.example
 .aistudio/
 data/
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
 

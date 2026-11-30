@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Last Donkey</string>
+    <string name="title_activity_main">Last Donkey</string>
+    <string name="package_name">com.lastdonkey.game</string>
+    <string name="custom_url_scheme">com.lastdonkey.game</string>
+</resources>

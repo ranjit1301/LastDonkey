@@ -96,6 +96,7 @@ export interface ClientRoomState {
   hostPlayerId: string | null;
   aiHostActive: boolean;
   suspendedHostId: string | null;
+  hostGraceExpiresAt?: number | null;
   pendingHostTransfer: PendingHostTransfer | null;
   turnTimerSeconds: TurnTimerSeconds;
   turnDeadlineAt: number | null;

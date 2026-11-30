@@ -616,7 +616,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         : isYou
                           ? 'You'
                           : isHost
-                            ? 'Host'
+                            ? seat.connected
+                              ? 'Host'
+                              : 'Host (Reconnecting...)'
                             : seat.type === 'bot'
                               ? `Bot · ${DIFFICULTY_META[onlineRoom.difficulty ?? 'easy'].label}`
                               : !seat.connected && seat.playerId === onlineRoom.suspendedHostId

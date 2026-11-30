@@ -3,7 +3,11 @@ import http from 'node:http';
 import { afterEach, describe, it } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { ACE_OF_SPADES_ID } from '../engine';
-import { RoomManager, type InternalRoom } from './roomManager';
+import {
+  DEFAULT_WAITING_HOST_DISCONNECT_GRACE_MS,
+  RoomManager,
+  type InternalRoom,
+} from './roomManager';
 import { createMultiplayerRuntime } from './wsHandler';
 import type { RoomNotification, ServerMessage } from './roomTypes';
 import { MultiplayerClient } from '../lib/multiplayerClient';
@@ -108,7 +112,7 @@ describe('RoomManager — Multiplayer Rooms, Invitations, Host Ownership & Remat
   });
 
   it('handles manual host transfer with acceptance and unexpected host disconnect/restoration', () => {
-    const { manager, notifications } = createTestManager();
+    const { manager, notifications } = createTestManager({ waitingHostDisconnectGraceMs: 0 });
     activeManager = manager;
 
     const created = manager.createRoom({ playerName: 'Host', capacity: 3, visibility: 'private' });
@@ -307,7 +311,10 @@ describe('Phase 1 — RoomManager Reliability, Validation, Cleanup & Edge Cases'
   });
 
   it('triggers AI Room Host auto-start when host disconnects from a full waiting room, and cancels if host reconnects in time', async () => {
-    const { manager } = createTestManager({ aiAutoStartDelayMs: 35 });
+    const { manager } = createTestManager({
+      aiAutoStartDelayMs: 35,
+      waitingHostDisconnectGraceMs: 0,
+    });
     activeManager = manager;
 
     const created = manager.createRoom({ playerName: 'Host', capacity: 2, visibility: 'private' });
@@ -1731,7 +1738,10 @@ describe('Phase 3 Batch 1 — AUD-013: Ghost Bot-Only Online Game Cleanup', () =
 
 describe('Phase 3 Batch 2 — AUD-012: Waiting Lobby Lifecycle & Reliability', () => {
   it('cancels aiStartTimer when all humans disconnect and resumes auto-start when a guest reconnects to a full AI-host waiting room', async () => {
-    const { manager, notifications } = createTestManager({ aiAutoStartDelayMs: 40 });
+    const { manager, notifications } = createTestManager({
+      aiAutoStartDelayMs: 40,
+      waitingHostDisconnectGraceMs: 0,
+    });
     activeManager = manager;
 
     const created = manager.createRoom({
@@ -1777,7 +1787,10 @@ describe('Phase 3 Batch 2 — AUD-012: Waiting Lobby Lifecycle & Reliability', (
   });
 
   it('cancels pending aiStartTimer when a seat leaves a full waiting room and prevents duplicate auto-start timers', async () => {
-    const { manager, notifications } = createTestManager({ aiAutoStartDelayMs: 50 });
+    const { manager, notifications } = createTestManager({
+      aiAutoStartDelayMs: 50,
+      waitingHostDisconnectGraceMs: 0,
+    });
     activeManager = manager;
 
     const created = manager.createRoom({
@@ -2082,7 +2095,7 @@ describe('Phase 3 Batch 2 — Online Lobby Turn Timer Configuration', () => {
   });
 
   it('allows AI_ROOM_HOST internal timer change when aiHostActive while blocking human guests', () => {
-    const { manager } = createTestManager();
+    const { manager } = createTestManager({ waitingHostDisconnectGraceMs: 0 });
     activeManager = manager;
 
     const created = manager.createRoom({
@@ -2109,7 +2122,10 @@ describe('Phase 3 Batch 2 — Online Lobby Turn Timer Configuration', () => {
 
 describe('Phase 3 Batch 2 — Public Room Browser Discovery & Join Guards', () => {
   it('exposes accurate public metadata, separates open/full/in-progress rooms, and never leaks private or closed rooms', () => {
-    const { manager } = createTestManager({ botDelayMs: 5000 });
+    const { manager } = createTestManager({
+      botDelayMs: 5000,
+      waitingHostDisconnectGraceMs: 0,
+    });
     activeManager = manager;
 
     // Private room must NEVER appear
@@ -3378,6 +3394,333 @@ describe('Finish Game Behaviour for Safe Finishers & Private Room Protections', 
     }
   });
 });
+
+// ============================================================================
+// ANDROID WAITING-LOBBY HOST-DISCONNECT GRACE PERIOD (20s DEFAULT)
+// ============================================================================
+
+describe('Android Waiting-Lobby Host-Disconnect Grace Period', () => {
+  it('defaults to 20 seconds and prevents AI Room Host takeover and auto-start while host is within the grace window', async () => {
+    assert.equal(DEFAULT_WAITING_HOST_DISCONNECT_GRACE_MS, 20_000);
+
+    const { manager, notifications } = createTestManager({
+      waitingHostDisconnectGraceMs: 100,
+      aiAutoStartDelayMs: 25,
+    });
+    activeManager = manager;
+
+    const host = manager.createRoom({
+      playerName: 'AndroidHost',
+      capacity: 2,
+      visibility: 'private',
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    // Host temporarily disconnects (e.g., backgrounded app while sharing private invite link)
+    manager.handleDisconnect(host.room.roomCode, host.playerId);
+
+    assert.equal(host.room.aiHostActive, false, 'AI Room Host must NOT activate during grace window');
+    assert.equal(host.room.hostPlayerId, host.playerId, 'Original host stays assigned during grace window');
+    assert.equal(host.room.suspendedHostId, null);
+    assert.ok(host.room.hostGraceExpiresAt !== null && host.room.hostGraceExpiresAt > Date.now());
+    assert.notEqual(host.room.hostGraceTimer, undefined);
+    assert.ok(
+      notifications.some((n) => /Host AndroidHost is reconnecting/i.test(n.message)),
+      'Should emit reconnecting status rather than immediate host-disconnected takeover'
+    );
+
+    // Invited friend joins and fills all seats while host is still inside the grace period
+    const guest = manager.joinRoom({
+      roomCode: host.room.roomCode,
+      playerName: 'InvitedFriend',
+      inviteToken: host.room.inviteToken,
+    });
+    assert.equal(guest.ok, true);
+    if (!guest.ok) return;
+
+    const guestView = manager.buildClientView(host.room, guest.playerId);
+    assert.equal(guestView.aiHostActive, false);
+    assert.equal(guestView.hostPlayerId, host.playerId);
+    assert.ok(guestView.hostGraceExpiresAt !== null);
+
+    // Wait longer than aiAutoStartDelayMs (25ms), still inside grace (100ms) -> MUST NOT auto-start
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(host.room.status, 'waiting');
+    assert.equal(host.room.aiHostActive, false);
+    assert.equal(host.room.aiStartTimer, undefined);
+  });
+
+  it('cancels the grace period immediately when the original authenticated host reconnects and never triggers delayed AI takeover', async () => {
+    const { manager, notifications } = createTestManager({
+      waitingHostDisconnectGraceMs: 70,
+      aiAutoStartDelayMs: 25,
+    });
+    activeManager = manager;
+
+    const host = manager.createRoom({
+      playerName: 'Host',
+      capacity: 2,
+      visibility: 'private',
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    const guest = manager.joinRoom({
+      roomCode: host.room.roomCode,
+      playerName: 'Guest',
+      inviteToken: host.room.inviteToken,
+    });
+    assert.equal(guest.ok, true);
+    if (!guest.ok) return;
+
+    manager.handleDisconnect(host.room.roomCode, host.playerId);
+    assert.notEqual(host.room.hostGraceTimer, undefined);
+    assert.ok(host.room.hostGraceExpiresAt !== null);
+
+    // Original host reconnects with valid authenticated sessionToken before grace expires
+    const rec = manager.reconnectPlayer(host.room.roomCode, host.sessionToken);
+    assert.equal(rec.ok, true);
+    assert.equal(host.room.hostGraceTimer, undefined);
+    assert.equal(host.room.hostGraceExpiresAt, null);
+    assert.equal(host.room.hostPlayerId, host.playerId);
+    assert.equal(host.room.aiHostActive, false);
+    assert.ok(
+      notifications.some((n) => /Your host seat stayed active/i.test(n.message))
+    );
+
+    // Wait well past both original grace window and aiAutoStartDelayMs -> room stays waiting under human host
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(host.room.status, 'waiting');
+    assert.equal(host.room.hostPlayerId, host.playerId);
+    assert.equal(host.room.aiHostActive, false);
+  });
+
+  it('ensures only the original authenticated host can cancel grace or reclaim ownership and blocks host mutations while disconnected', async () => {
+    const { manager } = createTestManager({
+      waitingHostDisconnectGraceMs: 90,
+      aiAutoStartDelayMs: 30,
+    });
+    activeManager = manager;
+
+    const host = manager.createRoom({
+      playerName: 'RealHost',
+      capacity: 3,
+      visibility: 'private',
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    const guest = manager.joinRoom({
+      roomCode: host.room.roomCode,
+      playerName: 'Guest',
+      inviteToken: host.room.inviteToken,
+    });
+    assert.equal(guest.ok, true);
+    if (!guest.ok) return;
+
+    const code = host.room.roomCode;
+    manager.handleDisconnect(code, host.playerId);
+    const initialGraceExpiresAt = host.room.hostGraceExpiresAt;
+    assert.ok(initialGraceExpiresAt !== null);
+
+    // 1) Guest disconnecting and reconnecting MUST NOT cancel host's grace timer or claim host ownership
+    manager.handleDisconnect(code, guest.playerId);
+    const guestRec = manager.reconnectPlayer(code, guest.sessionToken);
+    assert.equal(guestRec.ok, true);
+    assert.equal(host.room.hostPlayerId, host.playerId);
+    assert.equal(host.room.hostGraceExpiresAt, initialGraceExpiresAt);
+    assert.notEqual(host.room.hostGraceTimer, undefined);
+
+    // 2) Invalid session token MUST NOT cancel grace or authenticate as host
+    const forged = manager.reconnectPlayer(code, 'forged_token_invalid');
+    assert.equal(forged.ok, false);
+    assert.equal(host.room.hostGraceExpiresAt, initialGraceExpiresAt);
+
+    // 3) Neither guest nor disconnected host can mutate the lobby during grace
+    assert.equal(manager.addBot(code, guest.playerId).ok, false);
+    assert.equal(manager.updateTurnTimer(code, guest.playerId, 30).ok, false);
+    assert.equal(manager.addBot(code, host.playerId).ok, false);
+    assert.equal(manager.cancelRoom(code, host.playerId).ok, false);
+
+    // 4) After grace expires with host still gone, AI Room Host takes over cleanly
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(host.room.aiHostActive, true);
+    assert.equal(host.room.hostPlayerId, null);
+    assert.equal(host.room.suspendedHostId, host.playerId);
+    assert.equal(host.room.hostGraceExpiresAt, null);
+
+    // Guest reconnecting after expiry STILL cannot claim host ownership
+    manager.handleDisconnect(code, guest.playerId);
+    assert.equal(manager.reconnectPlayer(code, guest.sessionToken).ok, true);
+    assert.equal(host.room.aiHostActive, true);
+    assert.equal(host.room.hostPlayerId, null);
+  });
+
+  it('handles rapid disconnect/reconnect flaps and duplicate disconnects safely without duplicate timers or premature takeover', async () => {
+    const { manager } = createTestManager({
+      waitingHostDisconnectGraceMs: 80,
+      aiAutoStartDelayMs: 30,
+    });
+    activeManager = manager;
+
+    const host = manager.createRoom({
+      playerName: 'FlappyHost',
+      capacity: 2,
+      visibility: 'private',
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    const guest = manager.joinRoom({
+      roomCode: host.room.roomCode,
+      playerName: 'Buddy',
+      inviteToken: host.room.inviteToken,
+    });
+    assert.equal(guest.ok, true);
+    if (!guest.ok) return;
+
+    const code = host.room.roomCode;
+
+    // Flap 1 + duplicate disconnect call
+    manager.handleDisconnect(code, host.playerId);
+    const timer1 = host.room.hostGraceTimer;
+    manager.handleDisconnect(code, host.playerId); // Already disconnected -> no-op
+    assert.equal(host.room.hostGraceTimer, timer1);
+
+    await new Promise((r) => setTimeout(r, 45));
+    // Reconnect before timer1 expires -> cancels timer1
+    assert.equal(manager.reconnectPlayer(code, host.sessionToken).ok, true);
+    assert.equal(host.room.hostGraceTimer, undefined);
+
+    // Flap 2 starts a fresh 80ms timer; wait 55ms (past timer1's original expiry, inside timer2)
+    manager.handleDisconnect(code, host.playerId);
+    await new Promise((r) => setTimeout(r, 55));
+    assert.equal(
+      host.room.aiHostActive,
+      false,
+      'Stale timer from first disconnect must never prematurely trigger AI takeover'
+    );
+    assert.equal(host.room.hostPlayerId, host.playerId);
+
+    // Reconnect before timer2 expires -> room stays completely under human host
+    assert.equal(manager.reconnectPlayer(code, host.sessionToken).ok, true);
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(host.room.aiHostActive, false);
+    assert.equal(host.room.hostPlayerId, host.playerId);
+    assert.equal(host.room.status, 'waiting');
+  });
+
+  it('transitions abandoned waiting rooms to AI Room Host after grace expires and auto-starts when full with connected humans', async () => {
+    const { manager } = createTestManager({
+      waitingHostDisconnectGraceMs: 55,
+      aiAutoStartDelayMs: 35,
+    });
+    activeManager = manager;
+
+    const host = manager.createRoom({
+      playerName: 'AbandonedHost',
+      capacity: 2,
+      visibility: 'private',
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    const guest = manager.joinRoom({
+      roomCode: host.room.roomCode,
+      playerName: 'WaitingGuest',
+      inviteToken: host.room.inviteToken,
+    });
+    assert.equal(guest.ok, true);
+    if (!guest.ok) return;
+
+    // Host drops and never returns
+    manager.handleDisconnect(host.room.roomCode, host.playerId);
+    assert.equal(host.room.aiHostActive, false);
+
+    // Wait just past grace (55ms) but before auto-start finishes (+35ms) -> AI Room Host active & auto-start armed
+    await new Promise((r) => setTimeout(r, 70));
+    assert.equal(host.room.aiHostActive, true);
+    assert.equal(host.room.suspendedHostId, host.playerId);
+    assert.equal(host.room.hostPlayerId, null);
+    assert.equal(host.room.hostGraceExpiresAt, null);
+
+    // Wait past auto-start delay -> abandoned full room starts cleanly!
+    await new Promise((r) => setTimeout(r, 55));
+    assert.equal(host.room.status, 'playing');
+    assert.ok(host.room.gameState !== null);
+  });
+
+  it('keeps voluntary host leave, in-game disconnect, and finished-room host disconnect immediate without grace delay', () => {
+    const { manager } = createTestManager({
+      waitingHostDisconnectGraceMs: 20_000,
+      botDelayMs: 5000,
+    });
+    activeManager = manager;
+
+    // 1) Voluntary leaveRoom during waiting lobby immediately hands over to AI Room Host (even if grace was active)
+    const waitingRoom = manager.createRoom({
+      playerName: 'LeavingHost',
+      capacity: 2,
+      visibility: 'private',
+    });
+    assert.equal(waitingRoom.ok, true);
+    if (!waitingRoom.ok) return;
+    assert.equal(
+      manager.joinRoom({
+        roomCode: waitingRoom.room.roomCode,
+        playerName: 'Stayer',
+        inviteToken: waitingRoom.room.inviteToken,
+      }).ok,
+      true
+    );
+    manager.handleDisconnect(waitingRoom.room.roomCode, waitingRoom.playerId);
+    assert.notEqual(waitingRoom.room.hostGraceTimer, undefined);
+    assert.equal(manager.leaveRoom(waitingRoom.room.roomCode, waitingRoom.playerId).ok, true);
+    assert.equal(waitingRoom.room.hostGraceTimer, undefined);
+    assert.equal(waitingRoom.room.hostGraceExpiresAt, null);
+    assert.equal(waitingRoom.room.aiHostActive, true);
+    assert.equal(waitingRoom.room.suspendedHostId, null);
+
+    // 2) In-game (playing) host disconnect remains immediate (unchanged behavior)
+    const playingRoom = manager.createRoom({
+      playerName: 'GameHost',
+      capacity: 2,
+      visibility: 'private',
+    });
+    assert.equal(playingRoom.ok, true);
+    if (!playingRoom.ok) return;
+    assert.equal(manager.addBot(playingRoom.room.roomCode, playingRoom.playerId).ok, true);
+    assert.equal(manager.startGame(playingRoom.room.roomCode, playingRoom.playerId).ok, true);
+    manager.handleDisconnect(playingRoom.room.roomCode, playingRoom.playerId);
+    assert.equal(playingRoom.room.aiHostActive, true);
+    assert.equal(playingRoom.room.hostGraceTimer, undefined);
+
+    // 3) Completed-game (finished) host disconnect remains immediate (unchanged behavior)
+    const finishedRoom = manager.createRoom({
+      playerName: 'FinishedHost',
+      capacity: 2,
+      visibility: 'private',
+    });
+    assert.equal(finishedRoom.ok, true);
+    if (!finishedRoom.ok) return;
+    assert.equal(
+      manager.joinRoom({
+        roomCode: finishedRoom.room.roomCode,
+        playerName: 'FinishedGuest',
+        inviteToken: finishedRoom.room.inviteToken,
+      }).ok,
+      true
+    );
+    assert.equal(manager.startGame(finishedRoom.room.roomCode, finishedRoom.playerId).ok, true);
+    finishedRoom.room.status = 'finished';
+    finishedRoom.room.gameState!.phase = 'finished';
+    manager.handleDisconnect(finishedRoom.room.roomCode, finishedRoom.playerId);
+    assert.equal(finishedRoom.room.aiHostActive, true);
+    assert.equal(finishedRoom.room.hostGraceTimer, undefined);
+  });
+});
+
 
 
 

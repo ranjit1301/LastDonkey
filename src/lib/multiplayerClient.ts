@@ -11,7 +11,13 @@ import type {
 import { computeSessionFingerprint } from './multiTabSession';
 
 const SESSION_STORAGE_KEY = 'last_donkey_online_session_v1';
-const KEEPALIVE_INTERVAL_MS = 25_000;
+const ANDROID_SESSION_BACKUP_KEY = 'last_donkey_android_session_v1';
+export const DEFAULT_CONNECT_TIMEOUT_MS = 8_000;
+export const DEFAULT_RECONNECT_ACK_TIMEOUT_MS = 8_000;
+export const DEFAULT_KEEPALIVE_INTERVAL_MS = 20_000;
+export const DEFAULT_PONG_TIMEOUT_MS = 6_000;
+export const DEFAULT_RESUME_PONG_TIMEOUT_MS = 4_000;
+export const DEFAULT_ANDROID_SESSION_TTL_MS = 45 * 60 * 1000;
 const RECONNECT_BACKOFF_MS = [1200, 2000, 3200, 5000] as const;
 const RECONNECT_FAILED_THRESHOLD = 3;
 
@@ -53,6 +59,10 @@ export interface StoredOnlineSession {
   sessionToken: string;
 }
 
+interface PersistedAndroidSession extends StoredOnlineSession {
+  savedAt: number;
+}
+
 /**
  * Public-safe session metadata (never exposes the raw sessionToken).
  */
@@ -76,11 +86,33 @@ export interface MultiplayerCallbacks {
   onFinishGameAck?: (snapshot: FinishedGameSnapshot) => void;
 }
 
-function readStoredSession(): StoredOnlineSession | null {
-  if (typeof window === 'undefined') return null;
+export interface MultiplayerClientOptions {
+  connectTimeoutMs?: number;
+  reconnectAckTimeoutMs?: number;
+  keepaliveIntervalMs?: number;
+  pongTimeoutMs?: number;
+  resumePongTimeoutMs?: number;
+  persistSessionAcrossReloads?: boolean;
+  androidSessionTtlMs?: number;
+}
+
+export function isCapacitorAndroidRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (
+    window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string };
+    }
+  ).Capacitor;
+  if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) {
+    return typeof cap.getPlatform === 'function' ? cap.getPlatform() === 'android' : true;
+  }
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  return /Android/i.test(ua) && /;\s*wv\)/i.test(ua);
+}
+
+function parseStoredSessionJson(raw: string | null): StoredOnlineSession | null {
+  if (!raw) return null;
   try {
-    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredOnlineSession>;
     if (
       typeof parsed.roomCode === 'string' &&
@@ -99,16 +131,85 @@ function readStoredSession(): StoredOnlineSession | null {
   }
 }
 
-function writeStoredSession(session: StoredOnlineSession | null): void {
+function readStoredSession(
+  persistAcrossReloads: boolean,
+  androidSessionTtlMs: number
+): StoredOnlineSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const fromSession = parseStoredSessionJson(window.sessionStorage?.getItem(SESSION_STORAGE_KEY) ?? null);
+    if (fromSession) {
+      return fromSession;
+    }
+  } catch {
+    // Ignore restricted storage environments
+  }
+
+  if (!persistAcrossReloads) return null;
+
+  try {
+    const rawBackup = window.localStorage?.getItem(ANDROID_SESSION_BACKUP_KEY) ?? null;
+    if (!rawBackup) return null;
+    const parsed = JSON.parse(rawBackup) as Partial<PersistedAndroidSession>;
+    if (
+      typeof parsed.roomCode === 'string' &&
+      parsed.roomCode.trim().length > 0 &&
+      typeof parsed.sessionToken === 'string' &&
+      parsed.sessionToken.trim().length > 0 &&
+      typeof parsed.savedAt === 'number' &&
+      Number.isFinite(parsed.savedAt)
+    ) {
+      if (Date.now() - parsed.savedAt > androidSessionTtlMs) {
+        window.localStorage?.removeItem(ANDROID_SESSION_BACKUP_KEY);
+        return null;
+      }
+      const restored: StoredOnlineSession = {
+        roomCode: parsed.roomCode.trim().toUpperCase(),
+        sessionToken: parsed.sessionToken.trim(),
+      };
+      try {
+        window.sessionStorage?.setItem(SESSION_STORAGE_KEY, JSON.stringify(restored));
+      } catch {
+        // Ignore sessionStorage write failure
+      }
+      return restored;
+    }
+  } catch {
+    // Ignore malformed or restricted localStorage
+  }
+  return null;
+}
+
+function writeStoredSession(
+  session: StoredOnlineSession | null,
+  persistAcrossReloads: boolean
+): void {
   if (typeof window === 'undefined') return;
   try {
     if (!session) {
-      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      window.sessionStorage?.removeItem(SESSION_STORAGE_KEY);
     } else {
-      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      window.sessionStorage?.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
     }
   } catch {
     // Ignore storage failures in restricted browser environments
+  }
+
+  if (!persistAcrossReloads) return;
+
+  try {
+    if (!session) {
+      window.localStorage?.removeItem(ANDROID_SESSION_BACKUP_KEY);
+    } else {
+      const backup: PersistedAndroidSession = {
+        roomCode: session.roomCode,
+        sessionToken: session.sessionToken,
+        savedAt: Date.now(),
+      };
+      window.localStorage?.setItem(ANDROID_SESSION_BACKUP_KEY, JSON.stringify(backup));
+    }
+  } catch {
+    // Ignore storage failures in restricted WebView environments
   }
 }
 
@@ -129,26 +230,53 @@ function toFriendlySessionExpiredMessage(code: string | undefined, serverMessage
 
 /**
  * Real-time WebSocket client for authoritative Last Donkey multiplayer rooms.
- * Reconnect tokens are scoped strictly to the active browser tab via sessionStorage
- * (never localStorage, never exposed to other players or UI) and cleared cleanly on exit/close.
+ * In web browsers, reconnect tokens stay strictly scoped to sessionStorage so tabs stay isolated.
+ * In Capacitor Android WebView (single-view app), tokens are also backed up in localStorage with
+ * a bounded TTL so Android Activity recreation while sharing invites never strands the player.
  */
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private callbacks: MultiplayerCallbacks;
+  private readonly connectTimeoutMs: number;
+  private readonly reconnectAckTimeoutMs: number;
+  private readonly keepaliveIntervalMs: number;
+  private readonly pongTimeoutMs: number;
+  private readonly resumePongTimeoutMs: number;
+  private readonly persistAcrossReloads: boolean;
+  private readonly androidSessionTtlMs: number;
+
   private sessionToken: string | null = null;
   private roomCode: string | null = null;
   private manualClose = false;
   private superseded = false;
+  private disposed = false;
+
   private reconnectTimer: number | null = null;
   private keepaliveTimer: number | null = null;
+  private connectTimer: number | null = null;
+  private reconnectAckTimer: number | null = null;
+  private pongTimer: number | null = null;
+
   private pendingQueue: ClientMessage[] = [];
   private reconnectAttempt = 0;
   private rejectIfActiveOnNextReconnect = false;
   private awaitingReconnectConfirmation = false;
   private hasEverEstablishedRoom = false;
 
-  constructor(callbacks: MultiplayerCallbacks) {
+  private removeLifecycleListeners: (() => void) | null = null;
+
+  constructor(callbacks: MultiplayerCallbacks, options: MultiplayerClientOptions = {}) {
     this.callbacks = callbacks;
+    this.connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+    this.reconnectAckTimeoutMs = options.reconnectAckTimeoutMs ?? DEFAULT_RECONNECT_ACK_TIMEOUT_MS;
+    this.keepaliveIntervalMs = options.keepaliveIntervalMs ?? DEFAULT_KEEPALIVE_INTERVAL_MS;
+    this.pongTimeoutMs = options.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS;
+    this.resumePongTimeoutMs = options.resumePongTimeoutMs ?? DEFAULT_RESUME_PONG_TIMEOUT_MS;
+    this.persistAcrossReloads =
+      options.persistSessionAcrossReloads ?? isCapacitorAndroidRuntime();
+    this.androidSessionTtlMs = options.androidSessionTtlMs ?? DEFAULT_ANDROID_SESSION_TTL_MS;
+
+    this.attachLifecycleListeners();
   }
 
   private getWsUrl(): string {
@@ -174,13 +302,172 @@ export class MultiplayerClient {
     }
   }
 
+  private clearConnectTimer(): void {
+    if (this.connectTimer !== null) {
+      window.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+
+  private clearReconnectAckTimer(): void {
+    if (this.reconnectAckTimer !== null) {
+      window.clearTimeout(this.reconnectAckTimer);
+      this.reconnectAckTimer = null;
+    }
+  }
+
+  private clearPongTimer(): void {
+    if (this.pongTimer !== null) {
+      window.clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+    }
+  }
+
+  private clearAllSocketTimers(): void {
+    this.clearKeepalive();
+    this.clearConnectTimer();
+    this.clearReconnectAckTimer();
+    this.clearPongTimer();
+  }
+
+  private attachLifecycleListeners(): void {
+    const cleanups: Array<() => void> = [];
+
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        this.handleForegroundResume();
+      }
+    };
+    const onCapacitorResume = () => {
+      this.handleForegroundResume();
+    };
+    const onOnline = () => {
+      this.handleForegroundResume();
+    };
+    const onPageShow = (event?: Event) => {
+      // Only trigger recovery on actual bfcache restoration, not initial page load
+      if ((event as PageTransitionEvent | undefined)?.persisted) {
+        this.handleForegroundResume();
+      }
+    };
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      document.addEventListener('resume', onCapacitorResume);
+      cleanups.push(() => {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        document.removeEventListener('resume', onCapacitorResume);
+      });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', onOnline);
+      window.addEventListener('pageshow', onPageShow);
+      cleanups.push(() => {
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('pageshow', onPageShow);
+      });
+    }
+
+    this.removeLifecycleListeners = () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    };
+  }
+
   private startKeepalive(): void {
     this.clearKeepalive();
+    if (this.keepaliveIntervalMs <= 0) return;
     this.keepaliveTimer = window.setInterval(() => {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.sendImmediate({ type: 'ping' });
+        this.sendPingWithWatchdog(this.pongTimeoutMs);
       }
-    }, KEEPALIVE_INTERVAL_MS);
+    }, this.keepaliveIntervalMs);
+  }
+
+  private sendPingWithWatchdog(timeoutMs: number): void {
+    const socket = this.ws;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+
+    this.sendImmediate({ type: 'ping' });
+
+    if (timeoutMs <= 0) return;
+    // Do not duplicate an already-armed shorter watchdog timer
+    if (this.pongTimer !== null) return;
+
+    this.pongTimer = window.setTimeout(() => {
+      this.pongTimer = null;
+      if (this.ws !== socket || this.manualClose || this.superseded || this.disposed) return;
+      this.abortCurrentSocketForReconnect();
+      this.handleUnexpectedSocketDrop({ immediate: true });
+    }, timeoutMs);
+  }
+
+  private abortCurrentSocketForReconnect(): void {
+    this.clearAllSocketTimers();
+    if (this.ws) {
+      const stale = this.ws;
+      this.ws = null;
+      stale.onopen = null;
+      stale.onmessage = null;
+      stale.onclose = null;
+      stale.onerror = null;
+      try {
+        stale.close();
+      } catch {
+        // ignore close errors on already-dead sockets
+      }
+    }
+  }
+
+  private handleUnexpectedSocketDrop(options: { immediate?: boolean } = {}): void {
+    this.clearAllSocketTimers();
+    // Never retain queued in-room mutations across socket drops to prevent stale or duplicate actions
+    this.pendingQueue = this.pendingQueue.filter(
+      (m) => !NON_QUEUEABLE_IN_ROOM_ACTIONS.has(m.type)
+    );
+
+    if (this.superseded || this.disposed) {
+      return;
+    }
+
+    if (this.manualClose) {
+      this.emitConnection('disconnected', 0);
+      return;
+    }
+
+    if (this.sessionToken && this.roomCode) {
+      this.reconnectAttempt += 1;
+      this.awaitingReconnectConfirmation = true;
+      const delayMs = options.immediate ? 0 : getReconnectDelayMs(this.reconnectAttempt);
+      if (this.reconnectAttempt > RECONNECT_FAILED_THRESHOLD) {
+        this.emitConnection(
+          'failed',
+          this.reconnectAttempt,
+          'Could not reach the game server. Retrying automatically or tap Retry Now.'
+        );
+      } else {
+        this.emitConnection(
+          'reconnecting',
+          this.reconnectAttempt,
+          this.hasEverEstablishedRoom
+            ? 'Connection lost — reconnecting to your table...'
+            : 'Connecting to your saved seat...'
+        );
+      }
+      this.clearReconnectTimer();
+      if (delayMs === 0) {
+        this.connect({ forceReset: true });
+      } else {
+        this.reconnectTimer = window.setTimeout(() => {
+          this.reconnectTimer = null;
+          this.connect({ forceReset: true });
+        }, delayMs);
+      }
+    } else {
+      this.emitConnection('disconnected', 0);
+    }
   }
 
   private clearSessionState(): void {
@@ -192,11 +479,11 @@ export class MultiplayerClient {
     this.awaitingReconnectConfirmation = false;
     this.hasEverEstablishedRoom = false;
     this.superseded = false;
-    writeStoredSession(null);
+    writeStoredSession(null, this.persistAcrossReloads);
   }
 
   public hasStoredSession(): boolean {
-    return readStoredSession() !== null;
+    return readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs) !== null;
   }
 
   /**
@@ -204,7 +491,7 @@ export class MultiplayerClient {
    * never exposing the raw sessionToken.
    */
   public getStoredSessionMeta(): StoredSessionMeta | null {
-    const stored = readStoredSession();
+    const stored = readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs);
     if (!stored) return null;
     return {
       roomCode: stored.roomCode,
@@ -217,7 +504,7 @@ export class MultiplayerClient {
   }
 
   /**
-   * Clears ONLY this tab's local sessionStorage & client session references without
+   * Clears ONLY this tab's local storage & client session references without
    * sending leave_room to the server (used when stepping aside for another active tab).
    */
   public clearStoredSessionLocally(): void {
@@ -230,33 +517,67 @@ export class MultiplayerClient {
   }
 
   /**
-   * Restores an active tab session from sessionStorage after a page refresh or explicit tab takeover.
-   * When `rejectIfActive` is true, the server will refuse takeover if another tab currently holds
-   * an open socket for this exact seat, emitting `onSessionActiveElsewhere` without disconnecting
-   * the active tab.
+   * Called automatically when the Android app or browser tab returns to the foreground
+   * or regains network connectivity. Probes open sockets for half-open zombie drops and
+   * forcibly resets stalled/closed sockets without waiting for backoff timers.
+   */
+  public handleForegroundResume(): void {
+    if (this.manualClose || this.superseded || this.disposed) return;
+
+    // Only recover sessions already owned/restored by this client instance so a
+    // duplicated browser tab waiting on multi-tab coordination never hijacks another tab.
+    if (!this.roomCode || !this.sessionToken) return;
+
+    const socket = this.ws;
+    if (socket && socket.readyState === WebSocket.OPEN && !this.awaitingReconnectConfirmation) {
+      // Verify the connection is still genuinely alive on the server
+      this.sendPingWithWatchdog(this.resumePongTimeoutMs);
+      return;
+    }
+
+    // Socket is absent, closed/closing, stuck CONNECTING, or awaiting an unanswered reconnect ack:
+    // tear it down and reconnect immediately with a fresh handshake.
+    this.clearReconnectTimer();
+    this.reconnectAttempt = Math.max(1, this.reconnectAttempt);
+    this.awaitingReconnectConfirmation = true;
+    this.emitConnection(
+      'reconnecting',
+      this.reconnectAttempt,
+      'Reconnecting to your table...'
+    );
+    this.connect({ forceReset: true });
+  }
+
+  /**
+   * Restores an active session after a page refresh, Android WebView Activity recreation,
+   * or explicit tab takeover.
    */
   public restoreSession(options: { rejectIfActive?: boolean } = {}): boolean {
-    const stored = readStoredSession();
+    if (this.disposed) return false;
+    const stored = readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs);
     if (!stored) return false;
     this.clearReconnectTimer();
     this.roomCode = stored.roomCode;
     this.sessionToken = stored.sessionToken;
     this.pendingQueue = [];
     this.superseded = false;
+    this.manualClose = false;
     this.reconnectAttempt = 1;
     this.rejectIfActiveOnNextReconnect = Boolean(options.rejectIfActive);
     this.awaitingReconnectConfirmation = true;
     this.emitConnection('reconnecting', 1, 'Restoring your seat...');
-    this.connect();
+    this.connect({ forceReset: true });
     return true;
   }
 
   /**
-   * Immediately retries reconnecting when in a reconnecting or failed state.
+   * Immediately retries reconnecting when in a reconnecting or failed state,
+   * forcibly replacing any stalled CONNECTING or half-open socket.
    */
   public retryReconnectNow(): void {
+    if (this.disposed) return;
     if (!this.roomCode || !this.sessionToken) {
-      const stored = readStoredSession();
+      const stored = readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs);
       if (!stored) return;
       this.roomCode = stored.roomCode;
       this.sessionToken = stored.sessionToken;
@@ -267,7 +588,7 @@ export class MultiplayerClient {
     this.reconnectAttempt = Math.max(1, this.reconnectAttempt);
     this.awaitingReconnectConfirmation = true;
     this.emitConnection('reconnecting', this.reconnectAttempt, 'Retrying connection...');
-    this.connect();
+    this.connect({ forceReset: true });
   }
 
   /**
@@ -276,7 +597,10 @@ export class MultiplayerClient {
    */
   public markSupersededByOtherTab(reason = 'This game session was opened in another tab.'): void {
     if (this.superseded) return;
-    const roomCode = this.roomCode ?? readStoredSession()?.roomCode ?? '';
+    const roomCode =
+      this.roomCode ??
+      readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs)?.roomCode ??
+      '';
     this.superseded = true;
     this.pendingQueue = [];
     this.clearReconnectTimer();
@@ -285,13 +609,18 @@ export class MultiplayerClient {
     this.callbacks.onSessionSuperseded?.({ roomCode, message: reason });
   }
 
-  public connect(): void {
-    if (
+  public connect(options: { forceReset?: boolean } = {}): void {
+    if (this.disposed) return;
+
+    if (options.forceReset) {
+      this.abortCurrentSocketForReconnect();
+    } else if (
       this.ws &&
       (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
     ) {
       return;
     }
+
     this.manualClose = false;
     this.superseded = false;
 
@@ -302,22 +631,47 @@ export class MultiplayerClient {
     const ws = new WebSocket(this.getWsUrl());
     this.ws = ws;
 
+    // 8-second connection/handshake timeout prevents stalled CONNECTING sockets on mobile/WebView
+    this.clearConnectTimer();
+    if (this.connectTimeoutMs > 0) {
+      this.connectTimer = window.setTimeout(() => {
+        this.connectTimer = null;
+        if (this.ws !== ws || ws.readyState !== WebSocket.CONNECTING) return;
+        this.abortCurrentSocketForReconnect();
+        this.handleUnexpectedSocketDrop();
+      }, this.connectTimeoutMs);
+    }
+
     ws.onopen = () => {
       if (this.ws !== ws) return;
-      this.reconnectAttempt = 0;
-      this.emitConnection('connected', 0);
+      this.clearConnectTimer();
       this.startKeepalive();
 
       // If we already have an active room session, automatically re-sync with the server
       if (this.roomCode && this.sessionToken) {
         const rejectIfActive = this.rejectIfActiveOnNextReconnect;
         this.rejectIfActiveOnNextReconnect = false;
+        this.awaitingReconnectConfirmation = true;
         this.sendImmediate({
           type: 'reconnect',
           roomCode: this.roomCode,
           sessionToken: this.sessionToken,
           ...(rejectIfActive ? { rejectIfActive: true } : {}),
         });
+
+        // Guard against a silent/half-open socket that opens but never delivers reconnect confirmation
+        this.clearReconnectAckTimer();
+        if (this.reconnectAckTimeoutMs > 0) {
+          this.reconnectAckTimer = window.setTimeout(() => {
+            this.reconnectAckTimer = null;
+            if (this.ws !== ws || !this.awaitingReconnectConfirmation) return;
+            this.abortCurrentSocketForReconnect();
+            this.handleUnexpectedSocketDrop();
+          }, this.reconnectAckTimeoutMs);
+        }
+      } else {
+        this.reconnectAttempt = 0;
+        this.emitConnection('connected', 0);
       }
 
       // Flush any queued messages (excluding stale in-room actions)
@@ -330,6 +684,9 @@ export class MultiplayerClient {
 
     ws.onmessage = (event) => {
       if (this.ws !== ws) return;
+      // Any inbound message proves the socket is alive and cancels any pending pong watchdog
+      this.clearPongTimer();
+
       let msg: ServerMessage;
       try {
         msg = JSON.parse(String(event.data)) as ServerMessage;
@@ -341,24 +698,36 @@ export class MultiplayerClient {
         case 'pong':
           break;
         case 'session_established':
+          this.clearReconnectAckTimer();
+          this.reconnectAttempt = 0;
           this.sessionToken = msg.sessionToken;
           this.roomCode = msg.roomCode;
           this.hasEverEstablishedRoom = true;
           this.awaitingReconnectConfirmation = false;
-          writeStoredSession({ roomCode: msg.roomCode, sessionToken: msg.sessionToken });
+          writeStoredSession(
+            { roomCode: msg.roomCode, sessionToken: msg.sessionToken },
+            this.persistAcrossReloads
+          );
+          this.emitConnection('connected', 0);
           this.callbacks.onSessionEstablished?.({
             roomCode: msg.roomCode,
             fingerprint: computeSessionFingerprint(msg.sessionToken),
           });
           break;
         case 'room_state': {
+          this.clearReconnectAckTimer();
+          this.reconnectAttempt = 0;
           this.roomCode = msg.room.roomCode;
           if (this.sessionToken) {
-            writeStoredSession({ roomCode: msg.room.roomCode, sessionToken: this.sessionToken });
+            writeStoredSession(
+              { roomCode: msg.room.roomCode, sessionToken: this.sessionToken },
+              this.persistAcrossReloads
+            );
           }
           const shouldConfirmReconnect = this.awaitingReconnectConfirmation;
           this.awaitingReconnectConfirmation = false;
           this.hasEverEstablishedRoom = true;
+          this.emitConnection('connected', 0);
           this.callbacks.onRoomState(msg.room);
           if (shouldConfirmReconnect) {
             this.callbacks.onReconnected?.(msg.room.roomCode);
@@ -369,6 +738,7 @@ export class MultiplayerClient {
           this.callbacks.onNotification(msg.notification);
           break;
         case 'session_superseded': {
+          this.clearReconnectAckTimer();
           this.superseded = true;
           this.pendingQueue = [];
           this.clearReconnectTimer();
@@ -381,13 +751,18 @@ export class MultiplayerClient {
           break;
         }
         case 'left_room':
+          this.clearReconnectAckTimer();
           this.clearSessionState();
           this.closeSocketCleanly();
           this.callbacks.onLeftRoom(msg.reason, msg.message);
           break;
         case 'error':
+          this.clearReconnectAckTimer();
           if (msg.code === 'SESSION_ACTIVE_ELSEWHERE') {
-            const activeCode = this.roomCode ?? readStoredSession()?.roomCode ?? '';
+            const activeCode =
+              this.roomCode ??
+              readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs)?.roomCode ??
+              '';
             this.awaitingReconnectConfirmation = false;
             this.closeSocketInternal(false);
             this.emitConnection('superseded', 0, msg.message);
@@ -407,6 +782,7 @@ export class MultiplayerClient {
           this.callbacks.onError(msg.message, msg.code);
           break;
         case 'room_closed':
+          this.clearReconnectAckTimer();
           this.clearSessionState();
           this.closeSocketCleanly();
           this.callbacks.onRoomClosed(msg.reason);
@@ -422,14 +798,9 @@ export class MultiplayerClient {
     };
 
     ws.onclose = (event) => {
-      if (this.ws === ws) {
-        this.ws = null;
-      }
-      this.clearKeepalive();
-      // Never retain queued in-room mutations across socket drops to prevent stale or duplicate actions
-      this.pendingQueue = this.pendingQueue.filter(
-        (m) => !NON_QUEUEABLE_IN_ROOM_ACTIONS.has(m.type)
-      );
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.clearAllSocketTimers();
 
       if (this.superseded) {
         return;
@@ -437,7 +808,10 @@ export class MultiplayerClient {
 
       // Code 4001 indicates this socket was intentionally superseded by a newer connection
       if (event.code === 4001) {
-        const roomCode = this.roomCode ?? readStoredSession()?.roomCode ?? '';
+        const roomCode =
+          this.roomCode ??
+          readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs)?.roomCode ??
+          '';
         const reason = 'This game session was opened in another tab or window.';
         this.superseded = true;
         this.clearReconnectTimer();
@@ -446,49 +820,25 @@ export class MultiplayerClient {
         return;
       }
 
-      if (this.manualClose) {
-        this.emitConnection('disconnected', 0);
-        return;
-      }
-
-      if (this.sessionToken && this.roomCode) {
-        this.reconnectAttempt += 1;
-        this.awaitingReconnectConfirmation = true;
-        const delayMs = getReconnectDelayMs(this.reconnectAttempt);
-        if (this.reconnectAttempt > RECONNECT_FAILED_THRESHOLD) {
-          this.emitConnection(
-            'failed',
-            this.reconnectAttempt,
-            'Could not reach the game server. Retrying automatically or tap Retry Now.'
-          );
-        } else {
-          this.emitConnection(
-            'reconnecting',
-            this.reconnectAttempt,
-            this.hasEverEstablishedRoom
-              ? 'Connection lost — reconnecting to your table...'
-              : 'Connecting to your saved seat...'
-          );
-        }
-        this.clearReconnectTimer();
-        this.reconnectTimer = window.setTimeout(() => this.connect(), delayMs);
-      } else {
-        this.emitConnection('disconnected', 0);
-      }
+      this.handleUnexpectedSocketDrop();
     };
 
     ws.onerror = () => {
-      // Handled gracefully by onclose auto-reconnect
+      // Handled gracefully by onclose / connectTimeout auto-reconnect
     };
   }
 
   private closeSocketInternal(emitDisconnected: boolean): void {
     this.manualClose = true;
-    this.clearKeepalive();
+    this.clearAllSocketTimers();
     this.clearReconnectTimer();
     if (this.ws) {
       const socket = this.ws;
       this.ws = null;
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onclose = null;
+      socket.onerror = null;
       try {
         socket.close();
       } catch {
@@ -547,6 +897,16 @@ export class MultiplayerClient {
       this.pendingQueue = [];
     }
     this.closeSocketCleanly();
+  }
+
+  /**
+   * Full lifecycle teardown (removes window/document foreground listeners and closes socket).
+   */
+  public dispose(options: { preserveStoredSession?: boolean } = {}): void {
+    this.disposed = true;
+    this.removeLifecycleListeners?.();
+    this.removeLifecycleListeners = null;
+    this.disconnect(options);
   }
 }
 

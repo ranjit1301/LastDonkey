@@ -12,3 +12,8 @@ coverage/
 .DS_Store
 **/*.test.ts
 bun.lock
+android/
+android-shell/
+exports/
+capacitor.config.ts
+

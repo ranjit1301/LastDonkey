@@ -26,6 +26,7 @@ import {
   playTrickSuccessSound,
 } from './lib/audio';
 import {
+  isCapacitorAndroidRuntime,
   MultiplayerClient,
   type ConnectionStatusInfo,
 } from './lib/multiplayerClient';
@@ -402,7 +403,9 @@ export default function App() {
           return;
         }
         coordinator.claimOwnership(storedMeta.fingerprint);
-        client.restoreSession({ rejectIfActive: true });
+        // Desktop/mobile browsers keep rejectIfActive: true for multi-tab safety;
+        // single-view Capacitor Android WebView reclaims its own half-open socket after Activity recreation.
+        client.restoreSession({ rejectIfActive: !isCapacitorAndroidRuntime() });
       });
     }
 
@@ -411,8 +414,8 @@ export default function App() {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       clearLeaveFallback();
       coordinator.dispose();
-      // Preserve sessionStorage on component unmount/page reload so refresh can safely restore the seat
-      client.disconnect({ preserveStoredSession: true });
+      // Preserve stored session on unmount/reload and detach foreground lifecycle listeners cleanly
+      client.dispose({ preserveStoredSession: true });
     };
   }, [pushToast]);
 

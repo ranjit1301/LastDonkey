@@ -42,6 +42,7 @@ const AVATAR_COLORS = ['#E59A00', '#2E6340', '#D95732', '#3A6B8A', '#8B5E83', '#
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export const ALLOWED_TURN_TIMER_SECONDS = [0, 10, 15, 20, 30] as const;
+export const DEFAULT_WAITING_HOST_DISCONNECT_GRACE_MS = 20_000;
 const MAX_EXPIRED_CODES = 1000;
 
 export function isValidTurnTimerSeconds(value: unknown): value is TurnTimerSeconds {
@@ -77,6 +78,7 @@ export interface InternalRoom {
   turnTimerSeconds: TurnTimerSeconds;
   turnDeadlineAt: number | null;
   vacancyExpiresAt: number | null;
+  hostGraceExpiresAt: number | null;
   seats: RoomSeat[];
   sessionTokens: Map<string, string>; // sessionToken -> playerId
   seatProfileIds: Map<string, string>; // seatPlayerId -> permanent profilePlayerId
@@ -98,6 +100,7 @@ export interface InternalRoom {
   vacancyTimer?: ReturnType<typeof setTimeout>;
   rematchTimer?: ReturnType<typeof setTimeout>;
   aiStartTimer?: ReturnType<typeof setTimeout>;
+  hostGraceTimer?: ReturnType<typeof setTimeout>;
 }
 
 export interface RoomEventSink {
@@ -120,6 +123,7 @@ export interface RoomManagerOptions {
   trickSuccessDelayMs?: number; // Default: 1500ms
   trickFailDelayMs?: number; // Default: 2100ms
   aiAutoStartDelayMs?: number; // Default: 1200ms
+  waitingHostDisconnectGraceMs?: number; // Default: 20_000ms (20s waiting-lobby grace before AI Room Host takeover)
   disconnectedFallbackTimerSeconds?: number; // Default: 15s fallback when turnTimerSeconds === 0
   maxActiveRooms?: number; // Default: 200
   idleWaitingTimeoutMs?: number; // Default: 30 minutes
@@ -147,6 +151,8 @@ export class RoomManager {
       trickSuccessDelayMs: options.trickSuccessDelayMs ?? 1500,
       trickFailDelayMs: options.trickFailDelayMs ?? 2100,
       aiAutoStartDelayMs: options.aiAutoStartDelayMs ?? 1200,
+      waitingHostDisconnectGraceMs:
+        options.waitingHostDisconnectGraceMs ?? DEFAULT_WAITING_HOST_DISCONNECT_GRACE_MS,
       disconnectedFallbackTimerSeconds: options.disconnectedFallbackTimerSeconds ?? 15,
       maxActiveRooms: options.maxActiveRooms ?? 200,
       idleWaitingTimeoutMs: options.idleWaitingTimeoutMs ?? 30 * 60 * 1000,
@@ -206,12 +212,15 @@ export class RoomManager {
     if (room.vacancyTimer) clearTimeout(room.vacancyTimer);
     if (room.rematchTimer) clearTimeout(room.rematchTimer);
     if (room.aiStartTimer) clearTimeout(room.aiStartTimer);
+    if (room.hostGraceTimer) clearTimeout(room.hostGraceTimer);
     room.turnTimer = undefined;
     room.botTimer = undefined;
     room.trickTimer = undefined;
     room.vacancyTimer = undefined;
     room.rematchTimer = undefined;
     room.aiStartTimer = undefined;
+    room.hostGraceTimer = undefined;
+    room.hostGraceExpiresAt = null;
   }
 
   private recordExpiredCode(code: string): void {
@@ -237,6 +246,14 @@ export class RoomManager {
       clearTimeout(room.aiStartTimer);
       room.aiStartTimer = undefined;
     }
+  }
+
+  private cancelHostGraceTimer(room: InternalRoom): void {
+    if (room.hostGraceTimer) {
+      clearTimeout(room.hostGraceTimer);
+      room.hostGraceTimer = undefined;
+    }
+    room.hostGraceExpiresAt = null;
   }
 
   private isConnectedHost(room: InternalRoom, playerId: string): boolean {
@@ -497,6 +514,7 @@ export class RoomManager {
       turnTimerSeconds: room.turnTimerSeconds,
       turnDeadlineAt: room.turnDeadlineAt,
       vacancyExpiresAt: room.vacancyExpiresAt,
+      hostGraceExpiresAt: room.hostGraceExpiresAt,
       seats: room.seats.map((s) => ({ ...s })),
       gameState: sanitizedGame,
       rematch: room.rematch ? { ...room.rematch, votes: { ...room.rematch.votes } } : null,
@@ -593,6 +611,7 @@ export class RoomManager {
       turnTimerSeconds,
       turnDeadlineAt: null,
       vacancyExpiresAt: null,
+      hostGraceExpiresAt: null,
       seats: [seat],
       sessionTokens: new Map([[sessionToken, playerId]]),
       seatProfileIds: params.profilePlayerId
@@ -819,6 +838,7 @@ export class RoomManager {
 
     // Section 19: If original host reconnects before removal, restore host ownership!
     if (room.suspendedHostId === playerId && room.aiHostActive) {
+      this.cancelHostGraceTimer(room);
       room.hostPlayerId = playerId;
       room.suspendedHostId = null;
       room.aiHostActive = false;
@@ -834,6 +854,20 @@ export class RoomManager {
         'info',
         `${seat.name} reconnected and resumed host ownership.`
       );
+    } else if (
+      room.hostPlayerId === playerId &&
+      (room.hostGraceTimer || room.hostGraceExpiresAt !== null)
+    ) {
+      // Original authenticated host returned inside the waiting-lobby grace window:
+      // cancel pending AI Room Host takeover immediately and preserve ownership seamlessly.
+      this.cancelHostGraceTimer(room);
+      this.emitNote(
+        room,
+        'success',
+        "You're back! Your host seat stayed active.",
+        playerId
+      );
+      this.emitNote(room, 'info', `${seat.name} reconnected.`);
     } else {
       this.emitNote(room, 'info', `${seat.name} reconnected.`);
     }
@@ -894,16 +928,54 @@ export class RoomManager {
       room.pendingHostTransfer = null;
     }
 
-    // Section 19: Unexpected host disconnection -> AI Room Host temporarily takes over
+    // Section 19: Unexpected host disconnection -> AI Room Host temporarily takes over.
+    // For waiting lobbies, grant a short grace window (default 20s) so mobile/Android app
+    // switches (e.g. sharing an invite link) do not trigger false AI Room Host takeover
+    // or premature auto-start while the original host is reconnecting.
     if (room.hostPlayerId === playerId) {
-      room.suspendedHostId = playerId;
-      room.hostPlayerId = null;
-      room.aiHostActive = true;
-      this.emitNote(
-        room,
-        'warning',
-        `Host ${seat.name} disconnected. AI Room Host has temporarily taken over room management.`
-      );
+      if (room.status === 'waiting' && this.opts.waitingHostDisconnectGraceMs > 0) {
+        this.cancelHostGraceTimer(room);
+        const graceMs = this.opts.waitingHostDisconnectGraceMs;
+        room.hostGraceExpiresAt = Date.now() + graceMs;
+        this.emitNote(room, 'info', `Host ${seat.name} is reconnecting...`);
+        room.hostGraceTimer = setTimeout(() => {
+          room.hostGraceTimer = undefined;
+          room.hostGraceExpiresAt = null;
+          if (this.rooms.get(room.roomCode) !== room) return;
+          if (room.status !== 'waiting' || room.hostPlayerId !== playerId || room.aiHostActive) {
+            return;
+          }
+          const hostSeat = room.seats.find(
+            (s) => s.playerId === playerId && s.type === 'human'
+          );
+          if (!hostSeat || hostSeat.connected) return;
+
+          room.suspendedHostId = playerId;
+          room.hostPlayerId = null;
+          room.aiHostActive = true;
+          this.touchRoom(room);
+          this.emitNote(
+            room,
+            'warning',
+            `Host ${hostSeat.name} disconnected. AI Room Host has temporarily taken over room management.`
+          );
+          this.sink.onRoomUpdated(room);
+
+          if (room.seats.length === room.capacity) {
+            this.maybeTriggerAiHostAutoStart(room);
+          }
+        }, graceMs);
+      } else {
+        this.cancelHostGraceTimer(room);
+        room.suspendedHostId = playerId;
+        room.hostPlayerId = null;
+        room.aiHostActive = true;
+        this.emitNote(
+          room,
+          'warning',
+          `Host ${seat.name} disconnected. AI Room Host has temporarily taken over room management.`
+        );
+      }
     } else if (room.status === 'waiting') {
       this.emitNote(room, 'warning', `${seat.name} disconnected from the lobby.`);
     } else if (room.status === 'playing') {
@@ -999,6 +1071,7 @@ export class RoomManager {
 
     // Section 18 & 19: Voluntary host departure -> AI Room Host permanently manages room
     if (room.hostPlayerId === playerId || room.suspendedHostId === playerId) {
+      this.cancelHostGraceTimer(room);
       room.hostPlayerId = null;
       room.suspendedHostId = null;
       room.aiHostActive = true;
@@ -1323,6 +1396,7 @@ export class RoomManager {
     this.touchRoom(room);
 
     if (accept) {
+      this.cancelHostGraceTimer(room);
       room.hostPlayerId = responderId;
       room.aiHostActive = false;
       room.suspendedHostId = null;
@@ -1418,6 +1492,7 @@ export class RoomManager {
 
   private startGameInternal(room: InternalRoom, activeSeats?: RoomSeat[]): void {
     this.cancelAiStartTimer(room);
+    this.cancelHostGraceTimer(room);
     if (room.vacancyTimer) {
       clearTimeout(room.vacancyTimer);
       room.vacancyTimer = undefined;

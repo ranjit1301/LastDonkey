@@ -7,6 +7,12 @@ import {
   type TabSyncTransport,
 } from './multiTabSession';
 import {
+  DEFAULT_ANDROID_SESSION_TTL_MS,
+  DEFAULT_CONNECT_TIMEOUT_MS,
+  DEFAULT_KEEPALIVE_INTERVAL_MS,
+  DEFAULT_PONG_TIMEOUT_MS,
+  DEFAULT_RECONNECT_ACK_TIMEOUT_MS,
+  DEFAULT_RESUME_PONG_TIMEOUT_MS,
   getReconnectDelayMs,
   MultiplayerClient,
   type ConnectionStatus,
@@ -555,4 +561,495 @@ describe('Phase 3 Batch 3 — MultiplayerClient Reconnect UX & Multi-Tab Recover
     }
   });
 });
+
+describe('Android Multiplayer Reconnection — Timeout, Watchdog, Resume & Token Persistence', () => {
+  function setupRichFakeMobileEnv(opts: { androidWebView?: boolean } = {}) {
+    const sessionMap = new Map<string, string>();
+    const localMap = new Map<string, string>();
+    const sentFrames: string[] = [];
+    const windowListeners = new Map<string, Set<() => void>>();
+    const docListeners = new Map<string, Set<() => void>>();
+
+    class FakeWS {
+      static CONNECTING = 0;
+      static OPEN = 1;
+      static CLOSING = 2;
+      static CLOSED = 3;
+      readyState = FakeWS.CONNECTING;
+      closedCount = 0;
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      onclose: ((ev: { code: number }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(_url: string) {
+        FakeWS.instances.push(this);
+      }
+      send(data: string) {
+        sentFrames.push(data);
+      }
+      close(code = 1000) {
+        this.closedCount += 1;
+        this.readyState = FakeWS.CLOSED;
+        this.onclose?.({ code });
+      }
+      openSocket() {
+        this.readyState = FakeWS.OPEN;
+        this.onopen?.();
+      }
+      emitMessage(payload: unknown) {
+        this.onmessage?.({ data: JSON.stringify(payload) });
+      }
+      emitDrop(code = 1006) {
+        this.readyState = FakeWS.CLOSED;
+        this.onclose?.({ code });
+      }
+      static instances: FakeWS[] = [];
+    }
+
+    const prevWindow = (globalThis as Record<string, unknown>).window;
+    const prevDocument = (globalThis as Record<string, unknown>).document;
+    const prevWS = (globalThis as Record<string, unknown>).WebSocket;
+
+    const fakeDoc = {
+      visibilityState: 'visible' as 'visible' | 'hidden',
+      addEventListener: (event: string, fn: () => void) => {
+        if (!docListeners.has(event)) docListeners.set(event, new Set());
+        docListeners.get(event)!.add(fn);
+      },
+      removeEventListener: (event: string, fn: () => void) => {
+        docListeners.get(event)?.delete(fn);
+      },
+    };
+
+    const fakeWindow: Record<string, unknown> = {
+      location: { protocol: 'https:', host: 'lastdonkey.onrender.com' },
+      sessionStorage: {
+        getItem: (k: string) => sessionMap.get(k) ?? null,
+        setItem: (k: string, v: string) => sessionMap.set(k, v),
+        removeItem: (k: string) => sessionMap.delete(k),
+      },
+      localStorage: {
+        getItem: (k: string) => localMap.get(k) ?? null,
+        setItem: (k: string, v: string) => localMap.set(k, v),
+        removeItem: (k: string) => localMap.delete(k),
+      },
+      addEventListener: (event: string, fn: () => void) => {
+        if (!windowListeners.has(event)) windowListeners.set(event, new Set());
+        windowListeners.get(event)!.add(fn);
+      },
+      removeEventListener: (event: string, fn: () => void) => {
+        windowListeners.get(event)?.delete(fn);
+      },
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+    };
+
+    if (opts.androidWebView) {
+      fakeWindow.Capacitor = {
+        isNativePlatform: () => true,
+        getPlatform: () => 'android',
+      };
+    }
+
+    (globalThis as Record<string, unknown>).WebSocket = FakeWS;
+    (globalThis as Record<string, unknown>).window = fakeWindow;
+    (globalThis as Record<string, unknown>).document = fakeDoc;
+
+    return {
+      FakeWS,
+      sessionMap,
+      localMap,
+      sentFrames,
+      fakeDoc,
+      dispatchWindowEvent(event: string) {
+        for (const fn of windowListeners.get(event) ?? []) fn();
+      },
+      dispatchDocumentEvent(event: string) {
+        for (const fn of docListeners.get(event) ?? []) fn();
+      },
+      restore() {
+        (globalThis as Record<string, unknown>).window = prevWindow;
+        (globalThis as Record<string, unknown>).document = prevDocument;
+        (globalThis as Record<string, unknown>).WebSocket = prevWS;
+      },
+    };
+  }
+
+  it('exports the expected 8-second handshake timeout and mobile watchdog defaults', () => {
+    assert.equal(DEFAULT_CONNECT_TIMEOUT_MS, 8_000);
+    assert.equal(DEFAULT_RECONNECT_ACK_TIMEOUT_MS, 8_000);
+    assert.equal(DEFAULT_KEEPALIVE_INTERVAL_MS, 20_000);
+    assert.equal(DEFAULT_PONG_TIMEOUT_MS, 6_000);
+    assert.equal(DEFAULT_RESUME_PONG_TIMEOUT_MS, 4_000);
+    assert.equal(DEFAULT_ANDROID_SESSION_TTL_MS, 45 * 60 * 1000);
+  });
+
+  it('aborts a stalled WebSocket CONNECTING socket after connectTimeoutMs and allows retryReconnectNow to recover immediately', async () => {
+    const env = setupRichFakeMobileEnv();
+    env.sessionMap.set(
+      'last_donkey_online_session_v1',
+      JSON.stringify({ roomCode: 'STALL1', sessionToken: 'tok_stall_host' })
+    );
+
+    let client: MultiplayerClient | null = null;
+    try {
+      const statuses: ConnectionStatus[] = [];
+      const reconnected: string[] = [];
+
+      client = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: (s) => statuses.push(s),
+          onReconnected: (code) => reconnected.push(code),
+        },
+        { connectTimeoutMs: 45, reconnectAckTimeoutMs: 45, keepaliveIntervalMs: 0 }
+      );
+
+      assert.equal(client.restoreSession(), true);
+      assert.equal(env.FakeWS.instances.length, 1);
+      const stalledWs1 = env.FakeWS.instances[0];
+      assert.equal(stalledWs1.readyState, env.FakeWS.CONNECTING);
+
+      // 1) Tapping Retry Now while ws1 is stuck in CONNECTING must abort ws1 and open ws2 immediately
+      client.retryReconnectNow();
+      assert.equal(stalledWs1.closedCount, 1);
+      assert.equal(env.FakeWS.instances.length, 2);
+      const stalledWs2 = env.FakeWS.instances[1];
+      assert.equal(stalledWs2.readyState, env.FakeWS.CONNECTING);
+
+      // 2) If ws2 also stalls in CONNECTING, the connect timeout must automatically abort ws2
+      await new Promise((r) => setTimeout(r, 75));
+      assert.equal(stalledWs2.closedCount, 1);
+      assert.ok(statuses.includes('reconnecting'));
+
+      // 3) Next Retry Now opens ws3 -> server opens & sends room_state -> cleanly connected & onReconnected fires
+      client.retryReconnectNow();
+      assert.equal(env.FakeWS.instances.length, 3);
+      const healthyWs = env.FakeWS.instances[2];
+      healthyWs.openSocket();
+      healthyWs.emitMessage({ type: 'room_state', room: { roomCode: 'STALL1' } });
+
+      assert.equal(statuses[statuses.length - 1], 'connected');
+      assert.deepEqual(reconnected, ['STALL1']);
+    } finally {
+      client?.dispose();
+      env.restore();
+    }
+  });
+
+  it('aborts an OPEN socket whose reconnect handshake receives no server room_state within reconnectAckTimeoutMs', async () => {
+    const env = setupRichFakeMobileEnv();
+    env.sessionMap.set(
+      'last_donkey_online_session_v1',
+      JSON.stringify({ roomCode: 'NOACK1', sessionToken: 'tok_no_ack' })
+    );
+
+    let client: MultiplayerClient | null = null;
+    try {
+      const statuses: ConnectionStatus[] = [];
+
+      client = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: (s) => statuses.push(s),
+        },
+        { connectTimeoutMs: 500, reconnectAckTimeoutMs: 45, keepaliveIntervalMs: 0 }
+      );
+
+      client.restoreSession();
+      const silentWs = env.FakeWS.instances[0];
+      silentWs.openSocket();
+
+      // Sent reconnect frame, but must NOT emit 'connected' before server room_state arrives
+      assert.equal(JSON.parse(env.sentFrames[0]).type, 'reconnect');
+      assert.equal(statuses.includes('connected'), false);
+
+      // Wait past reconnectAckTimeoutMs -> silent socket must be aborted and reconnecting scheduled
+      await new Promise((r) => setTimeout(r, 75));
+      assert.equal(silentWs.closedCount, 1);
+      assert.equal(statuses[statuses.length - 1], 'reconnecting');
+    } finally {
+      client?.dispose();
+      env.restore();
+    }
+  });
+
+  it('detects half-open silent sockets via the pong watchdog and resets cleanly when pong arrives', async () => {
+    const env = setupRichFakeMobileEnv();
+    env.sessionMap.set(
+      'last_donkey_online_session_v1',
+      JSON.stringify({ roomCode: 'PONG01', sessionToken: 'tok_pong_watch' })
+    );
+
+    let client: MultiplayerClient | null = null;
+    try {
+      const statuses: ConnectionStatus[] = [];
+
+      client = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: (s) => statuses.push(s),
+        },
+        {
+          connectTimeoutMs: 500,
+          reconnectAckTimeoutMs: 500,
+          keepaliveIntervalMs: 35,
+          pongTimeoutMs: 35,
+        }
+      );
+
+      client.restoreSession();
+      const ws1 = env.FakeWS.instances[0];
+      ws1.openSocket();
+      ws1.emitMessage({ type: 'room_state', room: { roomCode: 'PONG01' } });
+      assert.equal(statuses[statuses.length - 1], 'connected');
+
+      // Wait for first keepalive ping and reply with pong -> socket stays healthy
+      await new Promise((r) => setTimeout(r, 50));
+      assert.ok(env.sentFrames.some((f) => JSON.parse(f).type === 'ping'));
+      ws1.emitMessage({ type: 'pong', ts: Date.now() });
+      assert.equal(ws1.closedCount, 0);
+
+      // Stop replying to subsequent pings -> watchdog must abort half-open ws1 and trigger immediate reconnect
+      await new Promise((r) => setTimeout(r, 110));
+      assert.equal(ws1.closedCount, 1);
+      assert.ok(env.FakeWS.instances.length >= 2, 'Watchdog timeout must immediately open a replacement socket');
+    } finally {
+      client?.dispose();
+      env.restore();
+    }
+  });
+
+  it('recovers stalled/closed sockets and probes open sockets on Android foreground resume and network online events', async () => {
+    const env = setupRichFakeMobileEnv({ androidWebView: true });
+    env.sessionMap.set(
+      'last_donkey_online_session_v1',
+      JSON.stringify({ roomCode: 'RESUME', sessionToken: 'tok_resume_host' })
+    );
+
+    let client: MultiplayerClient | null = null;
+    try {
+      client = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: () => {},
+        },
+        {
+          connectTimeoutMs: 5000,
+          reconnectAckTimeoutMs: 5000,
+          keepaliveIntervalMs: 0,
+          resumePongTimeoutMs: 40,
+        }
+      );
+
+      // Case A: Socket is OPEN when Android resumes from background -> immediate ping probe -> if silent, auto-reconnect
+      client.restoreSession();
+      const ws1 = env.FakeWS.instances[0];
+      ws1.openSocket();
+      ws1.emitMessage({ type: 'room_state', room: { roomCode: 'RESUME' } });
+
+      const pingsBefore = env.sentFrames.filter((f) => JSON.parse(f).type === 'ping').length;
+      env.dispatchDocumentEvent('resume');
+      const pingsAfter = env.sentFrames.filter((f) => JSON.parse(f).type === 'ping').length;
+      assert.equal(pingsAfter, pingsBefore + 1, 'Foreground resume must immediately send a liveness ping');
+
+      // Server does not reply to probe (dead NAT socket after backgrounding) -> auto-aborts and opens ws2
+      await new Promise((r) => setTimeout(r, 70));
+      assert.equal(ws1.closedCount, 1);
+      assert.equal(env.FakeWS.instances.length, 2);
+
+      // Case B: ws2 is stuck in CONNECTING when user switches back or network comes online -> visibilitychange/online resets immediately
+      const ws2 = env.FakeWS.instances[1];
+      assert.equal(ws2.readyState, env.FakeWS.CONNECTING);
+      env.fakeDoc.visibilityState = 'visible';
+      env.dispatchDocumentEvent('visibilitychange');
+      assert.equal(ws2.closedCount, 1);
+      assert.equal(env.FakeWS.instances.length, 3);
+
+      // Case C: ws3 drops into backoff -> 'online' event reconnects immediately without waiting for backoff timer
+      const ws3 = env.FakeWS.instances[2];
+      ws3.emitDrop(1006);
+      assert.equal(env.FakeWS.instances.length, 3);
+      env.dispatchWindowEvent('online');
+      assert.equal(env.FakeWS.instances.length, 4);
+    } finally {
+      client?.dispose();
+      env.restore();
+    }
+  });
+
+  it('persists reconnect tokens in localStorage across Android WebView Activity recreation while keeping desktop browsers sessionStorage-only', () => {
+    // 1) Android WebView runtime: mirrors session token to localStorage and recovers after sessionStorage wipe
+    const androidEnv = setupRichFakeMobileEnv({ androidWebView: true });
+    let client1: MultiplayerClient | null = null;
+    let client2: MultiplayerClient | null = null;
+    try {
+      client1 = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: () => {},
+        },
+        { keepaliveIntervalMs: 0 }
+      );
+
+      client1.send({
+        type: 'create_room',
+        playerName: 'AndroidHost',
+        capacity: 2,
+        visibility: 'private',
+      });
+      const ws1 = androidEnv.FakeWS.instances[0];
+      ws1.openSocket();
+      ws1.emitMessage({
+        type: 'session_established',
+        roomCode: 'ANDR01',
+        playerId: 'u_host',
+        sessionToken: 'tok_android_persist_123',
+      });
+
+      assert.ok(androidEnv.sessionMap.has('last_donkey_online_session_v1'));
+      assert.ok(androidEnv.localMap.has('last_donkey_android_session_v1'));
+
+      // Simulate Android OS killing & recreating the WebView Activity (wiping sessionStorage, keeping localStorage)
+      client1.dispose({ preserveStoredSession: true });
+      client1 = null;
+      androidEnv.sessionMap.clear();
+
+      client2 = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: () => {},
+        },
+        { keepaliveIntervalMs: 0 }
+      );
+
+      assert.equal(client2.hasStoredSession(), true);
+      assert.equal(client2.getStoredSessionMeta()?.roomCode, 'ANDR01');
+      // Restored back into sessionStorage as well
+      assert.ok(androidEnv.sessionMap.has('last_donkey_online_session_v1'));
+
+      // Explicit clear removes BOTH sessionStorage and localStorage backup
+      client2.clearStoredSessionLocally();
+      assert.equal(androidEnv.sessionMap.has('last_donkey_online_session_v1'), false);
+      assert.equal(androidEnv.localMap.has('last_donkey_android_session_v1'), false);
+    } finally {
+      client1?.dispose();
+      client2?.dispose();
+      androidEnv.restore();
+    }
+
+    // 2) Standard desktop browser runtime: NEVER writes localStorage backup (preserves multi-tab isolation)
+    const browserEnv = setupRichFakeMobileEnv({ androidWebView: false });
+    let browserClient: MultiplayerClient | null = null;
+    try {
+      browserClient = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: () => {},
+        },
+        { keepaliveIntervalMs: 0 }
+      );
+
+      browserClient.send({
+        type: 'create_room',
+        playerName: 'BrowserHost',
+        capacity: 2,
+        visibility: 'private',
+      });
+      const ws = browserEnv.FakeWS.instances[0];
+      ws.openSocket();
+      ws.emitMessage({
+        type: 'session_established',
+        roomCode: 'WEB001',
+        playerId: 'u_web',
+        sessionToken: 'tok_web_tab_only',
+      });
+
+      assert.ok(browserEnv.sessionMap.has('last_donkey_online_session_v1'));
+      assert.equal(browserEnv.localMap.has('last_donkey_android_session_v1'), false);
+    } finally {
+      browserClient?.dispose();
+      browserEnv.restore();
+    }
+  });
+
+  it('never hijacks another browser tab session on pageshow, visibilitychange, or online before restoreSession is claimed', () => {
+    const env = setupRichFakeMobileEnv({ androidWebView: false });
+    // Simulate a duplicated browser tab that inherited sessionStorage but has NOT called restoreSession()
+    env.sessionMap.set(
+      'last_donkey_online_session_v1',
+      JSON.stringify({ roomCode: 'TAB001', sessionToken: 'tok_tab_owned_elsewhere' })
+    );
+
+    let duplicateTabClient: MultiplayerClient | null = null;
+    try {
+      duplicateTabClient = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: () => {},
+        },
+        { keepaliveIntervalMs: 0 }
+      );
+
+      env.fakeDoc.visibilityState = 'visible';
+      env.dispatchDocumentEvent('visibilitychange');
+      env.dispatchWindowEvent('pageshow');
+      env.dispatchWindowEvent('online');
+
+      assert.equal(
+        env.FakeWS.instances.length,
+        0,
+        'Unclaimed duplicate browser tab must never open a socket or hijack another tab session'
+      );
+      assert.equal(env.sentFrames.length, 0);
+    } finally {
+      duplicateTabClient?.dispose();
+      env.restore();
+    }
+  });
+});
+
+
 
