@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it } from 'node:test';
+import {
+  ANDROID_APP_PACKAGE_NAME,
+  DEFAULT_ANDROID_DEBUG_SHA256,
+  buildAndroidAssetLinks,
+  normalizeSha256Fingerprint,
+  resolveAndroidAppLinkFingerprints,
+} from '../server/assetLinks.ts';
 import {
   buildInviteMessage,
   buildInviteUrl,
@@ -71,3 +80,52 @@ describe('Room Invitation Share Helpers (WhatsApp, SMS/Messages, Link & Code)', 
     assert.equal(decodeURIComponent(androidSms.slice('sms:?body='.length)), msg);
   });
 });
+
+describe('Android App Links, Digital Asset Links & Launcher Manifest Configuration', () => {
+  it('normalizes SHA-256 fingerprints and merges env overrides cleanly without duplicates', () => {
+    const releaseFp =
+      'aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99';
+    assert.equal(normalizeSha256Fingerprint(` ${releaseFp} `), releaseFp.toUpperCase());
+    assert.equal(normalizeSha256Fingerprint('not-a-sha256'), null);
+
+    const merged = resolveAndroidAppLinkFingerprints(
+      `${releaseFp}, invalid-entry, ${DEFAULT_ANDROID_DEBUG_SHA256.toLowerCase()}`
+    );
+    assert.deepEqual(merged, [DEFAULT_ANDROID_DEBUG_SHA256, releaseFp.toUpperCase()]);
+  });
+
+  it('builds valid Digital Asset Links matching public/.well-known/assetlinks.json', () => {
+    const generated = buildAndroidAssetLinks('');
+    assert.equal(generated.length, 1);
+    assert.deepEqual(generated[0].relation, ['delegate_permission/common.handle_all_urls']);
+    assert.equal(generated[0].target.namespace, 'android_app');
+    assert.equal(generated[0].target.package_name, ANDROID_APP_PACKAGE_NAME);
+    assert.equal(ANDROID_APP_PACKAGE_NAME, 'com.lastdonkey.game');
+    assert.deepEqual(generated[0].target.sha256_cert_fingerprints, [DEFAULT_ANDROID_DEBUG_SHA256]);
+
+    const staticAssetLinksPath = resolve(process.cwd(), 'public/.well-known/assetlinks.json');
+    const staticParsed = JSON.parse(readFileSync(staticAssetLinksPath, 'utf8'));
+    assert.deepEqual(staticParsed, generated);
+  });
+
+  it('declares verified HTTPS App Links and explicit launcher icons in AndroidManifest.xml matching production invite URLs', () => {
+    const manifestPath = resolve(process.cwd(), 'android/app/src/main/AndroidManifest.xml');
+    const manifest = readFileSync(manifestPath, 'utf8');
+
+    assert.match(manifest, /android:name="\.MainActivity"[\s\S]*?android:icon="@mipmap\/ic_launcher"/);
+    assert.match(manifest, /android:name="\.MainActivity"[\s\S]*?android:roundIcon="@mipmap\/ic_launcher_round"/);
+    assert.match(
+      manifest,
+      /<intent-filter\s+android:autoVerify="true">[\s\S]*?android:scheme="https"[\s\S]*?android:host="lastdonkey\.onrender\.com"[\s\S]*?android:pathPrefix="\/"/
+    );
+
+    const prodInviteUrl = buildInviteUrl('https://lastdonkey.onrender.com', 'ROOM99', 'inv_tok_77');
+    const parsed = new URL(prodInviteUrl);
+    assert.equal(parsed.protocol, 'https:');
+    assert.equal(parsed.host, 'lastdonkey.onrender.com');
+    assert.equal(parsed.pathname, '/');
+    assert.equal(parsed.searchParams.get('room'), 'ROOM99');
+    assert.equal(parsed.searchParams.get('invite'), 'inv_tok_77');
+  });
+});
+

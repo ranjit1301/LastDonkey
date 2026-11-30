@@ -379,6 +379,8 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   (isMobileDevice ? (
                     <a
                       href={smsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       data-testid="invite-sms"
                       className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#365B40] inline-flex items-center gap-1.5 transition-colors"
                     >

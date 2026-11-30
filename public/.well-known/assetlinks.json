@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.lastdonkey.game",
+      "sha256_cert_fingerprints": [
+        "9C:A0:4C:78:25:BA:C6:82:58:2B:C1:66:44:2C:48:1C:A7:D1:C9:A8:B1:35:55:78:B3:E0:DA:06:72:59:D2:99"
+      ]
+    }
+  }
+]

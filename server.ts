@@ -11,6 +11,7 @@ import {
   type MatchStandingEntry,
 } from './src/server/profileStore.ts';
 import { createMultiplayerRuntime } from './src/server/wsHandler.ts';
+import { buildAndroidAssetLinks } from './src/server/assetLinks.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -176,6 +177,13 @@ async function startServer() {
   };
   app.get('/healthz', handleHealth);
   app.get('/api/health', handleHealth);
+
+  // Android App Links (Digital Asset Links) verification for com.lastdonkey.game
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).send(JSON.stringify(buildAndroidAssetLinks(), null, 2));
+  });
 
   // Public Rooms discovery API (never leaks private rooms)
   app.get('/api/rooms/public', (_req, res) => {

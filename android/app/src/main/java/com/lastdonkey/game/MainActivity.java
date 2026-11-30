@@ -2,17 +2,38 @@ package com.lastdonkey.game;
 
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Bundle;
+import android.os.SystemClock;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private static final String ALLOWED_HOST = "lastdonkey.onrender.com";
+    private static final long DEEP_LINK_DEDUPE_MS = 750L;
+
+    private boolean pausedOnce = false;
+    private String lastHandledDeepLinkUrl = null;
+    private long lastHandledDeepLinkAtMs = 0L;
 
     @Override
-    public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        handleInviteDeepLink(getIntent());
+    public void onPause() {
+        pausedOnce = true;
+        super.onPause();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (pausedOnce && this.bridge != null) {
+            final WebView webView = this.bridge.getWebView();
+            if (webView != null) {
+                webView.onResume();
+                webView.resumeTimers();
+                webView.post(() -> webView.evaluateJavascript(
+                    "window.dispatchEvent(new Event('lastdonkey:app-resume'));",
+                    null
+                ));
+            }
+        }
     }
 
     @Override
@@ -41,6 +62,12 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         final String targetUrl = data.toString();
+        final long now = SystemClock.elapsedRealtime();
+        if (targetUrl.equals(lastHandledDeepLinkUrl) && (now - lastHandledDeepLinkAtMs) < DEEP_LINK_DEDUPE_MS) {
+            return;
+        }
+        lastHandledDeepLinkUrl = targetUrl;
+        lastHandledDeepLinkAtMs = now;
         webView.post(() -> webView.loadUrl(targetUrl));
     }
 }

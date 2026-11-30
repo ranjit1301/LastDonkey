@@ -381,7 +381,7 @@ export default function App() {
     // Release only this tab's local ownership on refresh/close without revoking another tab's session
     const handleBeforeUnload = () => {
       coordinator.releaseOwnership();
-      client.disconnect({ preserveStoredSession: true });
+      client.prepareForUnload();
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
 

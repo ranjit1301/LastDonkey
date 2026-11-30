@@ -880,9 +880,11 @@ describe('Android Multiplayer Reconnection — Timeout, Watchdog, Resume & Token
       assert.equal(ws1.closedCount, 1);
       assert.equal(env.FakeWS.instances.length, 2);
 
-      // Case B: ws2 is stuck in CONNECTING when user switches back or network comes online -> visibilitychange/online resets immediately
+      // Case B: ws2 was started before backgrounding and is still stuck in CONNECTING when returning -> visibilitychange resets immediately
       const ws2 = env.FakeWS.instances[1];
       assert.equal(ws2.readyState, env.FakeWS.CONNECTING);
+      env.fakeDoc.visibilityState = 'hidden';
+      env.dispatchDocumentEvent('visibilitychange');
       env.fakeDoc.visibilityState = 'visible';
       env.dispatchDocumentEvent('visibilitychange');
       assert.equal(ws2.closedCount, 1);
@@ -1046,6 +1048,180 @@ describe('Android Multiplayer Reconnection — Timeout, Watchdog, Resume & Token
       assert.equal(env.sentFrames.length, 0);
     } finally {
       duplicateTabClient?.dispose();
+      env.restore();
+    }
+  });
+
+  it('coalesces rapid WhatsApp return foreground event bursts without killing a fresh foreground reconnect socket', () => {
+    const env = setupRichFakeMobileEnv({ androidWebView: true });
+    env.sessionMap.set(
+      'last_donkey_online_session_v1',
+      JSON.stringify({ roomCode: 'WHATS1', sessionToken: 'tok_whatsapp_host' })
+    );
+
+    let client: MultiplayerClient | null = null;
+    try {
+      const statuses: ConnectionStatus[] = [];
+      client = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: (s) => statuses.push(s),
+        },
+        { connectTimeoutMs: 5000, reconnectAckTimeoutMs: 5000, keepaliveIntervalMs: 0 }
+      );
+
+      // Connected before switching to WhatsApp
+      client.restoreSession();
+      const ws1 = env.FakeWS.instances[0];
+      ws1.openSocket();
+      ws1.emitMessage({ type: 'room_state', room: { roomCode: 'WHATS1' } });
+      assert.equal(statuses[statuses.length - 1], 'connected');
+
+      // Switch to WhatsApp -> OS backgrounds WebView and drops socket into backoff
+      env.dispatchDocumentEvent('pause');
+      env.fakeDoc.visibilityState = 'hidden';
+      env.dispatchDocumentEvent('visibilitychange');
+      ws1.emitDrop(1006);
+      assert.equal(env.FakeWS.instances.length, 1);
+
+      // Return from WhatsApp -> Android fires resume, visibilitychange, focus, and native app-resume back-to-back
+      env.dispatchDocumentEvent('resume');
+      assert.equal(env.FakeWS.instances.length, 2, 'First foreground event opens fresh socket ws2');
+      const ws2 = env.FakeWS.instances[1];
+      assert.equal(ws2.readyState, env.FakeWS.CONNECTING);
+
+      env.fakeDoc.visibilityState = 'visible';
+      env.dispatchDocumentEvent('visibilitychange');
+      env.dispatchWindowEvent('focus');
+      env.dispatchWindowEvent('lastdonkey:app-resume');
+
+      // Coalescing must preserve ws2 instead of aborting and churning sockets
+      assert.equal(ws2.closedCount, 0, 'Rapid foreground burst must not abort a fresh foreground CONNECTING socket');
+      assert.equal(env.FakeWS.instances.length, 2);
+
+      // ws2 opens and awaits room_state -> another focus event during handshake grace must also preserve ws2
+      ws2.openSocket();
+      env.dispatchWindowEvent('focus');
+      assert.equal(ws2.closedCount, 0);
+      assert.equal(env.FakeWS.instances.length, 2);
+
+      // Server completes reconnect -> cleanly connected
+      ws2.emitMessage({ type: 'room_state', room: { roomCode: 'WHATS1' } });
+      assert.equal(statuses[statuses.length - 1], 'connected');
+    } finally {
+      client?.dispose();
+      env.restore();
+    }
+  });
+
+  it('aborts and immediately reconnects when ws.send() throws synchronously on a zombie Android socket', () => {
+    const env = setupRichFakeMobileEnv({ androidWebView: true });
+    env.sessionMap.set(
+      'last_donkey_online_session_v1',
+      JSON.stringify({ roomCode: 'ZOMBIE', sessionToken: 'tok_zombie_host' })
+    );
+
+    let client: MultiplayerClient | null = null;
+    try {
+      client = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: () => {},
+        },
+        { connectTimeoutMs: 5000, reconnectAckTimeoutMs: 5000, keepaliveIntervalMs: 0 }
+      );
+
+      client.restoreSession();
+      const ws1 = env.FakeWS.instances[0];
+      ws1.openSocket();
+      ws1.emitMessage({ type: 'room_state', room: { roomCode: 'ZOMBIE' } });
+
+      // Simulate OEM OS reclaiming the socket FD while JS readyState still reports OPEN
+      ws1.send = () => {
+        throw new Error('Failed to execute send on WebSocket: socket broken');
+      };
+
+      // Foreground resume ping probe throws -> must abort ws1 and open ws2 immediately
+      env.dispatchDocumentEvent('pause');
+      env.dispatchDocumentEvent('resume');
+      assert.equal(ws1.closedCount, 1);
+      assert.equal(env.FakeWS.instances.length, 2);
+
+      // Also verify direct client.send() throw on a zombie OPEN socket triggers immediate reconnect
+      const ws2 = env.FakeWS.instances[1];
+      ws2.openSocket();
+      ws2.emitMessage({ type: 'room_state', room: { roomCode: 'ZOMBIE' } });
+      ws2.send = () => {
+        throw new Error('Broken pipe');
+      };
+
+      client.send({ type: 'start_game' });
+      assert.equal(ws2.closedCount, 1);
+      assert.equal(env.FakeWS.instances.length, 3);
+    } finally {
+      client?.dispose();
+      env.restore();
+    }
+  });
+
+  it('recovers automatically on foreground resume after prepareForUnload() if WebView stays alive (WhatsApp/SMS intent handoff)', () => {
+    const env = setupRichFakeMobileEnv({ androidWebView: true });
+    env.sessionMap.set(
+      'last_donkey_online_session_v1',
+      JSON.stringify({ roomCode: 'INTENT', sessionToken: 'tok_intent_host' })
+    );
+
+    let client: MultiplayerClient | null = null;
+    try {
+      const statuses: ConnectionStatus[] = [];
+      client = new MultiplayerClient(
+        {
+          onRoomState: () => {},
+          onNotification: () => {},
+          onError: () => {},
+          onLeftRoom: () => {},
+          onRoomClosed: () => {},
+          onSessionExpired: () => {},
+          onConnectionChange: (s) => statuses.push(s),
+        },
+        { connectTimeoutMs: 5000, reconnectAckTimeoutMs: 5000, keepaliveIntervalMs: 0 }
+      );
+
+      client.restoreSession();
+      const ws1 = env.FakeWS.instances[0];
+      ws1.openSocket();
+      ws1.emitMessage({ type: 'room_state', room: { roomCode: 'INTENT' } });
+      assert.equal(statuses[statuses.length - 1], 'connected');
+
+      // beforeunload fires when Android WebView hands off wa.me / sms: intent, without unloading the page
+      client.prepareForUnload();
+      assert.equal(ws1.closedCount, 1);
+      assert.equal(client.hasStoredSession(), true);
+
+      // Returning from WhatsApp triggers resume -> must clear pausedForUnload and reconnect cleanly
+      env.dispatchDocumentEvent('resume');
+      assert.equal(env.FakeWS.instances.length, 2, 'prepareForUnload must allow foreground resume recovery');
+      const ws2 = env.FakeWS.instances[1];
+      ws2.openSocket();
+      ws2.emitMessage({ type: 'room_state', room: { roomCode: 'INTENT' } });
+      assert.equal(statuses[statuses.length - 1], 'connected');
+
+      // By contrast, explicit disconnect() must stay permanently closed across resume events
+      client.disconnect({ preserveStoredSession: true });
+      env.dispatchDocumentEvent('resume');
+      assert.equal(env.FakeWS.instances.length, 2, 'Explicit disconnect must not auto-reconnect on resume');
+    } finally {
+      client?.dispose();
       env.restore();
     }
   });

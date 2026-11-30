@@ -18,6 +18,7 @@ export const DEFAULT_KEEPALIVE_INTERVAL_MS = 20_000;
 export const DEFAULT_PONG_TIMEOUT_MS = 6_000;
 export const DEFAULT_RESUME_PONG_TIMEOUT_MS = 4_000;
 export const DEFAULT_ANDROID_SESSION_TTL_MS = 45 * 60 * 1000;
+const RESUME_HANDSHAKE_GRACE_MS = 1_500;
 const RECONNECT_BACKOFF_MS = [1200, 2000, 3200, 5000] as const;
 const RECONNECT_FAILED_THRESHOLD = 3;
 
@@ -248,6 +249,7 @@ export class MultiplayerClient {
   private sessionToken: string | null = null;
   private roomCode: string | null = null;
   private manualClose = false;
+  private pausedForUnload = false;
   private superseded = false;
   private disposed = false;
 
@@ -262,6 +264,8 @@ export class MultiplayerClient {
   private rejectIfActiveOnNextReconnect = false;
   private awaitingReconnectConfirmation = false;
   private hasEverEstablishedRoom = false;
+  private lastBackgroundedAt = 0;
+  private lastConnectStartedAt = 0;
 
   private removeLifecycleListeners: (() => void) | null = null;
 
@@ -333,15 +337,27 @@ export class MultiplayerClient {
   private attachLifecycleListeners(): void {
     const cleanups: Array<() => void> = [];
 
+    const markBackgrounded = () => {
+      this.lastBackgroundedAt = Date.now();
+    };
     const onVisibilityChange = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (typeof document === 'undefined') return;
+      if (document.visibilityState === 'hidden') {
+        markBackgrounded();
+      } else if (document.visibilityState === 'visible') {
         this.handleForegroundResume();
       }
+    };
+    const onCapacitorPause = () => {
+      markBackgrounded();
     };
     const onCapacitorResume = () => {
       this.handleForegroundResume();
     };
     const onOnline = () => {
+      this.handleForegroundResume();
+    };
+    const onFocus = () => {
       this.handleForegroundResume();
     };
     const onPageShow = (event?: Event) => {
@@ -353,19 +369,25 @@ export class MultiplayerClient {
 
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', onVisibilityChange);
+      document.addEventListener('pause', onCapacitorPause);
       document.addEventListener('resume', onCapacitorResume);
       cleanups.push(() => {
         document.removeEventListener('visibilitychange', onVisibilityChange);
+        document.removeEventListener('pause', onCapacitorPause);
         document.removeEventListener('resume', onCapacitorResume);
       });
     }
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('online', onOnline);
+      window.addEventListener('focus', onFocus);
       window.addEventListener('pageshow', onPageShow);
+      window.addEventListener('lastdonkey:app-resume', onCapacitorResume);
       cleanups.push(() => {
         window.removeEventListener('online', onOnline);
+        window.removeEventListener('focus', onFocus);
         window.removeEventListener('pageshow', onPageShow);
+        window.removeEventListener('lastdonkey:app-resume', onCapacitorResume);
       });
     }
 
@@ -390,7 +412,9 @@ export class MultiplayerClient {
     const socket = this.ws;
     if (!socket || socket.readyState !== WebSocket.OPEN) return;
 
-    this.sendImmediate({ type: 'ping' });
+    if (!this.sendImmediate({ type: 'ping' })) {
+      return;
+    }
 
     if (timeoutMs <= 0) return;
     // Do not duplicate an already-armed shorter watchdog timer
@@ -522,11 +546,18 @@ export class MultiplayerClient {
    * forcibly resets stalled/closed sockets without waiting for backoff timers.
    */
   public handleForegroundResume(): void {
-    if (this.manualClose || this.superseded || this.disposed) return;
+    if (this.superseded || this.disposed) return;
+    if (this.manualClose && !this.pausedForUnload) return;
 
     // Only recover sessions already owned/restored by this client instance so a
     // duplicated browser tab waiting on multi-tab coordination never hijacks another tab.
     if (!this.roomCode || !this.sessionToken) return;
+
+    const wasPausedForUnload = this.pausedForUnload;
+    if (wasPausedForUnload) {
+      this.pausedForUnload = false;
+      this.manualClose = false;
+    }
 
     const socket = this.ws;
     if (socket && socket.readyState === WebSocket.OPEN && !this.awaitingReconnectConfirmation) {
@@ -535,8 +566,24 @@ export class MultiplayerClient {
       return;
     }
 
-    // Socket is absent, closed/closing, stuck CONNECTING, or awaiting an unanswered reconnect ack:
-    // tear it down and reconnect immediately with a fresh handshake.
+    // Android/OEM WebViews frequently emit resume + visibilitychange + focus + online within
+    // a few milliseconds of returning from WhatsApp. Do NOT abort a brand-new in-flight
+    // handshake that was already started after returning from the background.
+    const now = Date.now();
+    const isFreshForegroundHandshake =
+      !wasPausedForUnload &&
+      socket !== null &&
+      (socket.readyState === WebSocket.CONNECTING ||
+        (socket.readyState === WebSocket.OPEN && this.awaitingReconnectConfirmation)) &&
+      this.lastConnectStartedAt >= this.lastBackgroundedAt &&
+      now - this.lastConnectStartedAt < RESUME_HANDSHAKE_GRACE_MS;
+
+    if (isFreshForegroundHandshake) {
+      return;
+    }
+
+    // Socket is absent, closed/closing, started before backgrounding, or stalled in CONNECTING /
+    // awaiting reconnect ack: tear it down and reconnect immediately with a fresh handshake.
     this.clearReconnectTimer();
     this.reconnectAttempt = Math.max(1, this.reconnectAttempt);
     this.awaitingReconnectConfirmation = true;
@@ -622,12 +669,14 @@ export class MultiplayerClient {
     }
 
     this.manualClose = false;
+    this.pausedForUnload = false;
     this.superseded = false;
 
     if (!this.roomCode && !this.sessionToken) {
       this.emitConnection('connecting', 0, 'Connecting to game server...');
     }
 
+    this.lastConnectStartedAt = Date.now();
     const ws = new WebSocket(this.getWsUrl());
     this.ws = ws;
 
@@ -854,15 +903,36 @@ export class MultiplayerClient {
     this.closeSocketInternal(true);
   }
 
-  private sendImmediate(msg: ClientMessage): void {
+  private sendImmediate(msg: ClientMessage): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(msg));
+      try {
+        this.ws.send(JSON.stringify(msg));
+        return true;
+      } catch {
+        // On Android WebView, sending on a half-open socket reclaimed during OEM backgrounding
+        // can throw synchronously; abort and reconnect immediately rather than stalling.
+        this.abortCurrentSocketForReconnect();
+        this.handleUnexpectedSocketDrop({ immediate: true });
+        return false;
+      }
     }
+    return false;
   }
 
   public send(msg: ClientMessage): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(msg));
+      if (this.sendImmediate(msg)) {
+        return;
+      }
+      if (msg.type === 'play_card') {
+        this.callbacks.onError('Reconnecting to server — please play your card once connected.');
+        return;
+      }
+      if (NON_QUEUEABLE_IN_ROOM_ACTIONS.has(msg.type)) {
+        this.callbacks.onError('Reconnecting to server — please try again once connected.');
+        return;
+      }
+      this.pendingQueue.push(msg);
       return;
     }
     if (this.superseded) {
@@ -890,7 +960,20 @@ export class MultiplayerClient {
     this.connect();
   }
 
+  /**
+   * Called on window beforeunload: closes the socket cleanly so a real browser refresh
+   * releases the server slot immediately, while still permitting automatic foreground
+   * recovery if the page was NOT actually unloaded (e.g., Android WebView intercepting
+   * an external WhatsApp/SMS intent).
+   */
+  public prepareForUnload(): void {
+    this.pendingQueue = [];
+    this.pausedForUnload = true;
+    this.closeSocketCleanly();
+  }
+
   public disconnect(options: { preserveStoredSession?: boolean } = {}): void {
+    this.pausedForUnload = false;
     if (!options.preserveStoredSession) {
       this.clearSessionState();
     } else {
