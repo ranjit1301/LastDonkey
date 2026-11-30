@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Clock, Home, Play, RefreshCw, RotateCcw, Trophy, User, Users, X } from 'lucide-react';
+import { Check, Clock, Crown, Home, Play, RefreshCw, RotateCcw, Trophy, User, Users, X } from 'lucide-react';
 import { PlayerAvatar } from '../components/BotAvatar';
 import { ConfettiBurst } from '../components/CelebrationEffects';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { DonkeyEmblem } from '../components/DonkeyEmblem';
+import { MakeHostConfirmModal } from '../components/MakeHostConfirmModal';
 import { PlayingCard } from '../components/PlayingCard';
 import { TrickHistorySection } from '../components/TrickHistorySection';
 import { DIFFICULTY_META, sortHand, type GameState } from '../engine';
@@ -28,10 +29,11 @@ interface GameResultsScreenProps {
   onBackToLobby?: () => void;
   onMainMenu: () => void;
   onViewProfile?: () => void;
-  // Section 20 online rematch actions
+  // Section 20 online rematch & host management actions
   onOnlineRequestRematch?: () => void;
   onOnlineRespondRematch?: (accept: boolean) => void;
   onOnlineStartRematch?: () => void;
+  onOnlineTransferHost?: (targetPlayerId: string) => void;
   connectionInfo?: ConnectionStatusInfo;
   onRetryReconnect?: () => void;
 }
@@ -49,6 +51,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
   onOnlineRequestRematch,
   onOnlineRespondRematch,
   onOnlineStartRematch,
+  onOnlineTransferHost,
   connectionInfo,
   onRetryReconnect,
 }) => {
@@ -56,6 +59,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
   const [showWinConfetti, setShowWinConfetti] = useState(false);
   const [polledMatch, setPolledMatch] = useState<GameHistoryEntry | null>(null);
   const [pollingStatus, setPollingStatus] = useState(false);
+  const [confirmHostTargetId, setConfirmHostTargetId] = useState<string | null>(null);
 
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -100,6 +104,24 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
     const id = window.setInterval(() => setNowMs(Date.now()), 500);
     return () => window.clearInterval(id);
   }, [onlineRoom?.rematch]);
+
+  useEffect(() => {
+    if (!confirmHostTargetId) return;
+    const valid =
+      Boolean(onlineRoom) &&
+      !onlineRoom!.aiHostActive &&
+      onlineRoom!.hostPlayerId === onlineRoom!.yourPlayerId &&
+      onlineRoom!.seats.some(
+        (s) =>
+          s.playerId === confirmHostTargetId &&
+          s.playerId !== onlineRoom!.yourPlayerId &&
+          s.type === 'human' &&
+          s.connected
+      );
+    if (!valid) {
+      setConfirmHostTargetId(null);
+    }
+  }, [confirmHostTargetId, onlineRoom]);
 
   const viewerFinishedSafe = gameState
     ? (() => {
@@ -320,10 +342,34 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
     ? gameState.players.filter((p) => !p.finished && !p.removed)
     : [];
 
+  const isHumanHost = Boolean(
+    onlineRoom && !onlineRoom.aiHostActive && onlineRoom.hostPlayerId === onlineRoom.yourPlayerId
+  );
   const isHost = onlineRoom
     ? onlineRoom.hostPlayerId === onlineRoom.yourPlayerId || onlineRoom.aiHostActive
     : true;
   const rematch = onlineRoom?.rematch ?? null;
+
+  const confirmHostTargetSeat =
+    onlineRoom && isHumanHost && !isOnlineDisconnected && confirmHostTargetId
+      ? onlineRoom.seats.find(
+          (s) =>
+            s.playerId === confirmHostTargetId &&
+            s.playerId !== onlineRoom.yourPlayerId &&
+            s.type === 'human' &&
+            s.connected
+        ) ?? null
+      : null;
+
+  const getTransferableSeat = (playerId: string) => {
+    if (!onlineRoom || !isHumanHost || !onOnlineTransferHost) return null;
+    if (playerId === onlineRoom.yourPlayerId) return null;
+    return (
+      onlineRoom.seats.find(
+        (s) => s.playerId === playerId && s.type === 'human' && s.connected
+      ) ?? null
+    );
+  };
 
   const rematchSecondsLeft = rematch
     ? Math.max(0, Math.ceil((rematch.expiresAt - nowMs) / 1000))
@@ -610,10 +656,14 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                     ? groupPlayers.map((p) => p.name).join(' & ')
                     : 'Player';
 
+                const transferableGroupSeats = groupPlayers
+                  .map((p) => getTransferableSeat(p.id))
+                  .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
                 return (
                   <div
                     key={group.join('-')}
-                    className="py-2.5 flex items-center justify-between gap-3 text-sm"
+                    className="py-2.5 flex items-center justify-between gap-2 text-sm"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="font-mono font-bold text-xs text-[#365B40] w-8 tabular-nums shrink-0">
@@ -635,20 +685,41 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                         ))}
                       </div>
                       <span className="font-semibold text-[#261E18] truncate">{names}</span>
+                      {onlineRoom && groupPlayers.some((p) => p.id === onlineRoom.hostPlayerId) && (
+                        <span className="text-[11px] font-semibold text-[#D95732] shrink-0">
+                          Host
+                        </span>
+                      )}
                     </div>
-                    <span className="text-xs font-semibold text-[#365B40] shrink-0">
-                      {twoPlayerForfeitWinner && group.includes(twoPlayerForfeitWinner.id)
-                        ? 'Winner'
-                        : group.length > 1
-                          ? 'Simultaneous Safe'
-                          : 'Safe'}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {transferableGroupSeats.map((target) => (
+                        <button
+                          key={target.playerId}
+                          type="button"
+                          data-testid={`results-make-host-${target.playerId}`}
+                          aria-label={`Make ${target.name} host`}
+                          disabled={isOnlineDisconnected}
+                          onClick={() => setConfirmHostTargetId(target.playerId)}
+                          className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-[11px] font-semibold text-[#3A2E25] hover:border-[#D95732] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <Crown className="w-3 h-3 text-[#D95732]" aria-hidden="true" />
+                          {transferableGroupSeats.length > 1 ? `Make ${target.name} Host` : 'Make Host'}
+                        </button>
+                      ))}
+                      <span className="text-xs font-semibold text-[#365B40]">
+                        {twoPlayerForfeitWinner && group.includes(twoPlayerForfeitWinner.id)
+                          ? 'Winner'
+                          : group.length > 1
+                            ? 'Simultaneous Safe'
+                            : 'Safe'}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
 
               {donkeyPlayer && !isEarlyPracticeFinish && (
-                <div className="py-2.5 flex items-center justify-between gap-3 text-sm">
+                <div className="py-2.5 flex items-center justify-between gap-2 text-sm">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="font-mono font-bold text-xs text-[#D95732] w-8 shrink-0">
                       {isRemovedLoser ? 'Lost' : 'Last'}
@@ -665,14 +736,38 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                       animated={false}
                     />
                     <span className="font-bold text-[#261E18] truncate">{donkeyPlayer.name}</span>
+                    {onlineRoom && donkeyPlayer.id === onlineRoom.hostPlayerId && (
+                      <span className="text-[11px] font-semibold text-[#D95732] shrink-0">
+                        Host
+                      </span>
+                    )}
                   </div>
-                  <span className="text-xs font-bold text-[#D95732] shrink-0 tabular-nums">
-                    {isRemovedLoser
-                      ? twoPlayerForfeitWinner
-                        ? 'Exited · Lost'
-                        : 'Donkey · Exited'
-                      : `Donkey (${donkeyPlayer.hand.length})`}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {(() => {
+                      const target = getTransferableSeat(donkeyPlayer.id);
+                      if (!target) return null;
+                      return (
+                        <button
+                          type="button"
+                          data-testid={`results-make-host-${target.playerId}`}
+                          aria-label={`Make ${target.name} host`}
+                          disabled={isOnlineDisconnected}
+                          onClick={() => setConfirmHostTargetId(target.playerId)}
+                          className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-[11px] font-semibold text-[#3A2E25] hover:border-[#D95732] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <Crown className="w-3 h-3 text-[#D95732]" aria-hidden="true" />
+                          Make Host
+                        </button>
+                      );
+                    })()}
+                    <span className="text-xs font-bold text-[#D95732] tabular-nums">
+                      {isRemovedLoser
+                        ? twoPlayerForfeitWinner
+                          ? 'Exited · Lost'
+                          : 'Donkey · Exited'
+                        : `Donkey (${donkeyPlayer.hand.length})`}
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -835,6 +930,14 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
         </div>
       </main>
       <ConfettiBurst active={showWinConfetti} />
+      <MakeHostConfirmModal
+        targetSeat={confirmHostTargetSeat}
+        onCancel={() => setConfirmHostTargetId(null)}
+        onConfirm={(targetPlayerId) => {
+          setConfirmHostTargetId(null);
+          onOnlineTransferHost?.(targetPlayerId);
+        }}
+      />
     </div>
   );
 };

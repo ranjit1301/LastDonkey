@@ -181,6 +181,7 @@ export type ClientMessage =
   | { type: 'play_card'; cardId: string }
   | { type: 'voluntary_exit' }
   | { type: 'finish_game' }
+  | { type: 'transfer_host'; targetPlayerId: string }
   | { type: 'transfer_host_request'; targetPlayerId: string }
   | { type: 'transfer_host_respond'; accept: boolean }
   | { type: 'revoke_invite' }

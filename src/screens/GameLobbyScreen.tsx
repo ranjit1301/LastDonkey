@@ -23,6 +23,7 @@ import { AvatarPicker } from '../components/AvatarPicker';
 import { PlayerAvatar } from '../components/BotAvatar';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { DifficultySelector } from '../components/DifficultySelector';
+import { MakeHostConfirmModal } from '../components/MakeHostConfirmModal';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
 import {
   buildInviteMessage,
@@ -61,6 +62,7 @@ interface GameLobbyScreenProps {
   onOnlineRevokeInvite?: () => void;
   onOnlineRegenerateCode?: () => void;
   onOnlineUpdateTurnTimer?: (turnTimerSeconds: TurnTimerSeconds) => void;
+  onOnlineTransferHost?: (targetPlayerId: string) => void;
   onOnlineRequestHostTransfer?: (targetPlayerId: string) => void;
   onOnlineRespondHostTransfer?: (accept: boolean) => void;
   connectionInfo?: ConnectionStatusInfo;
@@ -82,6 +84,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   onOnlineRevokeInvite,
   onOnlineRegenerateCode,
   onOnlineUpdateTurnTimer,
+  onOnlineTransferHost,
   onOnlineRequestHostTransfer,
   onOnlineRespondHostTransfer,
   connectionInfo,
@@ -90,6 +93,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
 }) => {
   const [copiedType, setCopiedType] = useState<'code' | 'link' | 'sms' | null>(null);
   const [editingAvatarSeatKey, setEditingAvatarSeatKey] = useState<string | null>(null);
+  const [confirmHostTargetId, setConfirmHostTargetId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const avatarPickerSectionRef = useRef<HTMLElement | null>(null);
 
@@ -112,7 +116,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   const dealingCounts = getDealingCounts(Math.max(2, Math.min(6, seatsCount)));
 
   const isHumanHost = onlineRoom
-    ? onlineRoom.hostPlayerId === onlineRoom.yourPlayerId
+    ? !onlineRoom.aiHostActive && onlineRoom.hostPlayerId === onlineRoom.yourPlayerId
     : true;
 
   const sharePayload = onlineRoom
@@ -167,6 +171,23 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
 
   const isOnlineDisconnected =
     Boolean(onlineRoom) && Boolean(connectionInfo) && connectionInfo!.status !== 'connected';
+
+  const confirmHostTargetSeat =
+    onlineRoom && isHumanHost && !isOnlineDisconnected && confirmHostTargetId
+      ? onlineRoom.seats.find(
+          (s) =>
+            s.playerId === confirmHostTargetId &&
+            s.playerId !== onlineRoom.yourPlayerId &&
+            s.type === 'human' &&
+            s.connected
+        ) ?? null
+      : null;
+
+  useEffect(() => {
+    if (confirmHostTargetId && !confirmHostTargetSeat) {
+      setConfirmHostTargetId(null);
+    }
+  }, [confirmHostTargetId, confirmHostTargetSeat]);
 
   const canStartOnline =
     Boolean(onlineRoom) &&
@@ -646,13 +667,16 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       </button>
                     )}
 
-                    {canTransfer && (
+                    {canTransfer && (onOnlineTransferHost || onOnlineRequestHostTransfer) && (
                       <button
                         type="button"
-                        onClick={() => onOnlineRequestHostTransfer?.(seat.playerId)}
-                        className="mt-2.5 px-2.5 py-1 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-[11px] font-semibold text-[#3A2E25] hover:border-[#D95732] inline-flex items-center gap-1 cursor-pointer"
+                        data-testid={`make-host-${seat.playerId}`}
+                        aria-label={`Make ${seat.name} host`}
+                        disabled={isOnlineDisconnected}
+                        onClick={() => setConfirmHostTargetId(seat.playerId)}
+                        className="mt-2.5 min-h-[34px] px-3 py-1 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#3A2E25] hover:border-[#D95732] hover:text-[#261E18] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <Crown className="w-3 h-3 text-[#D95732]" />
+                        <Crown className="w-3.5 h-3.5 text-[#D95732]" aria-hidden="true" />
                         Make Host
                       </button>
                     )}
@@ -827,6 +851,19 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
           )}
         </div>
       </div>
+
+      <MakeHostConfirmModal
+        targetSeat={confirmHostTargetSeat}
+        onCancel={() => setConfirmHostTargetId(null)}
+        onConfirm={(targetPlayerId) => {
+          setConfirmHostTargetId(null);
+          if (onOnlineTransferHost) {
+            onOnlineTransferHost(targetPlayerId);
+          } else {
+            onOnlineRequestHostTransfer?.(targetPlayerId);
+          }
+        }}
+      />
     </div>
   );
 };

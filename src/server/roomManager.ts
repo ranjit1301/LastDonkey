@@ -1325,6 +1325,51 @@ export class RoomManager {
   }
 
   /**
+   * Direct host transfer ("Make Host"): immediately transfers host ownership from the
+   * current connected host to another connected human player in real time.
+   * The previous host becomes a normal player; automatic takeover and reconnect logic
+   * continue to track the new host cleanly.
+   */
+  public transferHost(
+    roomCode: string,
+    requesterId: string,
+    targetPlayerId: string
+  ):
+    | { ok: true; newHostPlayerId: string; previousHostPlayerId: string }
+    | { ok: false; error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed') return { ok: false, error: 'Room not found.' };
+    if (!this.isConnectedHost(room, requesterId)) {
+      return { ok: false, error: 'Only the current connected host can transfer ownership.' };
+    }
+    if (targetPlayerId === requesterId) {
+      return { ok: false, error: 'You are already the host.' };
+    }
+
+    const fromSeat = room.seats.find((s) => s.playerId === requesterId);
+    const toSeat = room.seats.find((s) => s.playerId === targetPlayerId);
+    if (!fromSeat || !toSeat || toSeat.type !== 'human' || !toSeat.connected) {
+      return { ok: false, error: 'Target must be a connected human player.' };
+    }
+
+    this.cancelHostGraceTimer(room);
+    this.cancelAiStartTimer(room);
+    room.pendingHostTransfer = null;
+    room.hostPlayerId = toSeat.playerId;
+    room.aiHostActive = false;
+    room.suspendedHostId = null;
+    this.touchRoom(room);
+
+    this.emitNote(room, 'success', `${toSeat.name} is now the room host.`);
+    this.sink.onRoomUpdated(room);
+    return {
+      ok: true,
+      newHostPlayerId: toSeat.playerId,
+      previousHostPlayerId: fromSeat.playerId,
+    };
+  }
+
+  /**
    * Section 19: Manual host transfer request -> requires acceptance by selected connected player.
    */
   public requestHostTransfer(

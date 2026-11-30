@@ -3721,6 +3721,243 @@ describe('Android Waiting-Lobby Host-Disconnect Grace Period', () => {
   });
 });
 
+describe('Direct "Make Host" Immediate Ownership Transfer & Real-Time Permissions', () => {
+  let activeManager: RoomManager | null = null;
+
+  afterEach(() => {
+    activeManager?.disposeAll();
+    activeManager = null;
+  });
+
+  it('transfers host immediately to a connected human player, strips previous host permissions, and enforces host-only authorization', () => {
+    const { manager, notifications } = createTestManager();
+    activeManager = manager;
+
+    const created = manager.createRoom({
+      playerName: 'HostA',
+      capacity: 4,
+      visibility: 'private',
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+    const code = created.room.roomCode;
+
+    const p2 = manager.joinRoom({
+      roomCode: code,
+      playerName: 'PlayerB',
+      inviteToken: created.room.inviteToken,
+    });
+    assert.equal(p2.ok, true);
+    if (!p2.ok) return;
+
+    const p3 = manager.joinRoom({
+      roomCode: code,
+      playerName: 'PlayerC',
+      inviteToken: created.room.inviteToken,
+    });
+    assert.equal(p3.ok, true);
+    if (!p3.ok) return;
+
+    const botAdded = manager.addBot(code, created.playerId);
+    assert.equal(botAdded.ok, true);
+    const botSeat = created.room.seats.find((s) => s.type === 'bot');
+    assert.ok(botSeat);
+
+    // Non-host cannot use Make Host
+    const nonHostAttempt = manager.transferHost(code, p2.playerId, p3.playerId);
+    assert.equal(nonHostAttempt.ok, false);
+
+    // Host cannot transfer to self or bot
+    assert.equal(manager.transferHost(code, created.playerId, created.playerId).ok, false);
+    assert.equal(manager.transferHost(code, created.playerId, botSeat!.playerId).ok, false);
+
+    // Host cannot transfer to a disconnected human player
+    manager.handleDisconnect(code, p3.playerId);
+    assert.equal(manager.transferHost(code, created.playerId, p3.playerId).ok, false);
+
+    // Host transfers ownership immediately to connected PlayerB
+    const transferred = manager.transferHost(code, created.playerId, p2.playerId);
+    assert.equal(transferred.ok, true);
+    if (!transferred.ok) return;
+    assert.equal(transferred.newHostPlayerId, p2.playerId);
+    assert.equal(transferred.previousHostPlayerId, created.playerId);
+    assert.equal(created.room.hostPlayerId, p2.playerId);
+    assert.equal(created.room.aiHostActive, false);
+    assert.equal(created.room.suspendedHostId, null);
+    assert.equal(created.room.pendingHostTransfer, null);
+    assert.ok(notifications.some((n) => n.message === 'PlayerB is now the room host.'));
+
+    // Previous host is now a normal player and blocked from host-only actions
+    assert.equal(manager.updateTurnTimer(code, created.playerId, 10).ok, false);
+    assert.equal(manager.transferHost(code, created.playerId, p2.playerId).ok, false);
+    assert.equal(manager.cancelRoom(code, created.playerId).ok, false);
+
+    // New host (PlayerB) immediately holds full host permissions
+    assert.equal(manager.updateTurnTimer(code, p2.playerId, 10).ok, true);
+    assert.equal(created.room.turnTimerSeconds, 10);
+
+    // New host can also transfer ownership back to HostA
+    const transferredBack = manager.transferHost(code, p2.playerId, created.playerId);
+    assert.equal(transferredBack.ok, true);
+    assert.equal(created.room.hostPlayerId, created.playerId);
+  });
+
+  it('preserves waiting-lobby grace period, automatic AI takeover, and reconnect restoration for the new host while keeping previous host a normal player', async () => {
+    const { manager, notifications } = createTestManager({
+      waitingHostDisconnectGraceMs: 70,
+    });
+    activeManager = manager;
+
+    const created = manager.createRoom({
+      playerName: 'OriginalHost',
+      capacity: 3,
+      visibility: 'private',
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+    const code = created.room.roomCode;
+
+    const p2 = manager.joinRoom({
+      roomCode: code,
+      playerName: 'NewHost',
+      inviteToken: created.room.inviteToken,
+    });
+    assert.equal(p2.ok, true);
+    if (!p2.ok) return;
+
+    // Transfer host immediately to Player 2
+    assert.equal(manager.transferHost(code, created.playerId, p2.playerId).ok, true);
+    assert.equal(created.room.hostPlayerId, p2.playerId);
+
+    // Previous host disconnects & reconnects -> stays a normal player, never triggers grace or AI takeover
+    manager.handleDisconnect(code, created.playerId);
+    assert.equal(created.room.hostPlayerId, p2.playerId);
+    assert.equal(created.room.aiHostActive, false);
+    assert.equal(created.room.hostGraceTimer, undefined);
+    assert.equal(manager.reconnectPlayer(code, created.sessionToken).ok, true);
+    assert.equal(created.room.hostPlayerId, p2.playerId);
+
+    // New host disconnects unexpectedly -> existing grace period protects them first
+    manager.handleDisconnect(code, p2.playerId);
+    assert.equal(created.room.aiHostActive, false);
+    assert.equal(created.room.hostPlayerId, p2.playerId);
+    assert.notEqual(created.room.hostGraceTimer, undefined);
+
+    // After grace expires -> automatic AI Room Host takes over and suspends NewHost
+    await new Promise((r) => setTimeout(r, 110));
+    assert.equal(created.room.aiHostActive, true);
+    assert.equal(created.room.hostPlayerId, null);
+    assert.equal(created.room.suspendedHostId, p2.playerId);
+
+    // NewHost cannot transfer while disconnected; once reconnected, NewHost automatically reclaims host
+    const reconnected = manager.reconnectPlayer(code, p2.sessionToken);
+    assert.equal(reconnected.ok, true);
+    assert.equal(created.room.hostPlayerId, p2.playerId);
+    assert.equal(created.room.aiHostActive, false);
+    assert.equal(created.room.suspendedHostId, null);
+    assert.ok(
+      notifications.some((n) => n.message === "You're back! Host ownership has been restored to you.")
+    );
+  });
+
+  it('broadcasts immediate transfer_host over WebSockets to all clients and updates live lobby and rematch host controls in real time', async () => {
+    const runtime = createMultiplayerRuntime({
+      roomManagerOptions: { cleanupIntervalMs: 0, botDelayMs: 5000 },
+      heartbeatIntervalMs: 0,
+    });
+    const server = http.createServer();
+    const wss = new WebSocketServer({ server, path: '/ws' });
+    runtime.attach(wss);
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+    const hostWs = await openWsClient(wsUrl);
+    const p2Ws = await openWsClient(wsUrl);
+    const p3Ws = await openWsClient(wsUrl);
+    try {
+      hostWs.send({
+        type: 'create_room',
+        playerName: 'HostA',
+        capacity: 3,
+        visibility: 'private',
+      });
+      const hostSess = await hostWs.waitFor('session_established');
+      const initialState = await hostWs.waitFor('room_state');
+      const code = hostSess.roomCode;
+      const inviteToken = initialState.room.inviteToken ?? undefined;
+
+      p2Ws.send({ type: 'join_room', roomCode: code, playerName: 'PlayerB', inviteToken });
+      const p2Sess = await p2Ws.waitFor('session_established');
+      await p2Ws.waitFor('room_state');
+
+      p3Ws.send({ type: 'join_room', roomCode: code, playerName: 'PlayerC', inviteToken });
+      const p3Sess = await p3Ws.waitFor('session_established');
+      await p3Ws.waitFor('room_state');
+
+      // Non-host attempt over WebSocket is rejected cleanly
+      p2Ws.send({ type: 'transfer_host', targetPlayerId: p3Sess.playerId });
+      const denied = await p2Ws.waitFor('error', (m) =>
+        /only the current connected host/i.test(m.message)
+      );
+      assert.ok(denied);
+
+      // Host transfers ownership immediately to PlayerB over WebSocket
+      hostWs.send({ type: 'transfer_host', targetPlayerId: p2Sess.playerId });
+
+      // All three clients receive updated room_state with PlayerB as host immediately
+      const [hostView, p2View, p3View] = await Promise.all([
+        hostWs.waitFor('room_state', (m) => m.room.hostPlayerId === p2Sess.playerId),
+        p2Ws.waitFor('room_state', (m) => m.room.hostPlayerId === p2Sess.playerId),
+        p3Ws.waitFor('room_state', (m) => m.room.hostPlayerId === p2Sess.playerId),
+      ]);
+      assert.equal(hostView.room.hostPlayerId, p2Sess.playerId);
+      assert.equal(p2View.room.hostPlayerId, p2Sess.playerId);
+      assert.equal(p3View.room.hostPlayerId, p2Sess.playerId);
+
+      // Former host is rejected on host-only action; new host succeeds immediately
+      hostWs.send({ type: 'update_turn_timer', turnTimerSeconds: 30 });
+      const formerErr = await hostWs.waitFor('error', (m) => /only the host/i.test(m.message));
+      assert.ok(formerErr);
+
+      p2Ws.send({ type: 'update_turn_timer', turnTimerSeconds: 15 });
+      const syncedTimer = await p3Ws.waitFor(
+        'room_state',
+        (m) => m.room.turnTimerSeconds === 15 && m.room.hostPlayerId === p2Sess.playerId
+      );
+      assert.equal(syncedTimer.room.turnTimerSeconds, 15);
+
+      // New host starts game, finishes it, then transfers host to PlayerC on results screen -> PlayerC initiates rematch
+      p2Ws.send({ type: 'start_game' });
+      await p2Ws.waitFor('room_state', (m) => m.room.status === 'playing');
+      const liveRoom = runtime.roomManager.getRoom(code)!;
+      liveRoom.status = 'finished';
+      liveRoom.gameState!.phase = 'finished';
+
+      p2Ws.send({ type: 'transfer_host', targetPlayerId: p3Sess.playerId });
+      await p3Ws.waitFor('room_state', (m) => m.room.hostPlayerId === p3Sess.playerId);
+
+      p3Ws.send({ type: 'rematch_request' });
+      const rematchView = await hostWs.waitFor(
+        'room_state',
+        (m) => m.room.rematch?.initiatedBy === p3Sess.playerId
+      );
+      assert.equal(rematchView.room.rematch?.initiatedBy, p3Sess.playerId);
+    } finally {
+      hostWs.close();
+      p2Ws.close();
+      p3Ws.close();
+      runtime.dispose();
+      wss.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+
+
 
 
 

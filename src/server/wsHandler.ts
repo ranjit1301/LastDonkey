@@ -611,6 +611,17 @@ export function createMultiplayerRuntime(
             break;
           }
 
+          case 'transfer_host': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.transferHost(
+              meta.roomCode,
+              meta.playerId,
+              String(msg.targetPlayerId ?? '')
+            );
+            if (!res.ok) return fail(res.error);
+            break;
+          }
+
           case 'transfer_host_request': {
             if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
             const res = roomManager.requestHostTransfer(

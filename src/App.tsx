@@ -1216,6 +1216,9 @@ export default function App() {
           onOnlineUpdateTurnTimer={(turnTimerSeconds) =>
             mpClientRef.current?.send({ type: 'update_turn_timer', turnTimerSeconds })
           }
+          onOnlineTransferHost={(targetPlayerId) =>
+            mpClientRef.current?.send({ type: 'transfer_host', targetPlayerId })
+          }
           onOnlineRequestHostTransfer={(targetPlayerId) =>
             mpClientRef.current?.send({ type: 'transfer_host_request', targetPlayerId })
           }
@@ -1410,6 +1413,9 @@ export default function App() {
               mpClientRef.current?.send({ type: 'rematch_respond', accept })
             }
             onOnlineStartRematch={() => mpClientRef.current?.send({ type: 'rematch_start' })}
+            onOnlineTransferHost={(targetPlayerId) =>
+              mpClientRef.current?.send({ type: 'transfer_host', targetPlayerId })
+            }
             connectionInfo={connectionInfo}
             onRetryReconnect={handleRetryReconnect}
           />
