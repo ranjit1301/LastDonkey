@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Clock,
   Globe,
+  GraduationCap,
   HelpCircle,
   Lock,
   Plus,
@@ -40,6 +41,7 @@ interface WelcomeScreenProps {
     avatarId?: string;
   }) => void;
   onHowToPlay: () => void;
+  onOpenTutorial?: () => void;
   onSettings: () => void;
   onOpenProfile?: () => void;
   externalError?: string | null;
@@ -65,6 +67,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenPassAndPlay,
   onJoinOnlineRoom,
   onHowToPlay,
+  onOpenTutorial,
   onSettings,
   onOpenProfile,
   externalError,
@@ -297,6 +300,18 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <HelpCircle className="w-4 h-4 text-[#2B211A]" />
               How to Play
             </button>
+
+            {onOpenTutorial && (
+              <button
+                type="button"
+                data-testid="open-tutorial-button"
+                onClick={onOpenTutorial}
+                className="min-h-[42px] px-3.5 sm:px-4 py-2 rounded-full bg-[#EBF5EE]/95 border border-[#9DC6A9] shadow-sm text-xs sm:text-sm font-bold text-[#1E4A2C] hover:bg-[#DFF0E4] hover:border-[#365B40] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <GraduationCap className="w-4 h-4 text-[#D95732]" />
+                Tutorial
+              </button>
+            )}
           </div>
 
           <PWAInstallButton variant="header" />
@@ -445,7 +460,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                       <div className="text-[11px] text-[#6E6052] leading-snug">
                         {selectedAvatarProfile
                           ? selectedAvatarProfile.personality
-                          : 'Tap to choose one of 12 characters'}
+                          : 'Tap to choose from 36 characters'}
                       </div>
                     </div>
                   </div>

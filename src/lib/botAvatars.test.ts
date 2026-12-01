@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  ALL_CHARACTER_AVATARS,
+  AVATAR_PACK_CATEGORIES,
   BOT_AVATAR_PROFILES,
+  SUPERHERO_AVATAR_PROFILES,
+  SUPERVILLAIN_AVATAR_PROFILES,
+  getAvatarsByCategory,
   getBotAvatarById,
   getBotAvatarByName,
+  isValidCharacterAvatarId,
   pickUniqueBotAvatar,
   pickUniqueBotAvatars,
   pickUniqueCharacterAvatar,
@@ -392,5 +400,153 @@ describe('Game Animation Gating, Deduplication & 4-Stage Failed Trick Sequence',
     assert.equal(getFailedTrickStageForElapsed(600), 'flying');
     assert.equal(getFailedTrickStageForElapsed(1100), 'finishing');
     assert.equal(getFailedTrickStageForElapsed(1500), 'idle');
+  });
+});
+
+const EXPECTED_12_SUPERHEROES = [
+  'Solar Knight',
+  'Thunder Guardian',
+  'Shadow Falcon',
+  'Crimson Phoenix',
+  'Frost Guardian',
+  'Titan Forge',
+  'Storm Queen',
+  'Neon Phantom',
+  'Cosmic Sentinel',
+  'Emerald Archer',
+  'Nova Blade',
+  'Silver Valkyrie',
+] as const;
+
+const EXPECTED_12_SUPERVILLAINS = [
+  'Chaos King',
+  'Dark Empress',
+  'Void Reaper',
+  'Crimson Viper',
+  'Toxic Baron',
+  'Phantom Jester',
+  'Iron Tyrant',
+  'Nightmare Queen',
+  'Frost Demon',
+  'Shadow Wraith',
+  'Venom Witch',
+  'Eclipse Lord',
+] as const;
+
+describe('Superheroes (12) & Supervillains (12) Profile Packs', () => {
+  it('defines all 12 exact Superhero and 12 exact Supervillain avatars with unique IDs, categories, and optimized on-disk images', () => {
+    assert.equal(SUPERHERO_AVATAR_PROFILES.length, 12);
+    assert.equal(SUPERVILLAIN_AVATAR_PROFILES.length, 12);
+    assert.equal(ALL_CHARACTER_AVATARS.length, 36);
+    assert.deepEqual(
+      AVATAR_PACK_CATEGORIES.map((c) => c.id),
+      ['classic', 'superheroes', 'supervillains']
+    );
+    assert.equal(getAvatarsByCategory('superheroes').length, 12);
+    assert.equal(getAvatarsByCategory('supervillains').length, 12);
+
+    assert.deepEqual(
+      SUPERHERO_AVATAR_PROFILES.map((p) => p.name),
+      [...EXPECTED_12_SUPERHEROES]
+    );
+    assert.deepEqual(
+      SUPERVILLAIN_AVATAR_PROFILES.map((p) => p.name),
+      [...EXPECTED_12_SUPERVILLAINS]
+    );
+
+    const allIds = new Set(ALL_CHARACTER_AVATARS.map((p) => p.id));
+    assert.equal(allIds.size, 36, 'All 36 character IDs across all 3 packs must be unique');
+
+    for (const profile of [...SUPERHERO_AVATAR_PROFILES, ...SUPERVILLAIN_AVATAR_PROFILES]) {
+      assert.equal(isValidCharacterAvatarId(profile.id), true);
+      assert.equal(getBotAvatarById(profile.id)?.name, profile.name);
+      assert.equal(
+        resolveCharacterAvatar({ type: 'human', avatarId: profile.id, name: 'Player' })?.id,
+        profile.id
+      );
+      assert.ok(profile.imageUrl.startsWith('/assets/avatars/'));
+      const diskPath = path.join(process.cwd(), 'public', profile.imageUrl.replace(/^\/+/, ''));
+      assert.equal(fs.existsSync(diskPath), true, `Missing avatar image on disk: ${diskPath}`);
+      const sizeBytes = fs.statSync(diskPath).size;
+      assert.ok(sizeBytes > 1024 && sizeBytes < 80_000, `Avatar ${profile.id} should be mobile-optimized (${sizeBytes} bytes)`);
+    }
+  });
+
+  it('supports Superhero and Supervillain avatars in multiplayer rooms and localStorage settings without breaking Classic avatars', () => {
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+      },
+      { cleanupIntervalMs: 0, rng: createSeededRng(77) }
+    );
+
+    try {
+      const created = manager.createRoom({
+        playerName: 'HeroHost',
+        capacity: 3,
+        visibility: 'private',
+        avatarId: 'solar-knight',
+      });
+      assert.equal(created.ok, true);
+      if (!created.ok) return;
+      assert.equal(created.room.seats[0].avatarId, 'solar-knight');
+
+      const guest = manager.joinRoom({
+        roomCode: created.room.roomCode,
+        playerName: 'VillainGuest',
+        avatarId: 'eclipse-lord',
+      });
+      assert.equal(guest.ok, true);
+      if (!guest.ok) return;
+      assert.equal(created.room.seats[1].avatarId, 'eclipse-lord');
+
+      // Live avatar switch in lobby across packs works and syncs cleanly into active game
+      const updated = manager.updateSeatAvatar(
+        created.room.roomCode,
+        guest.playerId,
+        'crimson-phoenix'
+      );
+      assert.equal(updated.ok, true);
+      assert.equal(created.room.seats[1].avatarId, 'crimson-phoenix');
+
+      // Fill 3rd seat with a Classic bot so all packs coexist in the active match
+      const addedBot = manager.addBot(created.room.roomCode, created.playerId);
+      assert.equal(addedBot.ok, true);
+
+      const started = manager.startGame(created.room.roomCode, created.playerId);
+      assert.equal(started.ok, true);
+      const view = manager.buildClientView(created.room, created.playerId);
+      assert.equal(view.gameState?.players[0].avatarId, 'solar-knight');
+      assert.equal(view.gameState?.players[1].avatarId, 'crimson-phoenix');
+      assert.ok(getBotAvatarById(view.gameState?.players[2].avatarId));
+    } finally {
+      manager.disposeAll();
+    }
+
+    // Verify localStorage persistence accepts Superhero/Supervillain IDs
+    const backing = new Map<string, string>();
+    const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    (globalThis as { localStorage?: Storage }).localStorage = {
+      getItem: (k: string) => backing.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        backing.set(k, v);
+      },
+      removeItem: (k: string) => {
+        backing.delete(k);
+      },
+      clear: () => backing.clear(),
+      key: (i: number) => Array.from(backing.keys())[i] ?? null,
+      get length() {
+        return backing.size;
+      },
+    } as Storage;
+    try {
+      saveSettings({ ...DEFAULT_SETTINGS, playerName: 'Nova', selectedAvatarId: 'void-reaper' });
+      assert.equal(loadSettings().selectedAvatarId, 'void-reaper');
+    } finally {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
   });
 });

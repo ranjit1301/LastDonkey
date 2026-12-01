@@ -1425,42 +1425,52 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   const useIntenseSheet =
     expressionIntensity >= 2 || expression === 'donkey';
 
-  let portraitSrc = botProfile ? SHEET_URLS[botProfile.sheet] : '';
-  let portraitCol: 0 | 1 = botProfile ? botProfile.col : 0;
-  let portraitRow: 0 | 1 = botProfile ? botProfile.row : 0;
+  const isStandalonePortrait = Boolean(botProfile?.imageUrl);
+
+  let portraitSrc = botProfile
+    ? botProfile.imageUrl ?? SHEET_URLS[botProfile.sheet ?? 1]
+    : '';
+  let portraitCol: 0 | 1 = botProfile?.col ?? 0;
+  let portraitRow: 0 | 1 = botProfile?.row ?? 0;
   let artworkMode: 'base' | 'bot-penalty' | 'character-penalty' | 'bot-relief' | 'human-face' =
     'base';
 
-  if (botProfile && isReliefActive && reliefSheetUrl) {
+  if (botProfile && !isStandalonePortrait && isReliefActive && reliefSheetUrl) {
     const rq = RELIEF_QUADRANT[reliefFrame as Exclude<ReliefAnimationFrame, 'idle'>];
     portraitSrc = reliefSheetUrl;
     portraitCol = rq.col;
     portraitRow = rq.row;
     artworkMode = 'bot-relief';
-  } else if (botProfile && exprSheets && effectivePenaltyExpr) {
+  } else if (botProfile && !isStandalonePortrait && exprSheets && effectivePenaltyExpr) {
     const q = EXPRESSION_QUADRANT[effectivePenaltyExpr];
     portraitSrc = useIntenseSheet ? exprSheets.intense : exprSheets.base;
     portraitCol = q.col;
     portraitRow = q.row;
     artworkMode = 'bot-penalty';
-  } else if (botProfile && effectivePenaltyExpr && CHARACTER_FACE_ANCHORS[botProfile.id]) {
+  } else if (
+    botProfile &&
+    !isStandalonePortrait &&
+    effectivePenaltyExpr &&
+    CHARACTER_FACE_ANCHORS[botProfile.id]
+  ) {
     artworkMode = 'character-penalty';
   }
 
   const useCharacterPenaltyOverlay = artworkMode === 'character-penalty' && Boolean(effectivePenaltyExpr);
 
-  // Subtle portrait mood grading for character-penalty portraits so expression shifts read instantly at all sizes
-  const portraitMoodFilter = useCharacterPenaltyOverlay
-    ? effectivePenaltyExpr === 'crying'
-      ? expressionIntensity >= 2
-        ? 'saturate(0.84) contrast(1.06) brightness(0.94)'
-        : 'saturate(0.88) brightness(0.96)'
-      : effectivePenaltyExpr === 'sad'
-        ? 'saturate(0.82) brightness(0.95)'
-        : effectivePenaltyExpr === 'annoyed' && expressionIntensity >= 2
-          ? 'saturate(1.16) contrast(1.06)'
-          : undefined
-    : undefined;
+  // Subtle portrait mood grading for character-penalty & standalone comic portraits
+  const portraitMoodFilter =
+    useCharacterPenaltyOverlay || (isStandalonePortrait && Boolean(effectivePenaltyExpr))
+      ? effectivePenaltyExpr === 'crying'
+        ? expressionIntensity >= 2
+          ? 'saturate(0.8) contrast(1.06) brightness(0.92)'
+          : 'saturate(0.86) brightness(0.95)'
+        : effectivePenaltyExpr === 'sad'
+          ? 'saturate(0.82) brightness(0.95)'
+          : effectivePenaltyExpr === 'annoyed' && expressionIntensity >= 2
+            ? 'saturate(1.16) contrast(1.06)'
+            : undefined
+      : undefined;
 
   const reliefMotionStyle: ReliefMotionStyle = botProfile
     ? getBotReliefMotionStyle(botProfile.id)
@@ -1500,6 +1510,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
       className={`relative inline-flex items-center justify-center shrink-0 select-none ${motionAnimClass} ${className}`}
       data-avatar-id={botProfile?.id}
       data-bot-avatar-id={botProfile?.id}
+      data-avatar-category={botProfile?.category}
       data-avatar-expression={isReliefActive ? `relief-${reliefFrame}` : expression}
       data-penalty-expression={isReliefActive ? 'none' : effectivePenaltyExpr ?? 'none'}
       data-relief-frame={isReliefActive ? reliefFrame : 'idle'}
@@ -1544,31 +1555,44 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         title={botProfile ? `${botProfile.name} — ${botProfile.personality}` : name}
       >
         {botProfile ? (
-          <>
+          isStandalonePortrait ? (
             <img
               src={portraitSrc}
-              alt={
-                isReliefActive
-                  ? `${botProfile.name} sigh of relief (${reliefFrame})`
-                  : `${botProfile.name} (${expression})`
-              }
+              alt={`${botProfile.name} (${expression})`}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               draggable={false}
-              className="pointer-events-none absolute max-w-none w-[204%] h-[204%]"
-              style={{
-                left: portraitCol === 0 ? '-1%' : '-103%',
-                top: portraitRow === 0 ? '-1%' : '-103%',
-                ...(portraitMoodFilter ? { filter: portraitMoodFilter } : {}),
-              }}
+              className="pointer-events-none w-full h-full object-cover object-top"
+              style={portraitMoodFilter ? { filter: portraitMoodFilter } : undefined}
             />
-            {useCharacterPenaltyOverlay && effectivePenaltyExpr && (
-              <CharacterPenaltyFaceOverlay
-                characterId={botProfile.id}
-                expression={effectivePenaltyExpr}
-                intensity={useIntenseSheet ? (Math.max(2, expressionIntensity) as ExpressionIntensity) : expressionIntensity}
+          ) : (
+            <>
+              <img
+                src={portraitSrc}
+                alt={
+                  isReliefActive
+                    ? `${botProfile.name} sigh of relief (${reliefFrame})`
+                    : `${botProfile.name} (${expression})`
+                }
+                referrerPolicy="no-referrer"
+                draggable={false}
+                className="pointer-events-none absolute max-w-none w-[204%] h-[204%]"
+                style={{
+                  left: portraitCol === 0 ? '-1%' : '-103%',
+                  top: portraitRow === 0 ? '-1%' : '-103%',
+                  ...(portraitMoodFilter ? { filter: portraitMoodFilter } : {}),
+                }}
               />
-            )}
-          </>
+              {useCharacterPenaltyOverlay && effectivePenaltyExpr && (
+                <CharacterPenaltyFaceOverlay
+                  characterId={botProfile.id}
+                  expression={effectivePenaltyExpr}
+                  intensity={useIntenseSheet ? (Math.max(2, expressionIntensity) as ExpressionIntensity) : expressionIntensity}
+                />
+              )}
+            </>
+          )
         ) : renderHumanFace ? (
           <HumanExpressionFace
             expression={expression}

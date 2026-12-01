@@ -1,25 +1,46 @@
 /**
- * Authoritative catalog of 12 original fictional Indian-inspired caricature bot avatars.
- * Pure TypeScript (zero React/DOM/image imports) so both Node server (roomManager.ts)
- * and browser UI components can share identical IDs, names, personalities, and colors.
+ * Authoritative catalog of all Last Donkey character avatars:
+ * - 12 Classic fictional Indian-inspired caricature avatars (used for default bots & players)
+ * - 12 Superheroes original semi-realistic comic-book avatars
+ * - 12 Supervillains original semi-realistic comic-book avatars
+ *
+ * Pure TypeScript (zero React/DOM/image imports) so both Node server (roomManager.ts,
+ * profileStore.ts) and browser UI components share identical IDs, names, personalities, and colors.
  */
+
+export type AvatarCategory = 'classic' | 'superheroes' | 'supervillains';
 
 export interface BotAvatarProfile {
   readonly id: string;
   readonly name: string;
   readonly personality: string;
-  readonly sheet: 1 | 2 | 3;
-  readonly col: 0 | 1;
-  readonly row: 0 | 1;
+  readonly category: AvatarCategory;
+  readonly sheet?: 1 | 2 | 3;
+  readonly col?: 0 | 1;
+  readonly row?: 0 | 1;
+  readonly imageUrl?: string;
   readonly accentColor: string;
   readonly bgColor: string;
 }
 
-export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
+export interface ClassicBotAvatarProfile extends BotAvatarProfile {
+  readonly category: 'classic';
+  readonly sheet: 1 | 2 | 3;
+  readonly col: 0 | 1;
+  readonly row: 0 | 1;
+}
+
+export interface ComicAvatarProfile extends BotAvatarProfile {
+  readonly category: 'superheroes' | 'supervillains';
+  readonly imageUrl: string;
+}
+
+export const BOT_AVATAR_PROFILES: readonly ClassicBotAvatarProfile[] = [
   {
     id: 'chotu-chaiwala',
     name: 'Chotu Chaiwala',
     personality: 'Stylish and witty',
+    category: 'classic',
     sheet: 1,
     col: 0,
     row: 0,
@@ -30,6 +51,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'surili',
     name: 'Surili',
     personality: 'Dramatic singer',
+    category: 'classic',
     sheet: 1,
     col: 1,
     row: 0,
@@ -40,6 +62,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'babloo-uncle',
     name: 'Babloo Uncle',
     personality: 'Overreacts to everything',
+    category: 'classic',
     sheet: 1,
     col: 0,
     row: 1,
@@ -50,6 +73,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'rocky-raja',
     name: 'Rocky Raja',
     personality: 'Overconfident superstar',
+    category: 'classic',
     sheet: 1,
     col: 1,
     row: 1,
@@ -60,6 +84,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'gappu',
     name: 'Gappu',
     personality: 'Food-loving character',
+    category: 'classic',
     sheet: 2,
     col: 0,
     row: 0,
@@ -70,6 +95,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'pappu-viral',
     name: 'Pappu Viral',
     personality: 'Funny and unpredictable',
+    category: 'classic',
     sheet: 2,
     col: 1,
     row: 0,
@@ -80,6 +106,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'selfie-sona',
     name: 'Selfie Sona',
     personality: 'Loves attention',
+    category: 'classic',
     sheet: 2,
     col: 0,
     row: 1,
@@ -90,6 +117,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'wifi-baba',
     name: 'WiFi Baba',
     personality: 'Wise but quirky',
+    category: 'classic',
     sheet: 2,
     col: 1,
     row: 1,
@@ -100,6 +128,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'kallu-kaka',
     name: 'Kallu Kaka',
     personality: 'Friendly and cheerful',
+    category: 'classic',
     sheet: 3,
     col: 0,
     row: 0,
@@ -110,6 +139,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'mishra-ji',
     name: 'Mishra Ji',
     personality: 'Knows everything',
+    category: 'classic',
     sheet: 3,
     col: 1,
     row: 0,
@@ -120,6 +150,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'dhamaka-don',
     name: 'Dhamaka Don',
     personality: 'Overconfident entertainer',
+    category: 'classic',
     sheet: 3,
     col: 0,
     row: 1,
@@ -130,6 +161,7 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
     id: 'hasmukh-didi',
     name: 'Hasmukh Didi',
     personality: 'Laughs at everything',
+    category: 'classic',
     sheet: 3,
     col: 1,
     row: 1,
@@ -138,14 +170,281 @@ export const BOT_AVATAR_PROFILES: readonly BotAvatarProfile[] = [
   },
 ] as const;
 
+export const SUPERHERO_AVATAR_PROFILES: readonly ComicAvatarProfile[] = [
+  {
+    id: 'solar-knight',
+    name: 'Solar Knight',
+    personality: 'Radiant champion of dawn',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/solar-knight.jpg',
+    accentColor: '#D98E1F',
+    bgColor: '#C87D14',
+  },
+  {
+    id: 'thunder-guardian',
+    name: 'Thunder Guardian',
+    personality: 'Storm-forged protector',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/thunder-guardian.jpg',
+    accentColor: '#2563EB',
+    bgColor: '#1D4ED8',
+  },
+  {
+    id: 'shadow-falcon',
+    name: 'Shadow Falcon',
+    personality: 'Silent rooftop tactician',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/shadow-falcon.jpg',
+    accentColor: '#4F46E5',
+    bgColor: '#312E81',
+  },
+  {
+    id: 'crimson-phoenix',
+    name: 'Crimson Phoenix',
+    personality: 'Blazing skyward defender',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/crimson-phoenix.jpg',
+    accentColor: '#DC2626',
+    bgColor: '#991B1B',
+  },
+  {
+    id: 'frost-guardian',
+    name: 'Frost Guardian',
+    personality: 'Calm glacial shieldbearer',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/frost-guardian.jpg',
+    accentColor: '#0891B2',
+    bgColor: '#155E75',
+  },
+  {
+    id: 'titan-forge',
+    name: 'Titan Forge',
+    personality: 'Unbreakable master smith',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/titan-forge.jpg',
+    accentColor: '#EA580C',
+    bgColor: '#9A3412',
+  },
+  {
+    id: 'storm-queen',
+    name: 'Storm Queen',
+    personality: 'Regal ruler of tempests',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/storm-queen.jpg',
+    accentColor: '#3B82F6',
+    bgColor: '#1E3A8A',
+  },
+  {
+    id: 'neon-phantom',
+    name: 'Neon Phantom',
+    personality: 'Cyberpunk streak of light',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/neon-phantom.jpg',
+    accentColor: '#C026D3',
+    bgColor: '#581C87',
+  },
+  {
+    id: 'cosmic-sentinel',
+    name: 'Cosmic Sentinel',
+    personality: 'Starlight watchman',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/cosmic-sentinel.jpg',
+    accentColor: '#7C3AED',
+    bgColor: '#4C1D95',
+  },
+  {
+    id: 'emerald-archer',
+    name: 'Emerald Archer',
+    personality: 'Unerring forest marksman',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/emerald-archer.jpg',
+    accentColor: '#16A34A',
+    bgColor: '#14532D',
+  },
+  {
+    id: 'nova-blade',
+    name: 'Nova Blade',
+    personality: 'Fearless starlight duelist',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/nova-blade.jpg',
+    accentColor: '#E11D48',
+    bgColor: '#1E293B',
+  },
+  {
+    id: 'silver-valkyrie',
+    name: 'Silver Valkyrie',
+    personality: 'Winged steel vanguard',
+    category: 'superheroes',
+    imageUrl: '/assets/avatars/superheroes/silver-valkyrie.jpg',
+    accentColor: '#0284C7',
+    bgColor: '#334155',
+  },
+] as const;
+
+export const SUPERVILLAIN_AVATAR_PROFILES: readonly ComicAvatarProfile[] = [
+  {
+    id: 'chaos-king',
+    name: 'Chaos King',
+    personality: 'Volcanic sovereign of disorder',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/chaos-king.jpg',
+    accentColor: '#DC2626',
+    bgColor: '#450A0A',
+  },
+  {
+    id: 'dark-empress',
+    name: 'Dark Empress',
+    personality: 'Imperious mistress of shadow',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/dark-empress.jpg',
+    accentColor: '#9333EA',
+    bgColor: '#3B0764',
+  },
+  {
+    id: 'void-reaper',
+    name: 'Void Reaper',
+    personality: 'Silent abyssal harbinger',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/void-reaper.jpg',
+    accentColor: '#06B6D4',
+    bgColor: '#0F172A',
+  },
+  {
+    id: 'crimson-viper',
+    name: 'Crimson Viper',
+    personality: 'Cunning scarlet schemer',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/crimson-viper.jpg',
+    accentColor: '#BE123C',
+    bgColor: '#4C0519',
+  },
+  {
+    id: 'toxic-baron',
+    name: 'Toxic Baron',
+    personality: 'Alchemical master of fumes',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/toxic-baron.jpg',
+    accentColor: '#84CC16',
+    bgColor: '#1A2E05',
+  },
+  {
+    id: 'phantom-jester',
+    name: 'Phantom Jester',
+    personality: 'Theatrical wild-card trickster',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/phantom-jester.jpg',
+    accentColor: '#A855F7',
+    bgColor: '#1E1B4B',
+  },
+  {
+    id: 'iron-tyrant',
+    name: 'Iron Tyrant',
+    personality: 'Relentless dreadnought warlord',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/iron-tyrant.jpg',
+    accentColor: '#EA580C',
+    bgColor: '#27272A',
+  },
+  {
+    id: 'nightmare-queen',
+    name: 'Nightmare Queen',
+    personality: 'Weaver of midnight illusions',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/nightmare-queen.jpg',
+    accentColor: '#8B5CF6',
+    bgColor: '#1E1038',
+  },
+  {
+    id: 'frost-demon',
+    name: 'Frost Demon',
+    personality: 'Ruinous winter fiend',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/frost-demon.jpg',
+    accentColor: '#0EA5E9',
+    bgColor: '#0C4A6E',
+  },
+  {
+    id: 'shadow-wraith',
+    name: 'Shadow Wraith',
+    personality: 'Elusive phantom of smoke',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/shadow-wraith.jpg',
+    accentColor: '#EF4444',
+    bgColor: '#18181B',
+  },
+  {
+    id: 'venom-witch',
+    name: 'Venom Witch',
+    personality: 'Sinister briar enchantress',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/venom-witch.jpg',
+    accentColor: '#22C55E',
+    bgColor: '#052E16',
+  },
+  {
+    id: 'eclipse-lord',
+    name: 'Eclipse Lord',
+    personality: 'Conqueror of darkened suns',
+    category: 'supervillains',
+    imageUrl: '/assets/avatars/supervillains/eclipse-lord.jpg',
+    accentColor: '#F59E0B',
+    bgColor: '#1C1917',
+  },
+] as const;
+
+export const ALL_CHARACTER_AVATARS: readonly BotAvatarProfile[] = [
+  ...BOT_AVATAR_PROFILES,
+  ...SUPERHERO_AVATAR_PROFILES,
+  ...SUPERVILLAIN_AVATAR_PROFILES,
+];
+
+export interface AvatarCategoryInfo {
+  readonly id: AvatarCategory;
+  readonly label: string;
+  readonly description: string;
+  readonly profiles: readonly BotAvatarProfile[];
+}
+
+export const AVATAR_PACK_CATEGORIES: readonly AvatarCategoryInfo[] = [
+  {
+    id: 'classic',
+    label: 'Classic',
+    description: '12 original Last Donkey caricatures',
+    profiles: BOT_AVATAR_PROFILES,
+  },
+  {
+    id: 'superheroes',
+    label: 'Superheroes',
+    description: '12 original comic-book heroes',
+    profiles: SUPERHERO_AVATAR_PROFILES,
+  },
+  {
+    id: 'supervillains',
+    label: 'Supervillains',
+    description: '12 original comic-book villains',
+    profiles: SUPERVILLAIN_AVATAR_PROFILES,
+  },
+] as const;
+
+export function getAvatarsByCategory(category: AvatarCategory): readonly BotAvatarProfile[] {
+  switch (category) {
+    case 'superheroes':
+      return SUPERHERO_AVATAR_PROFILES;
+    case 'supervillains':
+      return SUPERVILLAIN_AVATAR_PROFILES;
+    default:
+      return BOT_AVATAR_PROFILES;
+  }
+}
+
 export const BOT_AVATAR_NAMES: readonly string[] = BOT_AVATAR_PROFILES.map((p) => p.name);
 
 const PROFILE_BY_ID = new Map<string, BotAvatarProfile>(
-  BOT_AVATAR_PROFILES.map((p) => [p.id, p])
+  ALL_CHARACTER_AVATARS.map((p) => [p.id, p])
 );
 
 const PROFILE_BY_NAME_LOWER = new Map<string, BotAvatarProfile>(
-  BOT_AVATAR_PROFILES.map((p) => [p.name.toLowerCase(), p])
+  ALL_CHARACTER_AVATARS.map((p) => [p.name.toLowerCase(), p])
 );
 
 export function getBotAvatarById(id?: string | null): BotAvatarProfile | null {
@@ -168,7 +467,7 @@ export function isValidCharacterAvatarId(id?: string | null): boolean {
 
 /**
  * Resolves the character avatar profile for any player or seat (both human and bot):
- * - Explicit `avatarId` / `botAvatarId` works for BOTH human and bot players.
+ * - Explicit `avatarId` / `botAvatarId` works for BOTH human and bot players (all 36 avatars).
  * - Name-based and deterministic hash fallbacks apply strictly to bots so a human
  *   without an assigned character never accidentally matches a bot by display name.
  */

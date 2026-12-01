@@ -58,6 +58,7 @@ import type {
 } from './server/roomTypes';
 import { CardTableScreen } from './screens/CardTableScreen';
 import { CreateGameScreen, type CreateRoomMode } from './screens/CreateGameScreen';
+import { FoxyTutorialScreen } from './screens/FoxyTutorialScreen';
 import { GameLobbyScreen } from './screens/GameLobbyScreen';
 import { GameResultsScreen } from './screens/GameResultsScreen';
 import { HowToPlayScreen } from './screens/HowToPlayScreen';
@@ -65,9 +66,11 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { WelcomeScreen } from './screens/WelcomeScreen';
+import { hasSeenFoxyTutorial } from './lib/foxyTutorial';
 
 type AppScreen =
   | 'welcome'
+  | 'tutorial'
   | 'create'
   | 'lobby'
   | 'table'
@@ -380,6 +383,9 @@ export default function App() {
 
     // Safe multi-tab auto-restore after a browser refresh (unless opening a fresh invite link)
     const storedMeta = !initialInviteRef.current ? client.getStoredSessionMeta() : null;
+    if (!storedMeta && !initialInviteRef.current && !hasSeenFoxyTutorial()) {
+      setScreen('tutorial');
+    }
     if (storedMeta) {
       setRestoringRoomCode(storedMeta.roomCode);
       coordinator.probeSession(storedMeta.fingerprint, 180).then((probe) => {
@@ -1091,6 +1097,7 @@ export default function App() {
             });
           }}
           onHowToPlay={() => openRulesFrom('welcome')}
+          onOpenTutorial={() => setScreen('tutorial')}
           onSettings={() => openSettingsFrom('welcome')}
           onOpenProfile={() => {
             setReturnScreen('welcome');
@@ -1098,6 +1105,16 @@ export default function App() {
           }}
           externalError={homeError}
           onDismissError={() => setHomeError(null)}
+        />
+      );
+    }
+
+    if (screen === 'tutorial') {
+      return (
+        <FoxyTutorialScreen
+          playerAvatarId={settings.selectedAvatarId}
+          animationsEnabled={settings.animationsEnabled}
+          onExit={() => setScreen('welcome')}
         />
       );
     }
