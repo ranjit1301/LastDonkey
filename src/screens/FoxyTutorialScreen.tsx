@@ -280,13 +280,13 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
         </div>
 
         {/* Replay, Mute, Subtitles, Skip Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="relative z-20 flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={handleReplayStep}
             data-testid="tutorial-replay-step"
             title="Replay this step"
-            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#0D331E]/85 hover:bg-[#14472B] border border-white/15 text-xs font-semibold text-[#E8F5EC] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#0D331E]/85 hover:bg-[#14472B] border border-white/15 text-xs font-semibold text-[#E8F5EC] inline-flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Replay</span>
@@ -298,7 +298,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             aria-pressed={prefs.muted}
             data-testid="tutorial-mute-toggle"
             title={prefs.muted ? 'Unmute tutorial audio' : 'Mute tutorial audio'}
-            className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation ${
               prefs.muted
                 ? 'bg-[#7F1D1D]/80 border-[#FCA5A5]/40 text-white'
                 : 'bg-[#0D331E]/85 hover:bg-[#14472B] border-white/15 text-[#E8F5EC]'
@@ -318,7 +318,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             aria-pressed={prefs.subtitlesEnabled}
             data-testid="tutorial-subtitles-toggle"
             title={prefs.subtitlesEnabled ? 'Hide subtitles' : 'Show subtitles'}
-            className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation ${
               prefs.subtitlesEnabled
                 ? 'bg-[#1D4E32] border-[#6EE7B7]/45 text-[#ECFDF5]'
                 : 'bg-[#0D331E]/85 hover:bg-[#14472B] border-white/15 text-[#C5DEC9]'
@@ -336,7 +336,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             type="button"
             onClick={handleSkipOrFinish}
             data-testid="tutorial-skip-button"
-            className="min-h-[38px] px-3 sm:px-3.5 rounded-xl bg-[#FAF5ED]/12 hover:bg-[#FAF5ED]/22 border border-white/20 text-xs font-bold text-[#FAF5ED] inline-flex items-center gap-1 transition-colors cursor-pointer"
+            className="min-h-[38px] px-3 sm:px-3.5 rounded-xl bg-[#FAF5ED]/12 hover:bg-[#FAF5ED]/22 border border-white/20 text-xs font-bold text-[#FAF5ED] inline-flex items-center gap-1 transition-colors cursor-pointer touch-manipulation"
           >
             <span>Skip</span>
             <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
@@ -470,7 +470,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
         </section>
 
         {/* Foxy Mascot + Speech Bubble + Interactive Controls */}
-        <section className="space-y-3">
+        <section className="relative z-10 space-y-3">
           <FoxyMascot
             expression={activeExpression}
             gesture={activeGesture}
@@ -489,7 +489,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
               role="status"
               aria-live="polite"
               data-testid="tutorial-subtitle-bar"
-              className="rounded-xl bg-black/55 border border-white/15 px-3.5 py-2 text-xs sm:text-sm text-[#FAF5ED] leading-snug text-center"
+              className="pointer-events-none rounded-xl bg-black/55 border border-white/15 px-3.5 py-2 text-xs sm:text-sm text-[#FAF5ED] leading-snug text-center"
             >
               <span className="font-bold text-[#F5C954] mr-1.5">Foxy:</span>
               <span>{activeSpeech}</span>
@@ -499,7 +499,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
           {/* Interactive Quiz Choices (Step 7: Collecting Cards) */}
           {step.kind === 'quiz' && step.quizOptions && !outcome && (
             <div
-              className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+              className="relative z-20 grid grid-cols-1 sm:grid-cols-3 gap-2"
               role="group"
               aria-label="Choose who collects the cards"
             >
@@ -511,7 +511,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                     type="button"
                     data-testid={`tutorial-quiz-${opt.id}`}
                     onClick={() => handleAction(opt.id)}
-                    className={`min-h-[54px] px-3.5 py-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                    className={`min-h-[54px] px-3.5 py-2.5 rounded-2xl border text-left transition-all cursor-pointer touch-manipulation ${
                       wasWrong
                         ? 'bg-[#7F1D1D]/70 border-[#FCA5A5] text-white'
                         : 'bg-[#FAF5ED] hover:bg-white border-[#DFD3C1] hover:border-[#F5C954] text-[#261E18] shadow-sm'
@@ -533,13 +533,13 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
 
           {/* Primary Progression CTA (on Welcome intro OR after completing an interactive step) */}
           {(step.kind === 'intro' || outcome) && (
-            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-0.5">
+            <div className="relative z-20 flex flex-wrap items-center justify-end gap-2.5 pt-0.5">
               {isFinalStep && outcome && (
                 <button
                   type="button"
                   onClick={handleRestartTutorial}
                   data-testid="tutorial-replay-all"
-                  className="min-h-[46px] px-4 rounded-2xl bg-[#0D331E]/90 hover:bg-[#14472B] border border-white/25 text-sm font-bold text-[#FAF5ED] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[46px] px-4 rounded-2xl bg-[#0D331E]/90 hover:bg-[#14472B] border border-white/25 text-sm font-bold text-[#FAF5ED] inline-flex items-center gap-2 transition-colors cursor-pointer touch-manipulation"
                 >
                   <RotateCcw className="w-4 h-4" aria-hidden="true" />
                   Replay Tutorial
@@ -550,7 +550,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                 type="button"
                 onClick={handleAdvance}
                 data-testid="tutorial-next-button"
-                className="min-h-[46px] px-5 rounded-2xl bg-[#D95732] hover:bg-[#C34926] text-white text-sm sm:text-base font-bold shadow-lg inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[46px] px-5 rounded-2xl bg-[#D95732] hover:bg-[#C34926] text-white text-sm sm:text-base font-bold shadow-lg inline-flex items-center gap-2 transition-colors cursor-pointer touch-manipulation"
               >
                 {isFinalStep && outcome ? (
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
@@ -562,10 +562,10 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
           )}
         </section>
 
-        {/* Bottom Player Hand Tray */}
+        {/* Bottom Player Hand Tray (elevated z-20 so mascot/speech bubbles never block cards) */}
         <section
           aria-label="Your practice hand"
-          className="rounded-3xl bg-[#092415]/80 border border-white/12 px-3.5 py-3 sm:px-5 sm:py-4"
+          className="relative z-20 rounded-3xl bg-[#092415]/80 border border-white/12 px-3.5 py-3 sm:px-5 sm:py-4"
         >
           <div className="flex items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-2 min-w-0">
@@ -600,7 +600,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
           </div>
 
           {activeHand.length > 0 ? (
-            <div className="flex items-end justify-center gap-2 sm:gap-3 flex-wrap pt-2 pb-1">
+            <div className="flex items-end justify-center gap-2 sm:gap-3 flex-wrap pt-4 pb-1">
               {activeHand.map((card) => {
                 const isInteractive = step.kind === 'play_card' && !outcome;
                 const isHighlighted =
@@ -616,6 +616,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                 return (
                   <motion.div
                     key={card.id}
+                    data-testid={`tutorial-card-${card.id}`}
                     animate={
                       isShaken && animationsEnabled
                         ? { x: [0, -7, 7, -5, 5, 0] }
@@ -637,9 +638,11 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                     <PlayingCard
                       card={card}
                       size="md"
+                      playable={isInteractive}
                       highlighted={isHighlighted}
                       dimmed={isInteractive && !isHighlighted}
                       onClick={isInteractive ? () => handleAction(card.id) : undefined}
+                      className="touch-manipulation"
                     />
                   </motion.div>
                 );

@@ -187,4 +187,25 @@ describe('Foxy Interactive Tutorial', () => {
     assert.equal(ctrl.getAvailability(), 'missing');
     ctrl.dispose();
   });
+
+  it('keeps tutorial hand cards enabled (playable) during play_card steps and keeps FoxyMascot non-blocking', () => {
+    const screenSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'screens', 'FoxyTutorialScreen.tsx'),
+      'utf8'
+    );
+    const mascotSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'components', 'FoxyMascot.tsx'),
+      'utf8'
+    );
+
+    // Regression guard: PlayingCard defaults playable=false (disabled button) unless playable={isInteractive} is passed
+    assert.match(screenSrc, /playable=\{isInteractive\}/);
+    assert.match(screenSrc, /onClick=\{isInteractive \? \(\) => handleAction\(card\.id\) : undefined\}/);
+    assert.match(screenSrc, /touch-manipulation/);
+
+    // Regression guard: FoxyMascot and subtitle bar must never block card or button taps
+    assert.match(mascotSrc, /className="pointer-events-none flex items-start/);
+    assert.match(screenSrc, /data-testid="tutorial-subtitle-bar"\s+className="pointer-events-none/);
+  });
 });
+

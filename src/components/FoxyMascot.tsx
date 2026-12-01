@@ -61,7 +61,7 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
 
   return (
     <div
-      className="flex items-start gap-3 sm:gap-4 w-full"
+      className="pointer-events-none flex items-start gap-3 sm:gap-4 w-full"
       data-testid="foxy-mascot"
       data-foxy-expression={expression}
       data-foxy-gesture={gesture}
@@ -115,7 +115,7 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
         {/* Left speech pointer */}
         <span
           aria-hidden="true"
-          className={`hidden sm:block absolute -left-2 top-6 w-3.5 h-3.5 rotate-45 border-l-2 border-b-2 ${
+          className={`pointer-events-none hidden sm:block absolute -left-2 top-6 w-3.5 h-3.5 rotate-45 border-l-2 border-b-2 ${
             tone === 'correct'
               ? 'bg-[#EEF8F1] border-[#86C99B]'
               : tone === 'wrong'
