@@ -66,7 +66,10 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { WelcomeScreen } from './screens/WelcomeScreen';
-import { hasSeenFoxyTutorial } from './lib/foxyTutorial';
+import {
+  recordTutorialPromptChoice,
+  shouldShowLearnToPlayPrompt,
+} from './lib/foxyTutorial';
 
 type AppScreen =
   | 'welcome'
@@ -100,6 +103,25 @@ export default function App() {
     roomCode: string;
     inviteToken?: string;
   } | null>(() => parseInviteFromLocation(window.location.search, window.location.pathname));
+
+  // Dismissible first-time "Learn to Play" prompt on Home screen (never forces tutorial redirect;
+  // evaluated synchronously before async guest profile creation so existing users are never prompted)
+  const [showLearnPrompt, setShowLearnPrompt] = useState<boolean>(() => {
+    const hasInvite = Boolean(
+      parseInviteFromLocation(window.location.search, window.location.pathname)
+    );
+    let hasStoredSession = false;
+    try {
+      hasStoredSession = Boolean(window.localStorage.getItem('last_donkey_session_v1'));
+    } catch {
+      hasStoredSession = false;
+    }
+    return shouldShowLearnToPlayPrompt({
+      hasIncomingInvite: hasInvite,
+      hasStoredSession,
+      hasActiveOnlineRoom: false,
+    });
+  });
 
   // Local offline Practice / Pass-and-Play state
   const [localLobby, setLocalLobby] = useState<LocalLobbyConfig>(() => {
@@ -382,10 +404,8 @@ export default function App() {
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     // Safe multi-tab auto-restore after a browser refresh (unless opening a fresh invite link)
+    // Normal launches ALWAYS stay on the home screen (never auto-redirect to the tutorial).
     const storedMeta = !initialInviteRef.current ? client.getStoredSessionMeta() : null;
-    if (!storedMeta && !initialInviteRef.current && !hasSeenFoxyTutorial()) {
-      setScreen('tutorial');
-    }
     if (storedMeta) {
       setRestoringRoomCode(storedMeta.roomCode);
       coordinator.probeSession(storedMeta.fingerprint, 180).then((probe) => {
@@ -1097,7 +1117,25 @@ export default function App() {
             });
           }}
           onHowToPlay={() => openRulesFrom('welcome')}
-          onOpenTutorial={() => setScreen('tutorial')}
+          onOpenTutorial={() => {
+            if (showLearnPrompt) {
+              recordTutorialPromptChoice('accepted');
+              setShowLearnPrompt(false);
+            }
+            setScreen('tutorial');
+          }}
+          showLearnToPlayPrompt={
+            showLearnPrompt && !incomingInvite && !restoringRoomCode && !onlineRoom
+          }
+          onAcceptLearnToPlay={() => {
+            recordTutorialPromptChoice('accepted');
+            setShowLearnPrompt(false);
+            setScreen('tutorial');
+          }}
+          onSkipLearnToPlay={() => {
+            recordTutorialPromptChoice('skipped');
+            setShowLearnPrompt(false);
+          }}
           onSettings={() => openSettingsFrom('welcome')}
           onOpenProfile={() => {
             setReturnScreen('welcome');

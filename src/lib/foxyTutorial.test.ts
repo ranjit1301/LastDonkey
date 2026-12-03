@@ -2,25 +2,80 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { getLegalCards } from '../engine/index.ts';
 import {
+  advanceGuidedPracticeRound,
+  buildDeterministicPracticeHands,
+  createGuidedPracticeState,
+  getGuidedPracticeCoaching,
+  getIllegalCardExplanation,
+  playGuidedPracticeHumanCard,
+  PRACTICE_HUMAN_ID,
+  stepGuidedPracticeBotTurn,
+} from './foxyPractice.ts';
+import {
+  ALL_ASCENDING_RANKS,
+  clearFoxyTutorialProgress,
   DEFAULT_FOXY_TUTORIAL_PREFS,
-  evaluateTutorialAction,
+  evaluateStage1Exercise,
+  evaluateStage2Action,
   FOXY_POSE_URLS,
-  FOXY_TUTORIAL_STEPS,
-  hasSeenFoxyTutorial,
+  hasExistingUserFootprint,
   loadFoxyTutorialPrefs,
-  markFoxyTutorialSeen,
+  loadFoxyTutorialProgress,
+  readTutorialPromptState,
+  recordTutorialPromptChoice,
   saveFoxyTutorialPrefs,
-  type TutorialRuleKey,
+  saveFoxyTutorialProgress,
+  shouldShowLearnToPlayPrompt,
+  STAGE_1_LESSONS,
+  STAGE_2_LESSONS,
+  tText,
 } from './foxyTutorial.ts';
 import {
   createFoxyVoiceController,
-  FOXY_VOICE_MANIFEST,
-  getFoxyVoiceClip,
+  FOXY_AUDIO_BASE_PATH,
+  FOXY_AUDIO_MANIFEST_V2,
+  getFoxyVoiceClipV2,
 } from './foxyVoice.ts';
 
-describe('Foxy Interactive Tutorial', () => {
-  it('bundles all 4 optimized Foxy expression assets on disk', () => {
+function withMockLocalStorage(fn: (backing: Map<string, string>) => void | Promise<void>) {
+  const backing = new Map<string, string>();
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage?: Storage }).localStorage = {
+    getItem: (k: string) => backing.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      backing.set(k, v);
+    },
+    removeItem: (k: string) => {
+      backing.delete(k);
+    },
+    clear: () => backing.clear(),
+    key: (i: number) => Array.from(backing.keys())[i] ?? null,
+    get length() {
+      return backing.size;
+    },
+  } as Storage;
+
+  const restore = () => {
+    (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+  };
+
+  try {
+    const out = fn(backing);
+    if (out && typeof (out as Promise<void>).then === 'function') {
+      return (out as Promise<void>).finally(restore);
+    }
+    restore();
+    return out;
+  } catch (err) {
+    restore();
+    throw err;
+  }
+}
+
+describe('Foxy Redesigned 3-Stage Tutorial', () => {
+  it('bundles all 4 optimized Foxy mascot expression images on disk', () => {
     const expressions = Object.keys(FOXY_POSE_URLS) as Array<keyof typeof FOXY_POSE_URLS>;
     assert.deepEqual(expressions.sort(), ['encouraging', 'happy', 'laughing', 'teaching']);
 
@@ -33,164 +88,367 @@ describe('Foxy Interactive Tutorial', () => {
     }
   });
 
-  it('covers every required Last Donkey rule in sequential interactive steps', () => {
-    const requiredRules: TutorialRuleKey[] = [
-      'objective',
-      'opening_ace',
-      'following_suit',
-      'successful_trick',
-      'next_player_lead',
-      'cutting_trick',
-      'collecting_cards',
-      'finishing_safe',
-      're_entry',
-      'determining_donkey',
-    ];
-
-    assert.equal(FOXY_TUTORIAL_STEPS.length, 10);
-    assert.deepEqual(
-      FOXY_TUTORIAL_STEPS.map((s) => s.ruleKey),
-      requiredRules
-    );
-
-    // Every step intro & wrong-move clip ID must exist in FOXY_VOICE_MANIFEST
-    for (const step of FOXY_TUTORIAL_STEPS) {
-      assert.ok(getFoxyVoiceClip(step.introVoiceClipId), `Missing clip ${step.introVoiceClipId}`);
-      assert.ok(
-        getFoxyVoiceClip(step.wrongMoveVoiceClipId),
-        `Missing wrong clip ${step.wrongMoveVoiceClipId}`
+  it('handles first-time launch, existing user launch, skipping, restart after skip, and invite/reconnect bypass', () => {
+    // 1. First-time user on normal launch sees dismissible prompt (and App never auto-redirects)
+    withMockLocalStorage(() => {
+      assert.equal(hasExistingUserFootprint(), false);
+      assert.equal(
+        shouldShowLearnToPlayPrompt({
+          hasIncomingInvite: false,
+          hasStoredSession: false,
+        }),
+        true
       );
+    });
+
+    // 2. Existing user with saved settings, guest profile, or legacy seen key is NOT prompted
+    for (const existingKey of [
+      'last_donkey_settings_v2',
+      'last_donkey_profile_v1',
+      'last_donkey_foxy_tutorial_seen_v1',
+    ]) {
+      withMockLocalStorage((store) => {
+        store.set(existingKey, existingKey.endsWith('_v1') ? '1' : '{"playerName":"Ranjit"}');
+        assert.equal(hasExistingUserFootprint(), true, `Should detect existing user via ${existingKey}`);
+        assert.equal(
+          shouldShowLearnToPlayPrompt({
+            hasIncomingInvite: false,
+            hasStoredSession: false,
+          }),
+          false
+        );
+      });
     }
-    assert.ok(FOXY_VOICE_MANIFEST.length >= 20);
+
+    // 3 & 4. Skipping the tutorial persists across app restarts and updates
+    withMockLocalStorage((store) => {
+      assert.equal(
+        shouldShowLearnToPlayPrompt({ hasIncomingInvite: false, hasStoredSession: false }),
+        true
+      );
+      recordTutorialPromptChoice('skipped');
+      assert.equal(readTutorialPromptState()?.choice, 'skipped');
+      assert.equal(store.get('last_donkey_foxy_tutorial_seen_v1'), '1');
+      // Simulate fresh launch / restart reading same localStorage
+      assert.equal(
+        shouldShowLearnToPlayPrompt({ hasIncomingInvite: false, hasStoredSession: false }),
+        false
+      );
+    });
+
+    // 5. Invitation links, deep links, and session reconnects ALWAYS bypass tutorial prompts
+    withMockLocalStorage(() => {
+      assert.equal(
+        shouldShowLearnToPlayPrompt({ hasIncomingInvite: true, hasStoredSession: false }),
+        false
+      );
+      assert.equal(
+        shouldShowLearnToPlayPrompt({ hasIncomingInvite: false, hasStoredSession: true }),
+        false
+      );
+      assert.equal(
+        shouldShowLearnToPlayPrompt({
+          hasIncomingInvite: false,
+          hasStoredSession: false,
+          hasActiveOnlineRoom: true,
+        }),
+        false
+      );
+    });
+
+    // Regression check: App.tsx must NEVER auto-redirect to tutorial screen on mount
+    const appSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    assert.doesNotMatch(appSrc, /if\s*\([^)]*!hasSeenFoxyTutorial\(\)\)\s*\{\s*setScreen\('tutorial'\)/);
   });
 
-  it('enforces exact Last Donkey rules on every interactive step with friendly wrong feedback and funny reactions', () => {
-    // Step 2: Opening with A♠
-    const stepAce = FOXY_TUTORIAL_STEPS.find((s) => s.id === 'opening_ace')!;
-    const badAce = evaluateTutorialAction(stepAce, 'hearts-13');
-    assert.equal(badAce.accepted, false);
-    assert.ok(badAce.feedbackSpeech?.includes('Ace of Spades'));
-    const goodAce = evaluateTutorialAction(stepAce, 'spades-14');
-    assert.equal(goodAce.accepted, true);
-    assert.equal(goodAce.outcome?.expression, 'laughing');
-    assert.ok(getFoxyVoiceClip(goodAce.outcome!.voiceClipId));
-
-    // Step 3: Following Suit (Hearts)
-    const stepFollow = FOXY_TUTORIAL_STEPS.find((s) => s.id === 'follow_suit')!;
-    assert.equal(evaluateTutorialAction(stepFollow, 'clubs-13').accepted, false);
-    assert.equal(evaluateTutorialAction(stepFollow, 'hearts-9').accepted, true);
-    assert.equal(evaluateTutorialAction(stepFollow, 'hearts-3').accepted, true);
-
-    // Step 4: Successful Trick & Next-Player Selection (K♦ beats 10♦)
-    const stepSuccess = FOXY_TUTORIAL_STEPS.find((s) => s.id === 'successful_trick')!;
-    assert.equal(evaluateTutorialAction(stepSuccess, 'diamonds-4').accepted, false);
-    const goodSuccess = evaluateTutorialAction(stepSuccess, 'diamonds-13');
-    assert.equal(goodSuccess.accepted, true);
-    assert.equal(goodSuccess.outcome?.bannerTone, 'success');
-
-    // Step 5: Leading Next Trick (accepts any card in hand)
-    const stepLead = FOXY_TUTORIAL_STEPS.find((s) => s.id === 'lead_next_trick')!;
-    assert.equal(evaluateTutorialAction(stepLead, 'clubs-8').accepted, true);
-    assert.equal(evaluateTutorialAction(stepLead, 'hearts-5').accepted, true);
-    assert.equal(evaluateTutorialAction(stepLead, 'spades-11').accepted, true);
-
-    // Step 6: Cutting a Trick (zero Clubs -> off-suit cut)
-    const stepCut = FOXY_TUTORIAL_STEPS.find((s) => s.id === 'cutting_trick')!;
-    const goodCut = evaluateTutorialAction(stepCut, 'diamonds-14');
-    assert.equal(goodCut.accepted, true);
-    assert.equal(goodCut.outcome?.bannerTone, 'failed');
-    assert.equal(goodCut.outcome?.centerPlaysAfter.some((p) => p.isCut), true);
-
-    // Step 7: Collecting Cards Quiz (only Chotu K♣ is correct)
-    const stepCollect = FOXY_TUTORIAL_STEPS.find((s) => s.id === 'collecting_cards')!;
-    assert.equal(evaluateTutorialAction(stepCollect, 'surili').accepted, false);
-    assert.equal(evaluateTutorialAction(stepCollect, 'you').accepted, false);
-    const goodCollect = evaluateTutorialAction(stepCollect, 'chotu');
-    assert.equal(goodCollect.accepted, true);
-    assert.equal(
-      goodCollect.outcome?.seatsAfter.find((s) => s.id === 'chotu')?.penaltyDelta,
-      3
+  it('implements Stage 1 (Know Your Cards) in exact required order with interactive exercises and unlimited retries', () => {
+    assert.equal(STAGE_1_LESSONS.length, 7);
+    assert.deepEqual(
+      STAGE_1_LESSONS.map((l) => l.id),
+      [
+        's1_01_welcome',
+        's1_02_deck',
+        's1_03_suits',
+        's1_04_card_names',
+        's1_05_card_strength',
+        's1_06_suit_exercise',
+        's1_07_strength_exercise',
+      ]
     );
 
-    // Step 8: Finishing Safe
-    const stepSafe = FOXY_TUTORIAL_STEPS.find((s) => s.id === 'finishing_safe')!;
-    const goodSafe = evaluateTutorialAction(stepSafe, 'spades-5');
-    assert.equal(goodSafe.accepted, true);
-    assert.equal(goodSafe.outcome?.playerHandAfter.length, 0);
-    assert.equal(goodSafe.outcome?.seatsAfter.find((s) => s.id === 'you')?.isSafe, true);
-
-    // Step 9: Re-Entry Rule (No last-card protection when highest led card is cut)
-    const stepReentry = FOXY_TUTORIAL_STEPS.find((s) => s.id === 're_entry')!;
-    const goodReentry = evaluateTutorialAction(stepReentry, 'hearts-14');
-    assert.equal(goodReentry.accepted, true);
-    assert.equal(goodReentry.outcome?.playerHandAfter.length, 3);
+    // Exact beginner welcome, deck, suits, names, and strength order
     assert.equal(
-      goodReentry.outcome?.seatsAfter.find((s) => s.id === 'you')?.penaltyDelta,
-      3
+      STAGE_1_LESSONS[0].instruction.en,
+      "Hi! I'm Foxy. Never played cards before? Don't worry, I'll teach you!"
     );
+    assert.equal(
+      STAGE_1_LESSONS[1].instruction.en,
+      "A deck contains 52 cards. We don't use Jokers in this game."
+    );
+    assert.equal(
+      STAGE_1_LESSONS[2].instruction.en,
+      'There are four suits: Spades, Hearts, Clubs and Diamonds. Each suit has 13 cards.'
+    );
+    assert.equal(
+      STAGE_1_LESSONS[3].instruction.en,
+      'J means Jack, Q means Queen, K means King and A means Ace.'
+    );
+    assert.deepEqual(ALL_ASCENDING_RANKS, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
 
-    // Step 10: Determining the Last Donkey
-    const stepDonkey = FOXY_TUTORIAL_STEPS.find((s) => s.id === 'determining_donkey')!;
-    const goodDonkey = evaluateTutorialAction(stepDonkey, 'diamonds-4');
-    assert.equal(goodDonkey.accepted, true);
-    assert.equal(goodDonkey.outcome?.seatsAfter.find((s) => s.id === 'chotu')?.isDonkey, true);
-    assert.equal(goodDonkey.outcome?.seatsAfter.find((s) => s.id === 'you')?.isSafe, true);
+    // Lesson 6: Suit identification exercise (wrong retries allowed, then right)
+    const suitLesson = STAGE_1_LESSONS[5];
+    assert.equal(evaluateStage1Exercise(suitLesson, 0, 'spades-8').accepted, false);
+    assert.equal(evaluateStage1Exercise(suitLesson, 0, 'clubs-5').accepted, false);
+    assert.equal(evaluateStage1Exercise(suitLesson, 0, 'hearts-12').accepted, true);
+    assert.equal(evaluateStage1Exercise(suitLesson, 1, 'diamonds-6').accepted, false);
+    assert.equal(evaluateStage1Exercise(suitLesson, 1, 'spades-14').accepted, true);
+
+    // Lesson 7: Card strength comparison exercise
+    const strengthLesson = STAGE_1_LESSONS[6];
+    assert.equal(evaluateStage1Exercise(strengthLesson, 0, 'hearts-7').accepted, false);
+    assert.equal(evaluateStage1Exercise(strengthLesson, 0, 'hearts-13').accepted, true);
+    assert.equal(evaluateStage1Exercise(strengthLesson, 1, 'spades-12').accepted, false);
+    assert.equal(evaluateStage1Exercise(strengthLesson, 1, 'spades-14').accepted, true);
   });
 
-  it('persists first-time seen status and Mute/Subtitle prefs cleanly in localStorage without touching profile or room keys', () => {
-    const backing = new Map<string, string>();
-    const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
-    (globalThis as { localStorage?: Storage }).localStorage = {
-      getItem: (k: string) => backing.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        backing.set(k, v);
-      },
-      removeItem: (k: string) => {
-        backing.delete(k);
-      },
-      clear: () => backing.clear(),
-      key: (i: number) => Array.from(backing.keys())[i] ?? null,
-      get length() {
-        return backing.size;
-      },
-    } as Storage;
+  it('implements Stage 2 (Learn Last Donkey) with all 13 rules individually in exact required order', () => {
+    assert.equal(STAGE_2_LESSONS.length, 13);
+    assert.deepEqual(
+      STAGE_2_LESSONS.map((l) => l.ruleKey),
+      [
+        'objective',
+        'distribution',
+        'starting',
+        'playing_order',
+        'following_suit',
+        'completed_round',
+        'next_leader',
+        'rang_vapas',
+        'collecting_cards',
+        'starting_again',
+        'finishing_safe',
+        're_entry',
+        'last_donkey',
+      ]
+    );
 
-    try {
-      assert.equal(hasSeenFoxyTutorial(), false);
+    // Lesson 3: Starting with A♠
+    const l3 = STAGE_2_LESSONS[2];
+    assert.equal(evaluateStage2Action(l3, 'hearts-13').accepted, false);
+    assert.equal(evaluateStage2Action(l3, 'spades-14').accepted, true);
+
+    // Lesson 5: Following suit
+    const l5 = STAGE_2_LESSONS[4];
+    assert.equal(evaluateStage2Action(l5, 'clubs-13').accepted, false);
+    assert.equal(evaluateStage2Action(l5, 'hearts-9').accepted, true);
+    assert.equal(evaluateStage2Action(l5, 'hearts-3').accepted, true);
+
+    // Lesson 6: Completed round (cards vanish permanently)
+    const l6 = STAGE_2_LESSONS[5];
+    assert.equal(evaluateStage2Action(l6, 'clubs-8').accepted, false);
+    const l6Ok = evaluateStage2Action(l6, 'diamonds-13');
+    assert.equal(l6Ok.accepted, true);
+    assert.equal(l6Ok.outcome?.cardsVanished, true);
+
+    // Lesson 7: Next leader (any card accepted)
+    const l7 = STAGE_2_LESSONS[6];
+    assert.equal(evaluateStage2Action(l7, 'clubs-8').accepted, true);
+
+    // Lesson 8: Rang Vapas cut
+    const l8 = STAGE_2_LESSONS[7];
+    const l8Ok = evaluateStage2Action(l8, 'diamonds-14');
+    assert.equal(l8Ok.accepted, true);
+    assert.equal(l8Ok.outcome?.centerPlaysAfter.some((p) => p.isCut), true);
+
+    // Lesson 9: Collecting cards quiz
+    const l9 = STAGE_2_LESSONS[8];
+    assert.equal(evaluateStage2Action(l9, 'surili').accepted, false);
+    assert.equal(evaluateStage2Action(l9, 'you').accepted, false);
+    const l9Ok = evaluateStage2Action(l9, 'chotu');
+    assert.equal(l9Ok.accepted, true);
+    assert.equal(l9Ok.outcome?.seatsAfter.find((s) => s.id === 'chotu')?.penaltyDelta, 3);
+
+    // Lesson 10: Collector starts again
+    const l10 = STAGE_2_LESSONS[9];
+    assert.equal(evaluateStage2Action(l10, 'chotu-leads').accepted, true);
+
+    // Lesson 11: Finishing safely
+    const l11 = STAGE_2_LESSONS[10];
+    const l11Ok = evaluateStage2Action(l11, 'spades-5');
+    assert.equal(l11Ok.accepted, true);
+    assert.equal(l11Ok.outcome?.playerHandAfter.length, 0);
+    assert.equal(l11Ok.outcome?.seatsAfter.find((s) => s.id === 'you')?.isSafe, true);
+
+    // Lesson 12: Re-entry
+    const l12 = STAGE_2_LESSONS[11];
+    const l12Ok = evaluateStage2Action(l12, 'hearts-14');
+    assert.equal(l12Ok.accepted, true);
+    assert.equal(l12Ok.outcome?.playerHandAfter.length, 3);
+
+    // Lesson 13: Last Donkey
+    const l13 = STAGE_2_LESSONS[12];
+    const l13Ok = evaluateStage2Action(l13, 'diamonds-4');
+    assert.equal(l13Ok.accepted, true);
+    assert.equal(l13Ok.outcome?.seatsAfter.find((s) => s.id === 'chotu')?.isDonkey, true);
+  });
+
+  it('persists tutorial language preferences and stage progress cleanly for resume/restart', () => {
+    withMockLocalStorage((store) => {
       assert.deepEqual(loadFoxyTutorialPrefs(), DEFAULT_FOXY_TUTORIAL_PREFS);
+      saveFoxyTutorialPrefs({ muted: true, subtitlesEnabled: false, language: 'te' });
+      assert.deepEqual(loadFoxyTutorialPrefs(), {
+        muted: true,
+        subtitlesEnabled: false,
+        language: 'te',
+      });
 
-      markFoxyTutorialSeen();
-      assert.equal(hasSeenFoxyTutorial(), true);
+      assert.equal(loadFoxyTutorialProgress(), null);
+      saveFoxyTutorialProgress({
+        stage: 'stage2',
+        stepIndex: 7,
+        completedStages: ['stage1'],
+        updatedAt: 123456,
+      });
+      const loaded = loadFoxyTutorialProgress();
+      assert.equal(loaded?.stage, 'stage2');
+      assert.equal(loaded?.stepIndex, 7);
+      assert.deepEqual(loaded?.completedStages, ['stage1']);
 
-      saveFoxyTutorialPrefs({ muted: true, subtitlesEnabled: false });
-      assert.deepEqual(loadFoxyTutorialPrefs(), { muted: true, subtitlesEnabled: false });
+      clearFoxyTutorialProgress();
+      assert.equal(loadFoxyTutorialProgress(), null);
 
-      // Ensure only tutorial-namespaced keys were written
-      for (const key of backing.keys()) {
-        assert.ok(key.startsWith('last_donkey_foxy_tutorial_'), `Unexpected storage key: ${key}`);
+      // Ensure only tutorial-namespaced keys were touched
+      for (const key of store.keys()) {
+        assert.ok(key.startsWith('last_donkey_foxy_tutorial_'), `Unexpected key: ${key}`);
       }
-    } finally {
-      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    });
+  });
+
+  it('runs Stage 3 Guided Practice on the real engine with deterministic setup, bilingual coaching, and strict stats isolation', () => {
+    const hands = buildDeterministicPracticeHands();
+    assert.equal(hands.length, 3);
+    // Player holds A♠ and zero Clubs (for Rang Vapas demonstration)
+    assert.equal(hands[0].some((c) => c.id === 'spades-14'), true);
+    assert.equal(hands[0].some((c) => c.suit === 'clubs'), false);
+
+    let state = createGuidedPracticeState('solar-knight', 'deterministic');
+    assert.equal(state.phase, 'playing');
+    assert.equal(state.currentTurnPlayerId, PRACTICE_HUMAN_ID);
+
+    // First turn strictly requires A♠
+    const legal1 = getLegalCards(state, PRACTICE_HUMAN_ID);
+    assert.deepEqual(legal1.map((c) => c.id), ['spades-14']);
+
+    // Illegal card explanation in both English and Telugu
+    const wrongCard = state.players[0].hand.find((c) => c.id !== 'spades-14')!;
+    const enExplain = getIllegalCardExplanation(state, wrongCard, 'en');
+    const teExplain = getIllegalCardExplanation(state, wrongCard, 'te');
+    assert.ok(enExplain.speech.includes('Ace of Spades'));
+    assert.ok(teExplain.speech.includes('A♠'));
+
+    // Play A♠ and let both bots follow suit using real engine
+    const played = playGuidedPracticeHumanCard(state, 'spades-14');
+    assert.equal(played.ok, true);
+    if (!played.ok) return;
+    state = played.state;
+    state = stepGuidedPracticeBotTurn(state);
+    state = stepGuidedPracticeBotTurn(state);
+
+    assert.equal(state.phase, 'trick_result');
+    assert.equal(state.lastOutcome?.type, 'success');
+
+    const enAfter = getGuidedPracticeCoaching(state, 'en');
+    const teAfter = getGuidedPracticeCoaching(state, 'te');
+    assert.ok(enAfter.speech.includes('vanished'));
+    assert.ok(teAfter.speech.length > 10);
+
+    // Continue to next round
+    state = advanceGuidedPracticeRound(state);
+    assert.equal(state.phase, 'playing');
+    assert.equal(state.currentTurnPlayerId, PRACTICE_HUMAN_ID);
+
+    // Complete entire practice game safely to verify engine termination
+    let safety = 0;
+    while (state.phase !== 'finished' && safety < 80) {
+      safety++;
+      if (state.phase === 'trick_result') {
+        state = advanceGuidedPracticeRound(state);
+      } else if (state.currentTurnPlayerId === PRACTICE_HUMAN_ID) {
+        const legal = getLegalCards(state, PRACTICE_HUMAN_ID);
+        assert.ok(legal.length > 0);
+        const res = playGuidedPracticeHumanCard(state, legal[0].id);
+        assert.equal(res.ok, true);
+        if (res.ok) state = res.state;
+      } else {
+        state = stepGuidedPracticeBotTurn(state);
+      }
+    }
+    assert.equal(state.phase, 'finished');
+    assert.ok(state.donkeyPlayerId !== null);
+
+    // Strict isolation guard: Guided Practice never submits stats or touches multiplayer client
+    const practiceLibSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'lib', 'foxyPractice.ts'),
+      'utf8'
+    );
+    const practiceUiSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'components', 'FoxyGuidedPractice.tsx'),
+      'utf8'
+    );
+    for (const src of [practiceLibSrc, practiceUiSrc]) {
+      assert.doesNotMatch(src, /submitPracticeMatch|profileClient|MultiplayerClient/);
     }
   });
 
-  it('degrades voice playback gracefully when bundled audio files are absent without throwing', async () => {
+  it('disables outdated V1 audio clips, validates complete EN/TE V2 manifest, and falls back gracefully to subtitles', async () => {
+    // Outdated V1 clip IDs must return null
+    assert.equal(getFoxyVoiceClipV2('step_welcome_intro', 'en'), null);
+    assert.equal(getFoxyVoiceClipV2('step_opening_ace_intro', 'en'), null);
+
+    // Every Stage 1 & Stage 2 lesson intro clip must exist in both English and Telugu
+    for (const l of STAGE_1_LESSONS) {
+      assert.ok(getFoxyVoiceClipV2(l.introClipId, 'en'), `Missing EN clip ${l.introClipId}`);
+      assert.ok(getFoxyVoiceClipV2(l.introClipId, 'te'), `Missing TE clip ${l.introClipId}`);
+      assert.ok(tText(l.instruction, 'te').length > 4);
+    }
+    for (const l of STAGE_2_LESSONS) {
+      assert.ok(getFoxyVoiceClipV2(l.introClipId, 'en'), `Missing EN clip ${l.introClipId}`);
+      assert.ok(getFoxyVoiceClipV2(l.introClipId, 'te'), `Missing TE clip ${l.introClipId}`);
+      assert.ok(tText(l.introSpeech, 'te').length > 4);
+    }
+
+    // All manifest paths use V2 folder only
+    assert.ok(FOXY_AUDIO_MANIFEST_V2.length >= 60);
+    for (const entry of FOXY_AUDIO_MANIFEST_V2) {
+      assert.ok(entry.path.startsWith(`${FOXY_AUDIO_BASE_PATH}/${entry.language}/`));
+      assert.ok(entry.filename.endsWith('.mp3'));
+      assert.ok(entry.dialogue.trim().length > 0);
+    }
+
+    // Missing audio degrades silently to subtitles without throwing
     let speaking = false;
     const ctrl = createFoxyVoiceController({
       onSpeakingChange: (s) => {
         speaking = s;
       },
     });
-    const played = await ctrl.play('step_welcome_intro', { muted: false });
-    assert.equal(played, false);
+    const playedEn = await ctrl.play('s1_01_welcome_intro', { language: 'en', muted: false });
+    const playedTe = await ctrl.play('s1_01_welcome_intro', { language: 'te', muted: false });
+    assert.equal(playedEn, false);
+    assert.equal(playedTe, false);
     assert.equal(speaking, false);
-    assert.equal(ctrl.getAvailability(), 'missing');
+    assert.equal(ctrl.getAvailability('en'), 'missing');
+    assert.equal(ctrl.getAvailability('te'), 'missing');
     ctrl.dispose();
   });
 
-  it('keeps tutorial hand cards enabled (playable) during play_card steps and keeps FoxyMascot non-blocking', () => {
+  it('keeps interactive tutorial cards tappable and ensures FoxyMascot and subtitles never block pointer events', () => {
     const screenSrc = fs.readFileSync(
       path.join(process.cwd(), 'src', 'screens', 'FoxyTutorialScreen.tsx'),
+      'utf8'
+    );
+    const practiceSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'components', 'FoxyGuidedPractice.tsx'),
       'utf8'
     );
     const mascotSrc = fs.readFileSync(
@@ -198,14 +456,10 @@ describe('Foxy Interactive Tutorial', () => {
       'utf8'
     );
 
-    // Regression guard: PlayingCard defaults playable=false (disabled button) unless playable={isInteractive} is passed
     assert.match(screenSrc, /playable=\{isInteractive\}/);
-    assert.match(screenSrc, /onClick=\{isInteractive \? \(\) => handleAction\(card\.id\) : undefined\}/);
-    assert.match(screenSrc, /touch-manipulation/);
-
-    // Regression guard: FoxyMascot and subtitle bar must never block card or button taps
+    assert.match(screenSrc, /playable=\{!s1RoundSolved\}/);
+    assert.match(practiceSrc, /playable=\{gameState\.phase === 'playing'\}/);
     assert.match(mascotSrc, /className="pointer-events-none flex items-start/);
     assert.match(screenSrc, /data-testid="tutorial-subtitle-bar"\s+className="pointer-events-none/);
   });
 });
-

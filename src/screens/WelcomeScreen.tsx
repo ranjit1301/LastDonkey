@@ -42,6 +42,9 @@ interface WelcomeScreenProps {
   }) => void;
   onHowToPlay: () => void;
   onOpenTutorial?: () => void;
+  showLearnToPlayPrompt?: boolean;
+  onAcceptLearnToPlay?: () => void;
+  onSkipLearnToPlay?: () => void;
   onSettings: () => void;
   onOpenProfile?: () => void;
   externalError?: string | null;
@@ -68,6 +71,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onJoinOnlineRoom,
   onHowToPlay,
   onOpenTutorial,
+  showLearnToPlayPrompt = false,
+  onAcceptLearnToPlay,
+  onSkipLearnToPlay,
   onSettings,
   onOpenProfile,
   externalError,
@@ -340,6 +346,50 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
       {/* Main Responsive Content: Stacks cleanly on Android mobile, balanced 2-column on desktop */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pb-10 pt-2">
+        {/* Dismissible First-Time Learn to Play Prompt (bypassed for existing users, invites & reconnects) */}
+        {showLearnToPlayPrompt && !incomingInvite && onAcceptLearnToPlay && onSkipLearnToPlay && (
+          <section
+            aria-label="Learn to Play Last Donkey"
+            data-testid="learn-to-play-prompt"
+            className="max-w-lg mx-auto lg:max-w-none mb-5 rounded-3xl bg-[#164227] text-[#FAF5ED] border border-[#F5C954]/45 p-4 sm:p-5 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <img
+                src="/assets/foxy/happy.jpg"
+                alt="Foxy the fox mascot"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover ring-2 ring-[#F5C954]/80 shrink-0 select-none"
+                draggable={false}
+              />
+              <div className="min-w-0">
+                <h2 className="font-display text-base sm:text-lg font-bold text-[#FAF5ED] leading-snug">
+                  New to Last Donkey?
+                </h2>
+                <p className="mt-0.5 text-xs sm:text-sm text-[#D7E9DC] leading-relaxed">
+                  Foxy can teach you card basics, game rules, and guide a relaxed practice round—in English or Telugu.
+                </p>
+              </div>
+            </div>
+            <div className="w-full sm:w-auto flex flex-col xs:flex-row sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="prompt-learn-to-play"
+                onClick={onAcceptLearnToPlay}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D95732] hover:bg-[#E3613B] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap touch-manipulation"
+              >
+                Learn to Play
+              </button>
+              <button
+                type="button"
+                data-testid="prompt-skip-for-now"
+                onClick={onSkipLearnToPlay}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/18 border border-white/20 text-[#FAF5ED] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap touch-manipulation"
+              >
+                Skip for Now
+              </button>
+            </div>
+          </section>
+        )}
+
         {(externalError || inviteInfo) && (
           <div className="max-w-lg mx-auto lg:max-w-none mb-5 space-y-2">
             {externalError && (

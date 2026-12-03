@@ -12,6 +12,7 @@ interface FoxyMascotProps {
   speech: string;
   ruleBadge: string;
   title: string;
+  nameLabel?: string;
   tone?: 'neutral' | 'correct' | 'wrong';
   isSpeaking?: boolean;
   animated?: boolean;
@@ -36,14 +37,15 @@ const TONE_BUBBLE_CLASSES: Record<'neutral' | 'correct' | 'wrong', string> = {
 };
 
 const TONE_BADGE_CLASSES: Record<'neutral' | 'correct' | 'wrong', string> = {
-  neutral: 'bg-[#1D4E32] text-[#FAF5ED]',
-  correct: 'bg-[#15803D] text-white',
-  wrong: 'bg-[#D95732] text-white',
+  neutral: 'text-[#1D4E32]',
+  correct: 'text-[#15803D]',
+  wrong: 'text-[#C2410C]',
 };
 
 /**
  * Animated Foxy mascot portrait (original orange fox with green scarf)
- * paired with an expressive speech bubble. Uses GPU-composited transforms only.
+ * paired with an expressive speech bubble. Uses GPU-composited transforms only
+ * and pointer-events-none so it never blocks cards or buttons.
  */
 export const FoxyMascot: React.FC<FoxyMascotProps> = ({
   expression,
@@ -51,6 +53,7 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
   speech,
   ruleBadge,
   title,
+  nameLabel = 'Foxy',
   tone = 'neutral',
   isSpeaking = false,
   animated = true,
@@ -87,7 +90,7 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
               : { y: 0, rotate: 0, scale: 1 }
           }
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-          className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-[22px] overflow-hidden ring-2 ring-[#F5C954]/85 shadow-[0_10px_24px_rgba(0,0,0,0.35)] bg-[#0F4A32]"
+          className="relative w-16 h-16 sm:w-22 sm:h-22 rounded-[20px] overflow-hidden ring-2 ring-[#F5C954]/85 shadow-[0_10px_24px_rgba(0,0,0,0.35)] bg-[#0F4A32]"
         >
           <img
             src={poseUrl}
@@ -98,8 +101,8 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
           />
         </motion.div>
         <div className="mt-1 text-center">
-          <span className="inline-block px-2 py-0.5 rounded-md bg-[#0C3320]/90 border border-[#F5C954]/40 text-[10px] font-bold tracking-wide text-[#F7DC88] uppercase">
-            Foxy
+          <span className="text-[11px] font-bold tracking-wide text-[#F7DC88]">
+            {nameLabel}
           </span>
         </div>
       </div>
@@ -124,12 +127,12 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
           }`}
         />
 
-        <div className="flex flex-wrap items-center gap-2 mb-1.5">
-          <span
-            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${TONE_BADGE_CLASSES[tone]}`}
+        <div className="mb-1">
+          <div
+            className={`text-[11px] font-bold tracking-wide ${TONE_BADGE_CLASSES[tone]}`}
           >
             {ruleBadge}
-          </span>
+          </div>
           <h2 className="font-display text-sm sm:text-base font-bold leading-snug">
             {title}
           </h2>
