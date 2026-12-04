@@ -38,6 +38,386 @@ const DEFAULT_MAX_PAGES = 20;
 const DEFAULT_CLUSTER_GAP_SEC = 3600; // 60 minutes separates distinct generation runs
 const UNUSABLE_STATES = new Set(['deleted', 'failed', 'error']);
 
+
+const ORIGINAL_EN_RUN = [
+  {
+    "n": 1,
+    "filename": "en/selection_intro.mp3",
+    "start": 1796410809,
+    "end": 1796410811,
+    "bytes": 74021
+  },
+  {
+    "n": 2,
+    "filename": "en/s1_02_deck_intro.mp3",
+    "start": 1796410813,
+    "end": 1796410814,
+    "bytes": 74021
+  },
+  {
+    "n": 3,
+    "filename": "en/s1_03_suits_intro.mp3",
+    "start": 1796410815,
+    "end": 1796410817,
+    "bytes": 118743
+  },
+  {
+    "n": 4,
+    "filename": "en/s1_04_card_names_intro.mp3",
+    "start": 1796410818,
+    "end": 1796410820,
+    "bytes": 93247
+  },
+  {
+    "n": 5,
+    "filename": "en/s1_05_card_strength_intro.mp3",
+    "start": 1796410821,
+    "end": 1796410824,
+    "bytes": 119997
+  },
+  {
+    "n": 6,
+    "filename": "en/s1_06_suit_exercise_intro.mp3",
+    "start": 1796410825,
+    "end": 1796410826,
+    "bytes": 58557
+  },
+  {
+    "n": 7,
+    "filename": "en/s1_06_suit_exercise_correct.mp3",
+    "start": 1796410828,
+    "end": 1796410829,
+    "bytes": 56049
+  },
+  {
+    "n": 8,
+    "filename": "en/s1_06_suit_exercise_incorrect.mp3",
+    "start": 1796410830,
+    "end": 1796410831,
+    "bytes": 67752
+  },
+  {
+    "n": 9,
+    "filename": "en/s1_07_strength_exercise_intro.mp3",
+    "start": 1796410833,
+    "end": 1796410834,
+    "bytes": 69006
+  },
+  {
+    "n": 10,
+    "filename": "en/s1_07_strength_exercise_correct.mp3",
+    "start": 1796410835,
+    "end": 1796410836,
+    "bytes": 54795
+  },
+  {
+    "n": 11,
+    "filename": "en/s1_07_strength_exercise_incorrect.mp3",
+    "start": 1796410838,
+    "end": 1796410840,
+    "bytes": 93247
+  },
+  {
+    "n": 12,
+    "filename": "en/s2_01_objective_intro.mp3",
+    "start": 1796410841,
+    "end": 1796410844,
+    "bytes": 141731
+  },
+  {
+    "n": 13,
+    "filename": "en/s2_02_distribution_intro.mp3",
+    "start": 1796410845,
+    "end": 1796410848,
+    "bytes": 160957
+  },
+  {
+    "n": 14,
+    "filename": "en/s2_03_starting_intro.mp3",
+    "start": 1796410850,
+    "end": 1796410851,
+    "bytes": 93247
+  },
+  {
+    "n": 15,
+    "filename": "en/s2_03_starting_correct.mp3",
+    "start": 1796410853,
+    "end": 1796410854,
+    "bytes": 67752
+  },
+  {
+    "n": 16,
+    "filename": "en/s2_03_starting_incorrect.mp3",
+    "start": 1796410855,
+    "end": 1796410857,
+    "bytes": 93247
+  },
+  {
+    "n": 17,
+    "filename": "en/s2_04_playing_order_intro.mp3",
+    "start": 1796410858,
+    "end": 1796410860,
+    "bytes": 75275
+  },
+  {
+    "n": 18,
+    "filename": "en/s2_05_following_suit_intro.mp3",
+    "start": 1796410861,
+    "end": 1796410864,
+    "bytes": 129192
+  },
+  {
+    "n": 19,
+    "filename": "en/s2_05_following_suit_correct.mp3",
+    "start": 1796410865,
+    "end": 1796410866,
+    "bytes": 49780
+  },
+  {
+    "n": 20,
+    "filename": "en/s2_05_following_suit_incorrect.mp3",
+    "start": 1796410868,
+    "end": 1796410869,
+    "bytes": 70260
+  },
+  {
+    "n": 21,
+    "filename": "en/s2_06_completed_round_intro.mp3",
+    "start": 1796410871,
+    "end": 1796410872,
+    "bytes": 85724
+  },
+  {
+    "n": 22,
+    "filename": "en/s2_06_completed_round_correct.mp3",
+    "start": 1796410874,
+    "end": 1796410876,
+    "bytes": 89486
+  },
+  {
+    "n": 23,
+    "filename": "en/s2_06_completed_round_incorrect.mp3",
+    "start": 1796410877,
+    "end": 1796410878,
+    "bytes": 71514
+  },
+  {
+    "n": 24,
+    "filename": "en/s2_07_next_leader_intro.mp3",
+    "start": 1796410879,
+    "end": 1796410882,
+    "bytes": 88232
+  },
+  {
+    "n": 25,
+    "filename": "en/s2_07_next_leader_correct.mp3",
+    "start": 1796410883,
+    "end": 1796410885,
+    "bytes": 85724
+  },
+  {
+    "n": 26,
+    "filename": "en/s2_08_rang_vapas_intro.mp3",
+    "start": 1796410886,
+    "end": 1796410888,
+    "bytes": 109966
+  },
+  {
+    "n": 27,
+    "filename": "en/s2_08_rang_vapas_correct.mp3",
+    "start": 1796410889,
+    "end": 1796410891,
+    "bytes": 71514
+  },
+  {
+    "n": 28,
+    "filename": "en/s2_09_collecting_cards_intro.mp3",
+    "start": 1796410892,
+    "end": 1796410894,
+    "bytes": 99517
+  },
+  {
+    "n": 29,
+    "filename": "en/s2_09_collecting_cards_correct.mp3",
+    "start": 1796410895,
+    "end": 1796410897,
+    "bytes": 125430
+  },
+  {
+    "n": 30,
+    "filename": "en/s2_09_collecting_cards_incorrect.mp3",
+    "start": 1796410899,
+    "end": 1796410900,
+    "bytes": 70260
+  },
+  {
+    "n": 31,
+    "filename": "en/s2_10_starting_again_intro.mp3",
+    "start": 1796410901,
+    "end": 1796410903,
+    "bytes": 88232
+  },
+  {
+    "n": 32,
+    "filename": "en/s2_10_starting_again_correct.mp3",
+    "start": 1796410904,
+    "end": 1796410906,
+    "bytes": 88232
+  },
+  {
+    "n": 33,
+    "filename": "en/s2_11_finishing_safe_intro.mp3",
+    "start": 1796410907,
+    "end": 1796410909,
+    "bytes": 106204
+  },
+  {
+    "n": 34,
+    "filename": "en/s2_11_finishing_safe_correct.mp3",
+    "start": 1796410911,
+    "end": 1796410914,
+    "bytes": 180183
+  },
+  {
+    "n": 35,
+    "filename": "en/s2_12_reentry_intro.mp3",
+    "start": 1796410915,
+    "end": 1796410918,
+    "bytes": 175167
+  },
+  {
+    "n": 36,
+    "filename": "en/s2_12_reentry_correct.mp3",
+    "start": 1796410919,
+    "end": 1796410922,
+    "bytes": 123758
+  },
+  {
+    "n": 37,
+    "filename": "en/s2_13_last_donkey_intro.mp3",
+    "start": 1796410923,
+    "end": 1796410926,
+    "bytes": 119997
+  },
+  {
+    "n": 38,
+    "filename": "en/s2_13_last_donkey_correct.mp3",
+    "start": 1796410927,
+    "end": 1796410929,
+    "bytes": 114981
+  },
+  {
+    "n": 39,
+    "filename": "en/s3_practice_start.mp3",
+    "start": 1796410930,
+    "end": 1796410932,
+    "bytes": 98263
+  },
+  {
+    "n": 40,
+    "filename": "en/s3_turn_open_ace.mp3",
+    "start": 1796410934,
+    "end": 1796410935,
+    "bytes": 82798
+  },
+  {
+    "n": 41,
+    "filename": "en/s3_turn_lead_free.mp3",
+    "start": 1796410937,
+    "end": 1796410938,
+    "bytes": 82798
+  },
+  {
+    "n": 42,
+    "filename": "en/s3_turn_follow_suit.mp3",
+    "start": 1796410940,
+    "end": 1796410941,
+    "bytes": 71514
+  },
+  {
+    "n": 43,
+    "filename": "en/s3_turn_can_cut.mp3",
+    "start": 1796410942,
+    "end": 1796410944,
+    "bytes": 88232
+  },
+  {
+    "n": 44,
+    "filename": "en/s3_turn_last_card.mp3",
+    "start": 1796410946,
+    "end": 1796410948,
+    "bytes": 117489
+  },
+  {
+    "n": 45,
+    "filename": "en/s3_illegal_open_ace.mp3",
+    "start": 1796410950,
+    "end": 1796410951,
+    "bytes": 88232
+  },
+  {
+    "n": 46,
+    "filename": "en/s3_illegal_follow_suit.mp3",
+    "start": 1796410952,
+    "end": 1796410954,
+    "bytes": 89486
+  },
+  {
+    "n": 47,
+    "filename": "en/s3_round_vanished.mp3",
+    "start": 1796410955,
+    "end": 1796410958,
+    "bytes": 100771
+  },
+  {
+    "n": 48,
+    "filename": "en/s3_round_collected.mp3",
+    "start": 1796410959,
+    "end": 1796410961,
+    "bytes": 100771
+  },
+  {
+    "n": 49,
+    "filename": "en/s3_game_over_safe.mp3",
+    "start": 1796410962,
+    "end": 1796410965,
+    "bytes": 107458
+  },
+  {
+    "n": 50,
+    "filename": "en/s3_game_over_donkey.mp3",
+    "start": 1796410966,
+    "end": 1796410968,
+    "bytes": 99517
+  }
+];
+function matchOriginalEnglishRun(pending, history, opts) {
+  if (opts.language !== 'en' || opts.voiceId !== DEFAULT_VOICE_ID || opts.modelId !== 'eleven_v3' ||
+      opts.sinceIso !== '2026-12-04T19:00:00Z' || opts.untilIso !== '2026-12-04T19:03:00Z') return null;
+  const candidates = history.filter(h => h.model_id === 'eleven_v3' &&
+    extractHistoryUnixSeconds(h) >= 1796410800 && extractHistoryUnixSeconds(h) <= 1796410980)
+    .sort((a,b)=>extractHistoryUnixSeconds(a)-extractHistoryUnixSeconds(b));
+  if (candidates.length !== 50 || new Set(candidates.map(h=>h.history_item_id)).size !== 50)
+    throw new Error('Original batch requires exactly 50 distinct history records; found '+candidates.length);
+  const mapping = new Map();
+  for (let i=0;i<50;i++) {
+    const h=candidates[i], r=ORIGINAL_EN_RUN[i], t=extractHistoryUnixSeconds(h);
+    if (!h.history_item_id || (h.voice_id && h.voice_id !== opts.voiceId) ||
+        UNUSABLE_STATES.has(String(h.state).toLowerCase()) ||
+        t < r.start-1 || t > r.end+1 ||
+        (i && t <= extractHistoryUnixSeconds(candidates[i-1])))
+      throw new Error('Original batch timestamp/metadata mismatch at '+r.filename);
+    mapping.set(r.filename,{...h,date_unix:t,_originalBytes:r.bytes});
+  }
+  return pending.map(entry=>{
+    const historyItem=mapping.get(entry.filename);
+    if (!historyItem) throw new Error('Unexpected pending filename '+entry.filename);
+    if (historyItem.text && normalizeTextForExactMatch(historyItem.text)!==normalizeTextForExactMatch(entry.spokenText))
+      throw new Error('Original batch text mismatch '+entry.filename);
+    return {entry,historyItem};
+  });
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -725,6 +1105,13 @@ async function main() {
     clusterGapSec: opts.clusterGapSec,
   });
 
+  const originalMatches = matchOriginalEnglishRun(pendingEntries, historyItems, opts);
+  if (originalMatches) {
+    matchResult.matched = originalMatches;
+    matchResult.missing = [];
+    matchResult.ambiguous = [];
+    console.log('Original generation log mapping selected; byte counts will be verified during download.');
+  }
   logFilterDiagnostics(matchResult.diagnostics, pendingEntries, matchResult.missing);
 
   console.log('\n--- History Matching Summary ---');
@@ -829,6 +1216,9 @@ async function main() {
         maxRetries: opts.maxRetries,
       });
 
+      if (historyItem._originalBytes !== undefined && mp3Buffer.length !== historyItem._originalBytes) {
+        throw new Error('Original audio byte count mismatch for '+entry.filename+': expected '+historyItem._originalBytes+', got '+mp3Buffer.length);
+      }
       fs.mkdirSync(path.dirname(absPath), { recursive: true });
       const tmpPath = `${absPath}.tmp`;
       fs.writeFileSync(tmpPath, mp3Buffer);
