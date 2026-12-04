@@ -12,6 +12,9 @@ import {
   scrubSecret,
   verifyAudioDirectory,
 } from '../../scripts/generate-foxy-audio.mjs';
+import {
+  matchHistoryToManifestEntries,
+} from '../../scripts/recover-foxy-audio.mjs';
 
 const root = process.cwd();
 
@@ -116,7 +119,7 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     );
   });
 
-  it('configures .github/workflows/foxy-audio.yml as manual-only with default dry_run and artifact preservation', () => {
+  it('configures .github/workflows/foxy-audio.yml with non-hidden staging dir and strict artifact verification', () => {
     const workflowPath = resolve(root, '.github/workflows/foxy-audio.yml');
     assert.equal(existsSync(workflowPath), true, 'Missing .github/workflows/foxy-audio.yml');
     const workflow = readFileSync(workflowPath, 'utf8');
@@ -130,10 +133,112 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     assert.match(workflow, /ELEVENLABS_API_KEY:\s*\$\{\{\s*secrets\.ELEVENLABS_API_KEY\s*\}\}/);
     assert.match(workflow, /ELEVENLABS_VOICE_ID:\s*TRhGvMf9wk6h7b7QFbyr/);
     assert.match(workflow, /ELEVENLABS_MODEL_ID:\s*eleven_v3/);
+    assert.match(workflow, /--stage-dir foxy-audio-artifact/);
+    assert.doesNotMatch(workflow, /\.foxy-audio-artifact/);
     assert.match(workflow, /if:\s*always\(\)/);
     assert.match(workflow, /if:\s*\$\{\{\s*always\(\)\s*&&\s*!inputs\.dry_run\s*\}\}/);
     assert.match(workflow, /uses:\s*actions\/upload-artifact@v4/);
     assert.match(workflow, /name:\s*Foxy-Tutorial-Audio/);
+    assert.match(workflow, /path:\s*foxy-audio-artifact/);
+    assert.match(workflow, /if-no-files-found:\s*error/);
     assert.doesNotMatch(workflow, /git commit|git push/i);
+  });
+
+  it('matches 50 English history items accurately by exact expanded text, voice, model, and run timestamps while flagging ambiguity and missing items', () => {
+    const audioRoot = resolve(root, 'public/audio/foxy/v2');
+    const allEntries = loadAndValidateManifest(resolve(audioRoot, 'manifest.json'));
+    const pendingEn = allEntries.filter(
+      (e) => e.language === 'en' && e.filename !== 'en/s1_01_welcome_intro.mp3',
+    );
+    assert.equal(pendingEn.length, 50);
+
+    // Simulate run 47403606401 generating all 50 EN items 3 seconds apart,
+    // plus an older 2-item test run from the prior day and wrong voice/model noise
+    const runStartUnix = 1775980000;
+    const historyItems = [
+      ...pendingEn.map((entry, idx) => ({
+        history_item_id: `run47403_${idx}`,
+        voice_id: DEFAULT_VOICE_ID,
+        model_id: DEFAULT_MODEL_ID,
+        text: entry.spokenText,
+        date_unix: runStartUnix + idx * 3,
+        state: 'created',
+      })),
+      // Older test run (1 day earlier) for 2 entries — should be disambiguated by timestamp clustering
+      {
+        history_item_id: 'old_test_0',
+        voice_id: DEFAULT_VOICE_ID,
+        model_id: DEFAULT_MODEL_ID,
+        text: pendingEn[0].spokenText,
+        date_unix: runStartUnix - 86400,
+        state: 'created',
+      },
+      // Wrong model & wrong voice noise — must be ignored
+      {
+        history_item_id: 'wrong_model',
+        voice_id: DEFAULT_VOICE_ID,
+        model_id: 'eleven_multilingual_v2',
+        text: pendingEn[1].spokenText,
+        date_unix: runStartUnix + 5,
+        state: 'created',
+      },
+      {
+        history_item_id: 'wrong_voice',
+        voice_id: 'other_voice_id',
+        model_id: DEFAULT_MODEL_ID,
+        text: pendingEn[2].spokenText,
+        date_unix: runStartUnix + 8,
+        state: 'created',
+      },
+    ];
+
+    const cleanMatch = matchHistoryToManifestEntries(pendingEn, historyItems);
+    assert.equal(cleanMatch.matched.length, 50);
+    assert.equal(cleanMatch.missing.length, 0);
+    assert.equal(cleanMatch.ambiguous.length, 0);
+    assert.equal(cleanMatch.matched[0].historyItem.history_item_id, 'run47403_0');
+
+    // Duplicate item inside the SAME run cluster must be flagged ambiguous (never guessed)
+    const withDuplicate = [
+      ...historyItems.filter((h) => h.history_item_id !== 'run47403_49'),
+      {
+        history_item_id: 'run47403_0_dup',
+        voice_id: DEFAULT_VOICE_ID,
+        model_id: DEFAULT_MODEL_ID,
+        text: pendingEn[0].spokenText,
+        date_unix: runStartUnix + 2,
+        state: 'created',
+      },
+    ];
+    const partialMatch = matchHistoryToManifestEntries(pendingEn, withDuplicate);
+    assert.equal(partialMatch.matched.length, 48);
+    assert.equal(partialMatch.ambiguous.length, 1);
+    assert.equal(partialMatch.ambiguous[0].entry.filename, pendingEn[0].filename);
+    assert.equal(partialMatch.missing.length, 1);
+    assert.equal(partialMatch.missing[0].filename, pendingEn[49].filename);
+  });
+
+  it('configures .github/workflows/foxy-audio-recover.yml as manual, read-only, non-hidden, and strictly zero-TTS', () => {
+    const workflowPath = resolve(root, '.github/workflows/foxy-audio-recover.yml');
+    assert.equal(existsSync(workflowPath), true, 'Missing .github/workflows/foxy-audio-recover.yml');
+    const workflow = readFileSync(workflowPath, 'utf8');
+    const script = readFileSync(resolve(root, 'scripts/recover-foxy-audio.mjs'), 'utf8');
+
+    assert.match(workflow, /^on:\s*\n\s+workflow_dispatch:/m);
+    assert.doesNotMatch(workflow, /^\s+push:/m);
+    assert.doesNotMatch(workflow, /^\s+pull_request:/m);
+    assert.match(workflow, /permissions:\s*\n\s+contents:\s*read/);
+    assert.match(workflow, /ELEVENLABS_API_KEY:\s*\$\{\{\s*secrets\.ELEVENLABS_API_KEY\s*\}\}/);
+    assert.match(workflow, /ARTIFACT_STAGE_DIR:\s*foxy-recovered-audio/);
+    assert.match(workflow, /uses:\s*actions\/upload-artifact@v4/);
+    assert.match(workflow, /name:\s*Foxy-Recovered-Audio/);
+    assert.match(workflow, /path:\s*foxy-recovered-audio/);
+    assert.match(workflow, /if-no-files-found:\s*error/);
+    assert.doesNotMatch(workflow, /git commit|git push/i);
+
+    // Guarantee recovery script never calls paid /text-to-speech endpoints
+    assert.doesNotMatch(script, /\/text-to-speech/);
+    assert.match(script, /\/history\?/);
+    assert.match(script, /\/history\/\$\{encodeURIComponent\(historyItemId\)\}\/audio/);
   });
 });

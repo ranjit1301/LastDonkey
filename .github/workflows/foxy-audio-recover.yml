@@ -1,0 +1,72 @@
+name: Recover Foxy Tutorial Audio
+
+on:
+  workflow_dispatch:
+    inputs:
+      language:
+        description: 'Language scope to recover from ElevenLabs History (default: en for run 47403606401)'
+        type: choice
+        required: false
+        default: en
+        options:
+          - en
+          - te
+          - all
+      since_iso:
+        description: 'Optional UTC ISO start timestamp to narrow matching (e.g. 2026-04-12T00:00:00Z)'
+        type: string
+        required: false
+        default: ''
+      until_iso:
+        description: 'Optional UTC ISO end timestamp to narrow matching (e.g. 2026-04-12T23:59:59Z)'
+        type: string
+        required: false
+        default: ''
+      dry_run:
+        description: 'Match and report only without downloading audio files (History API is always free and read-only)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foxy-tutorial-audio-recovery
+  cancel-in-progress: false
+
+jobs:
+  recover-foxy-audio:
+    name: Recover Existing MP3s from ElevenLabs History
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Recover Foxy tutorial audio from ElevenLabs History
+        id: recover
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          TARGET_LANGUAGE: ${{ inputs.language }}
+          SINCE_ISO: ${{ inputs.since_iso }}
+          UNTIL_ISO: ${{ inputs.until_iso }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          ELEVENLABS_VOICE_ID: TRhGvMf9wk6h7b7QFbyr
+          ELEVENLABS_MODEL_ID: eleven_v3
+          ARTIFACT_STAGE_DIR: foxy-recovered-audio
+        run: node scripts/recover-foxy-audio.mjs
+
+      - name: Upload Foxy-Recovered-Audio artifact
+        if: ${{ always() && !inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Foxy-Recovered-Audio
+          path: foxy-recovered-audio
+          if-no-files-found: error
+          retention-days: 30

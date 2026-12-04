@@ -57,13 +57,13 @@ jobs:
 
       - name: Verify MP3 files and stage valid audio
         if: always()
-        run: node scripts/generate-foxy-audio.mjs --verify-only --stage-dir .foxy-audio-artifact
+        run: node scripts/generate-foxy-audio.mjs --verify-only --stage-dir foxy-audio-artifact
 
       - name: Upload Foxy Tutorial Audio artifact
         if: ${{ always() && !inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
           name: Foxy-Tutorial-Audio
-          path: .foxy-audio-artifact
-          if-no-files-found: warn
+          path: foxy-audio-artifact
+          if-no-files-found: error
           retention-days: 30
