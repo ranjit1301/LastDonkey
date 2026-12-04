@@ -1,13 +1,53 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+/**
+ * Computes a deterministic short content hash across all files in public/audio/foxy/v2/
+ * so adding or replacing any MP3 automatically invalidates browser, PWA, and APK caches.
+ */
+function computeFoxyAudioCacheVersion(rootDir: string): string {
+  const audioDir = path.resolve(rootDir, 'public', 'audio', 'foxy', 'v2');
+  const hash = crypto.createHash('sha256');
+  hash.update('foxy-v2:');
+  if (fs.existsSync(audioDir)) {
+    const walk = (dir: string): string[] => {
+      const entries = fs.readdirSync(dir, {withFileTypes: true});
+      const files: string[] = [];
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...walk(full));
+        } else if (entry.isFile()) {
+          files.push(full);
+        }
+      }
+      return files;
+    };
+    const sortedFiles = walk(audioDir).sort();
+    for (const filePath of sortedFiles) {
+      const rel = path.relative(audioDir, filePath).split(path.sep).join('/');
+      hash.update(rel);
+      hash.update(':');
+      hash.update(fs.readFileSync(filePath));
+      hash.update('\n');
+    }
+  }
+  return hash.digest('hex').slice(0, 10);
+}
+
 export default defineConfig(() => {
   const hmrEnabled = process.env.DISABLE_HMR !== 'true';
+  const foxyAudioVersion = computeFoxyAudioCacheVersion(import.meta.dirname);
   return {
+    define: {
+      __FOXY_AUDIO_VERSION__: JSON.stringify(foxyAudioVersion),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -57,8 +97,13 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/ws/, /^\/healthz/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/ws/, /^\/healthz/, /^\/audio\//],
           runtimeCaching: [
+            {
+              // Never let the SW cache failed audio responses or interfere with 206 byte-range MP3 streaming
+              urlPattern: /\/audio\//i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

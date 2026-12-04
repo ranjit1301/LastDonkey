@@ -583,6 +583,26 @@ async function startServer() {
         next(err);
       }
     });
+    app.use('/audio', (req, res, next) => {
+      const publicAudioRoot = path.resolve(__dirname, 'public', 'audio');
+      let requestedRel = '';
+      try {
+        requestedRel = decodeURIComponent(req.path).replace(/^\/+/, '');
+      } catch {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ ok: false, error: 'Invalid audio path.' });
+        return;
+      }
+      const resolved = path.resolve(publicAudioRoot, requestedRel);
+      const isInsideAudioRoot =
+        resolved === publicAudioRoot || resolved.startsWith(`${publicAudioRoot}${path.sep}`);
+      if (!isInsideAudioRoot || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(404).json({ ok: false, error: 'Audio clip not found.' });
+        return;
+      }
+      next();
+    });
     app.use((req, res, next) => {
       if (req.method === 'GET' && !req.path.includes('.')) {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -594,6 +614,35 @@ async function startServer() {
     const distDir = path.resolve(__dirname, 'dist');
     const indexHtmlPath = path.join(distDir, 'index.html');
     const prodIndexHtmlTemplate = fs.readFileSync(indexHtmlPath, 'utf8');
+
+    // Version-aware caching for bundled audio: versioned (?v=<hash>) MP3s cache cleanly,
+    // unversioned URLs revalidate, and missing audio files return an uncached 404 (never index.html).
+    app.use('/audio', (req, res, next) => {
+      const distAudioRoot = path.resolve(distDir, 'audio');
+      let requestedRel = '';
+      try {
+        requestedRel = decodeURIComponent(req.path).replace(/^\/+/, '');
+      } catch {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ ok: false, error: 'Invalid audio path.' });
+        return;
+      }
+      const resolved = path.resolve(distAudioRoot, requestedRel);
+      const isInsideAudioRoot =
+        resolved === distAudioRoot || resolved.startsWith(`${distAudioRoot}${path.sep}`);
+      if (!isInsideAudioRoot || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(404).json({ ok: false, error: 'Audio clip not found.' });
+        return;
+      }
+      const versionParam = typeof req.query.v === 'string' ? req.query.v : '';
+      if (/^[a-zA-Z0-9_-]{6,32}$/.test(versionParam)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      }
+      next();
+    });
 
     app.use(
       express.static(distDir, {
@@ -610,6 +659,11 @@ async function startServer() {
           } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
             // Content-hashed Vite bundles are safe for long-lived immutable caching
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.includes(`${path.sep}audio${path.sep}`)) {
+            // Preserve the version-aware Cache-Control header set by the /audio middleware above
+            if (!res.getHeader('Cache-Control')) {
+              res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            }
           } else {
             res.setHeader('Cache-Control', 'public, max-age=3600');
           }

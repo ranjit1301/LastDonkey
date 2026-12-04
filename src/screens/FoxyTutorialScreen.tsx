@@ -147,11 +147,18 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
   }, [playerAvatarId]);
 
   const playVoiceClip = useCallback(
-    (clipId: string, overrides?: { muted?: boolean; language?: FoxyTutorialLanguage }) => {
+    (
+      clipId: string,
+      overrides?: { muted?: boolean; language?: FoxyTutorialLanguage; forceRetry?: boolean }
+    ) => {
       activeClipRef.current = clipId;
       const muted = overrides?.muted ?? prefsRef.current.muted;
       const language = overrides?.language ?? prefsRef.current.language;
-      void voiceRef.current?.play(clipId, { muted, language });
+      void voiceRef.current?.play(clipId, {
+        muted,
+        language,
+        forceRetry: overrides?.forceRetry,
+      });
     },
     []
   );
@@ -161,10 +168,6 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
       onSpeakingChange: setIsSpeaking,
     });
     voiceRef.current = controller;
-    void controller.play('selection_intro', {
-      muted: prefsRef.current.muted,
-      language: prefsRef.current.language,
-    });
 
     return () => {
       if (shakeTimerRef.current !== null) {
@@ -272,7 +275,11 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
     setS1Feedback(null);
     setS2WrongFeedback(null);
     setReactionKey((k) => k + 1);
-    playVoiceClip(activeClipRef.current, { language: nextLang, muted: nextPrefs.muted });
+    playVoiceClip(activeClipRef.current, {
+      language: nextLang,
+      muted: nextPrefs.muted,
+      forceRetry: true,
+    });
   };
 
   const handleToggleMute = () => {
@@ -281,7 +288,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
     if (nextMuted) {
       voiceRef.current?.stop();
     } else {
-      playVoiceClip(activeClipRef.current, { muted: false });
+      playVoiceClip(activeClipRef.current, { muted: false, forceRetry: true });
     }
   };
 
@@ -321,11 +328,11 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
     setClockwiseTurnIdx(0);
     setReactionKey((k) => k + 1);
     if (stage === 'stage1') {
-      playVoiceClip(STAGE_1_LESSONS[stepIndex].introClipId);
+      playVoiceClip(STAGE_1_LESSONS[stepIndex].introClipId, { forceRetry: true });
     } else if (stage === 'stage2') {
-      playVoiceClip(STAGE_2_LESSONS[stepIndex].introClipId);
+      playVoiceClip(STAGE_2_LESSONS[stepIndex].introClipId, { forceRetry: true });
     } else {
-      playVoiceClip(activeClipRef.current);
+      playVoiceClip(activeClipRef.current, { forceRetry: true });
     }
   };
 

@@ -35,7 +35,9 @@ import {
 import {
   createFoxyVoiceController,
   FOXY_AUDIO_BASE_PATH,
+  FOXY_AUDIO_CACHE_VERSION,
   FOXY_AUDIO_MANIFEST_V2,
+  getFoxyAudioUrl,
   getFoxyVoiceClipV2,
 } from './foxyVoice.ts';
 
@@ -531,5 +533,163 @@ describe('Foxy Redesigned 3-Stage Tutorial', () => {
     assert.doesNotMatch(enLast.speech, /hope nobody cuts/i);
     assert.match(enLast.speech, /Even if someone cuts the round, you finish Safe as long as you don't collect the cards/i);
   });
+
+  it('bundles valid EN & TE welcome MP3 files, versions audio URLs automatically, and prevents missing selection_intro from blocking EN/TE playback, replay, mute/unmute, and language switching', async () => {
+    // 1. Verify both bundled Lesson 1 MP3 files exist and have valid MP3/ID3 headers
+    for (const lang of ['en', 'te'] as const) {
+      const clip = getFoxyVoiceClipV2('s1_01_welcome_intro', lang);
+      assert.ok(clip, `Manifest entry missing for s1_01_welcome_intro (${lang})`);
+      const diskPath = path.join(process.cwd(), 'public', clip.path.replace(/^\/+/, ''));
+      assert.equal(fs.existsSync(diskPath), true, `Missing MP3 on disk: ${diskPath}`);
+      const buf = fs.readFileSync(diskPath);
+      assert.ok(buf.length > 10_000, `MP3 file appears empty/truncated: ${diskPath}`);
+      const isId3 = buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33; // "ID3"
+      const isMpegFrame = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+      assert.equal(isId3 || isMpegFrame, true, `File does not start with valid MP3 header: ${diskPath}`);
+
+      const versionedUrl = getFoxyAudioUrl(clip.path);
+      assert.equal(
+        versionedUrl,
+        `${clip.path}?v=${encodeURIComponent(FOXY_AUDIO_CACHE_VERSION)}`
+      );
+    }
+
+    // 2. Simulate browser Audio environment where ONLY s1_01_welcome_intro.mp3 exists for EN & TE
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevAudio = (globalThis as { Audio?: unknown }).Audio;
+    const playLog: Array<{ src: string; paused: boolean }> = [];
+    let simulateNextErrorName: string | null = null;
+
+    class MockAudio {
+      src = '';
+      preload = 'none';
+      muted = false;
+      currentTime = 0;
+      paused = false;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      pause() {
+        this.paused = true;
+      }
+
+      play() {
+        const entry = { src: this.src, paused: false };
+        playLog.push(entry);
+        const origPause = this.pause.bind(this);
+        this.pause = () => {
+          origPause();
+          entry.paused = true;
+        };
+
+        if (simulateNextErrorName) {
+          const errName = simulateNextErrorName;
+          simulateNextErrorName = null;
+          const err = Object.assign(new Error(errName), { name: errName });
+          return Promise.reject(err);
+        }
+
+        const existsOnDisk =
+          this.src.startsWith('/audio/foxy/v2/en/s1_01_welcome_intro.mp3?v=') ||
+          this.src.startsWith('/audio/foxy/v2/te/s1_01_welcome_intro.mp3?v=');
+        if (!existsOnDisk) {
+          queueMicrotask(() => {
+            this.onerror?.();
+          });
+          return Promise.reject(Object.assign(new Error('404 Not Found'), { name: 'NotSupportedError' }));
+        }
+        return Promise.resolve();
+      }
+    }
+
+    (globalThis as { window?: unknown }).window = {};
+    (globalThis as { Audio?: unknown }).Audio = MockAudio;
+
+    try {
+      const speakingStates: boolean[] = [];
+      const ctrl = createFoxyVoiceController({
+        onSpeakingChange: (s) => speakingStates.push(s),
+      });
+
+      // Step A: Tutorial opens on Selection Screen in English -> selection_intro.mp3 is missing (404)
+      const selOk = await ctrl.play('selection_intro', { language: 'en', muted: false });
+      assert.equal(selOk, false);
+      assert.equal(speakingStates[speakingStates.length - 1], false);
+
+      // Step B: User taps "I'm Completely New" -> Stage 1 Lesson 1 MUST play English narration!
+      const enOk = await ctrl.play('s1_01_welcome_intro', { language: 'en', muted: false });
+      assert.equal(enOk, true, 'Missing selection_intro must NOT block EN s1_01_welcome_intro');
+      assert.equal(ctrl.getAvailability('en'), 'available');
+      assert.equal(speakingStates[speakingStates.length - 1], true);
+      assert.match(playLog[playLog.length - 1].src, /^\/audio\/foxy\/v2\/en\/s1_01_welcome_intro\.mp3\?v=/);
+
+      // Step C: Replay stops previous audio and replays English cleanly
+      const prevEnInstance = playLog[playLog.length - 1];
+      const replayOk = await ctrl.play('s1_01_welcome_intro', {
+        language: 'en',
+        muted: false,
+        forceRetry: true,
+      });
+      assert.equal(replayOk, true);
+      assert.equal(prevEnInstance.paused, true);
+      assert.match(playLog[playLog.length - 1].src, /^\/audio\/foxy\/v2\/en\/s1_01_welcome_intro\.mp3\?v=/);
+
+      // Step D: Language switch EN -> TE stops English and plays Telugu cleanly
+      const enBeforeTe = playLog[playLog.length - 1];
+      const teOk = await ctrl.play('s1_01_welcome_intro', {
+        language: 'te',
+        muted: false,
+        forceRetry: true,
+      });
+      assert.equal(teOk, true);
+      assert.equal(enBeforeTe.paused, true);
+      assert.equal(ctrl.getAvailability('te'), 'available');
+      assert.match(playLog[playLog.length - 1].src, /^\/audio\/foxy\/v2\/te\/s1_01_welcome_intro\.mp3\?v=/);
+
+      // Step E: Language switch TE -> EN stops Telugu and plays English again cleanly
+      const teBeforeEn = playLog[playLog.length - 1];
+      const backToEnOk = await ctrl.play('s1_01_welcome_intro', {
+        language: 'en',
+        muted: false,
+        forceRetry: true,
+      });
+      assert.equal(backToEnOk, true);
+      assert.equal(teBeforeEn.paused, true);
+      assert.match(playLog[playLog.length - 1].src, /^\/audio\/foxy\/v2\/en\/s1_01_welcome_intro\.mp3\?v=/);
+
+      // Step F: Mute stops active audio and blocks playback; Unmute replays cleanly
+      const playingBeforeMute = playLog[playLog.length - 1];
+      ctrl.stop();
+      assert.equal(playingBeforeMute.paused, true);
+      assert.equal(speakingStates[speakingStates.length - 1], false);
+
+      const countBeforeMuted = playLog.length;
+      const mutedPlay = await ctrl.play('s1_01_welcome_intro', { language: 'en', muted: true });
+      assert.equal(mutedPlay, false);
+      assert.equal(playLog.length, countBeforeMuted);
+
+      const unmutedPlay = await ctrl.play('s1_01_welcome_intro', {
+        language: 'en',
+        muted: false,
+        forceRetry: true,
+      });
+      assert.equal(unmutedPlay, true);
+      assert.equal(speakingStates[speakingStates.length - 1], true);
+
+      // Step G: Transient AbortError / NotAllowedError must NEVER blacklist a valid clip
+      simulateNextErrorName = 'NotAllowedError';
+      assert.equal(await ctrl.play('s1_01_welcome_intro', { language: 'en', muted: false }), false);
+      simulateNextErrorName = 'AbortError';
+      assert.equal(await ctrl.play('s1_01_welcome_intro', { language: 'en', muted: false }), false);
+      // Subsequent normal play (even without forceRetry) must still succeed!
+      assert.equal(await ctrl.play('s1_01_welcome_intro', { language: 'en', muted: false }), true);
+
+      ctrl.dispose();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      (globalThis as { Audio?: unknown }).Audio = prevAudio;
+    }
+  });
 });
+
 

@@ -460,7 +460,27 @@ const BILINGUAL_VOICE_SPECS: readonly BilingualVoiceSpec[] = [
   },
 ];
 
+declare const __FOXY_AUDIO_VERSION__: string | undefined;
+
 export const FOXY_AUDIO_BASE_PATH = '/audio/foxy/v2';
+
+/**
+ * Automatic build-time content hash of public/audio/foxy/v2/ injected by Vite.
+ * Changes automatically whenever any MP3 clip is added or updated, ensuring existing
+ * browsers, PWAs, and Android APKs fetch fresh audio without clearing caches.
+ */
+export const FOXY_AUDIO_CACHE_VERSION: string =
+  typeof __FOXY_AUDIO_VERSION__ === 'string' && __FOXY_AUDIO_VERSION__.length > 0
+    ? __FOXY_AUDIO_VERSION__
+    : 'v2';
+
+/**
+ * Appends the automatic audio cache-busting version query parameter to a V2 clip path.
+ */
+export function getFoxyAudioUrl(clipPath: string): string {
+  const separator = clipPath.includes('?') ? '&' : '?';
+  return `${clipPath}${separator}v=${encodeURIComponent(FOXY_AUDIO_CACHE_VERSION)}`;
+}
 
 export const FOXY_AUDIO_MANIFEST_V2: readonly FoxyAudioManifestEntry[] =
   BILINGUAL_VOICE_SPECS.flatMap((spec) => [
@@ -501,11 +521,15 @@ export function getFoxyVoiceClipV2(
 
 export type FoxyVoiceAvailability = 'unknown' | 'available' | 'missing';
 
+export interface FoxyVoicePlayOptions {
+  language: FoxyTutorialLanguage;
+  muted?: boolean;
+  /** When true (e.g. explicit Replay/Unmute/Language Switch), clears any cached miss for this clip. */
+  forceRetry?: boolean;
+}
+
 export interface FoxyVoiceController {
-  play(
-    logicalClipId: string,
-    options: { language: FoxyTutorialLanguage; muted?: boolean }
-  ): Promise<boolean>;
+  play(logicalClipId: string, options: FoxyVoicePlayOptions): Promise<boolean>;
   stop(): void;
   getAvailability(language?: FoxyTutorialLanguage): FoxyVoiceAvailability;
   dispose(): void;
@@ -513,18 +537,22 @@ export interface FoxyVoiceController {
 
 /**
  * Lightweight HTMLAudioElement playback controller for V2 bundled Foxy voice clips.
- * Tracks availability per language so switching between English and Telugu stays clean,
- * and degrades silently to on-screen subtitles when `.mp3` files are not yet bundled.
+ * Tracks missing files strictly per clip (never poisoning an entire language when one clip
+ * like `selection_intro.mp3` is not bundled yet), isolates every playback with a fresh
+ * Audio instance + sequence token to avoid stale `onerror`/`AbortError` races on rapid
+ * Replay / Mute / Language Switching, and degrades silently to on-screen subtitles.
  */
 export function createFoxyVoiceController(callbacks?: {
   onSpeakingChange?: (speaking: boolean) => void;
   onAvailabilityChange?: (language: FoxyTutorialLanguage, status: FoxyVoiceAvailability) => void;
 }): FoxyVoiceController {
-  let audio: HTMLAudioElement | null = null;
+  let activeAudio: HTMLAudioElement | null = null;
+  let playSeq = 0;
   const availabilityByLang: Record<FoxyTutorialLanguage, FoxyVoiceAvailability> = {
     en: 'unknown',
     te: 'unknown',
   };
+  const missingClips = new Set<string>();
   let disposed = false;
 
   const setAvailability = (lang: FoxyTutorialLanguage, next: FoxyVoiceAvailability) => {
@@ -534,57 +562,69 @@ export function createFoxyVoiceController(callbacks?: {
     }
   };
 
-  const stop = () => {
-    if (audio) {
-      try {
-        audio.pause();
-        audio.currentTime = 0;
-      } catch {
-        // Ignore media reset errors in restricted WebViews
-      }
+  const detachAndStopAudio = (instance: HTMLAudioElement | null) => {
+    if (!instance) return;
+    instance.onended = null;
+    instance.onerror = null;
+    try {
+      instance.pause();
+      instance.currentTime = 0;
+    } catch {
+      // Ignore media reset errors in restricted WebViews
     }
+  };
+
+  const stop = () => {
+    playSeq += 1;
+    detachAndStopAudio(activeAudio);
+    activeAudio = null;
     callbacks?.onSpeakingChange?.(false);
   };
 
   const play = async (
     logicalClipId: string,
-    options: { language: FoxyTutorialLanguage; muted?: boolean }
+    options: FoxyVoicePlayOptions
   ): Promise<boolean> => {
     stop();
-    const { language, muted } = options;
+    const requestSeq = playSeq;
+    const { language, muted, forceRetry = false } = options;
     if (disposed || muted) {
       return false;
     }
 
     const spec = getFoxyVoiceClipV2(logicalClipId, language);
     if (!spec || typeof window === 'undefined' || typeof Audio === 'undefined') {
-      setAvailability(language, 'missing');
+      if (availabilityByLang[language] === 'unknown') {
+        setAvailability(language, 'missing');
+      }
       return false;
     }
 
     // Never touch outdated V1 paths
     if (!spec.path.startsWith(`${FOXY_AUDIO_BASE_PATH}/`)) {
-      setAvailability(language, 'missing');
+      if (availabilityByLang[language] === 'unknown') {
+        setAvailability(language, 'missing');
+      }
       return false;
     }
 
-    if (availabilityByLang[language] === 'missing') {
+    const clipKey = spec.clipId;
+    if (forceRetry) {
+      missingClips.delete(clipKey);
+    } else if (missingClips.has(clipKey)) {
       return false;
     }
+
+    const clipUrl = getFoxyAudioUrl(spec.path);
 
     try {
-      if (!audio) {
-        audio = new Audio();
-        audio.preload = 'none';
-      }
-      audio.src = spec.path;
-      audio.muted = false;
+      const instance = new Audio();
+      instance.preload = 'auto';
+      instance.muted = false;
+      instance.src = clipUrl;
+      activeAudio = instance;
 
       const played = await new Promise<boolean>((resolve) => {
-        if (!audio) {
-          resolve(false);
-          return;
-        }
         let settled = false;
         const finish = (ok: boolean) => {
           if (settled) return;
@@ -592,38 +632,64 @@ export function createFoxyVoiceController(callbacks?: {
           resolve(ok);
         };
 
-        audio.onended = () => {
+        const isCurrent = () => !disposed && requestSeq === playSeq && activeAudio === instance;
+
+        instance.onended = () => {
+          if (!isCurrent()) return;
           callbacks?.onSpeakingChange?.(false);
         };
-        audio.onerror = () => {
+        instance.onerror = () => {
+          if (!isCurrent()) {
+            finish(false);
+            return;
+          }
+          missingClips.add(clipKey);
+          if (availabilityByLang[language] === 'unknown') {
+            setAvailability(language, 'missing');
+          }
           callbacks?.onSpeakingChange?.(false);
-          setAvailability(language, 'missing');
           finish(false);
         };
 
-        const playPromise = audio.play();
+        const playPromise = instance.play();
         if (playPromise && typeof playPromise.then === 'function') {
           playPromise
             .then(() => {
-              if (disposed) {
-                stop();
+              if (!isCurrent()) {
+                detachAndStopAudio(instance);
                 finish(false);
                 return;
               }
+              missingClips.delete(clipKey);
               setAvailability(language, 'available');
               callbacks?.onSpeakingChange?.(true);
               finish(true);
             })
             .catch((err: unknown) => {
+              if (!isCurrent()) {
+                finish(false);
+                return;
+              }
               const name =
                 err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
-              if (name !== 'NotAllowedError') {
-                setAvailability(language, 'missing');
+              // Autoplay blocks (NotAllowedError) and user-triggered interrupts (AbortError)
+              // do not mean the audio file is missing.
+              if (name !== 'NotAllowedError' && name !== 'AbortError') {
+                missingClips.add(clipKey);
+                if (availabilityByLang[language] === 'unknown') {
+                  setAvailability(language, 'missing');
+                }
               }
               callbacks?.onSpeakingChange?.(false);
               finish(false);
             });
         } else {
+          if (!isCurrent()) {
+            detachAndStopAudio(instance);
+            finish(false);
+            return;
+          }
+          missingClips.delete(clipKey);
           setAvailability(language, 'available');
           callbacks?.onSpeakingChange?.(true);
           finish(true);
@@ -632,8 +698,13 @@ export function createFoxyVoiceController(callbacks?: {
 
       return played;
     } catch {
-      callbacks?.onSpeakingChange?.(false);
-      setAvailability(language, 'missing');
+      if (!disposed && requestSeq === playSeq) {
+        missingClips.add(clipKey);
+        if (availabilityByLang[language] === 'unknown') {
+          setAvailability(language, 'missing');
+        }
+        callbacks?.onSpeakingChange?.(false);
+      }
       return false;
     }
   };
@@ -641,12 +712,6 @@ export function createFoxyVoiceController(callbacks?: {
   const dispose = () => {
     disposed = true;
     stop();
-    if (audio) {
-      audio.onended = null;
-      audio.onerror = null;
-      audio.src = '';
-      audio = null;
-    }
   };
 
   return {
