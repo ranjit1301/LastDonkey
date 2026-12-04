@@ -1,10 +1,20 @@
 package com.lastdonkey.game;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.SystemClock;
+import android.webkit.PermissionRequest;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
+import java.util.Arrays;
 import java.util.List;
 
 public class MainActivity extends BridgeActivity {
@@ -17,11 +27,151 @@ public class MainActivity extends BridgeActivity {
     private boolean pausedOnce = false;
     private String lastHandledDeepLinkUrl = null;
     private long lastHandledDeepLinkAtMs = 0L;
+    private PermissionRequest pendingAudioPermissionRequest = null;
+
+    private final ActivityResultLauncher<String> recordAudioPermissionLauncher =
+        registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            this::handleRecordAudioPermissionResult
+        );
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        configureVoiceChatWebView();
+    }
 
     @Override
     public void onPause() {
         pausedOnce = true;
         super.onPause();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (pendingAudioPermissionRequest != null) {
+            final PermissionRequest staleRequest = pendingAudioPermissionRequest;
+            pendingAudioPermissionRequest = null;
+            try {
+                staleRequest.deny();
+            } catch (IllegalStateException ignored) {
+                // Request may already have been canceled by WebView.
+            }
+        }
+        super.onDestroy();
+    }
+
+    private void configureVoiceChatWebView() {
+        if (this.bridge == null) {
+            return;
+        }
+        final WebView webView = this.bridge.getWebView();
+        if (webView == null) {
+            return;
+        }
+        final WebSettings webSettings = webView.getSettings();
+        if (webSettings != null) {
+            // Allow remote WebRTC voice tracks to play without requiring an extra tap per peer.
+            webSettings.setMediaPlaybackRequiresUserGesture(false);
+        }
+
+        webView.setWebChromeClient(
+            new BridgeWebChromeClient(this.bridge) {
+                @Override
+                public void onPermissionRequest(final PermissionRequest request) {
+                    if (request == null) {
+                        return;
+                    }
+                    final Uri origin = request.getOrigin();
+                    if (!isTrustedVoiceOrigin(origin)) {
+                        runOnUiThread(() -> safeDenyPermissionRequest(request));
+                        return;
+                    }
+
+                    final String[] resources = request.getResources();
+                    final boolean requestsAudioCapture =
+                        resources != null &&
+                        Arrays.asList(resources).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+
+                    if (!requestsAudioCapture) {
+                        runOnUiThread(() -> safeDenyPermissionRequest(request));
+                        return;
+                    }
+
+                    if (
+                        ContextCompat.checkSelfPermission(
+                            MainActivity.this,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        runOnUiThread(() -> safeGrantAudioPermissionRequest(request));
+                        return;
+                    }
+
+                    runOnUiThread(() -> {
+                        if (pendingAudioPermissionRequest != null) {
+                            try {
+                                pendingAudioPermissionRequest.deny();
+                            } catch (IllegalStateException ignored) {
+                                // Ignore if WebView already canceled the previous request.
+                            }
+                        }
+                        pendingAudioPermissionRequest = request;
+                        recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                    });
+                }
+
+                @Override
+                public void onPermissionRequestCanceled(final PermissionRequest request) {
+                    runOnUiThread(() -> {
+                        if (pendingAudioPermissionRequest == request) {
+                            pendingAudioPermissionRequest = null;
+                        }
+                    });
+                    super.onPermissionRequestCanceled(request);
+                }
+            }
+        );
+    }
+
+    private boolean isTrustedVoiceOrigin(Uri origin) {
+        if (origin == null) {
+            return false;
+        }
+        final String scheme = origin.getScheme();
+        final String host = origin.getHost();
+        return "https".equalsIgnoreCase(scheme) && ALLOWED_HOST.equalsIgnoreCase(host);
+    }
+
+    private void handleRecordAudioPermissionResult(Boolean isGranted) {
+        final PermissionRequest request = pendingAudioPermissionRequest;
+        pendingAudioPermissionRequest = null;
+        if (request == null || isFinishing() || isDestroyed()) {
+            return;
+        }
+        runOnUiThread(() -> {
+            if (Boolean.TRUE.equals(isGranted)) {
+                safeGrantAudioPermissionRequest(request);
+            } else {
+                safeDenyPermissionRequest(request);
+            }
+        });
+    }
+
+    private void safeGrantAudioPermissionRequest(PermissionRequest request) {
+        try {
+            request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+        } catch (IllegalStateException ignored) {
+            // Request may already have been canceled by WebView.
+        }
+    }
+
+    private void safeDenyPermissionRequest(PermissionRequest request) {
+        try {
+            request.deny();
+        } catch (IllegalStateException ignored) {
+            // Request may already have been canceled by WebView.
+        }
     }
 
     @Override
