@@ -244,6 +244,52 @@ async function startServer() {
     res.json(result);
   });
 
+  // Verify whether a stored room session is still rejoinable (POST body so sessionToken never enters URLs/logs)
+  app.post('/api/rooms/session-status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!allowValidate(req)) {
+      res.status(429).json({
+        valid: false,
+        error: 'Too many session check requests. Please wait a moment.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const roomCode = typeof body.roomCode === 'string' ? body.roomCode : '';
+    const sessionToken = typeof body.sessionToken === 'string' ? body.sessionToken : '';
+    if (!roomCode || !sessionToken) {
+      res.json({ valid: false });
+      return;
+    }
+    res.json(roomManager.getRejoinableRoomSummary(roomCode, sessionToken));
+  });
+
+  // Intentional permanent departure from a reserved room while on the Home screen
+  app.post('/api/rooms/leave-session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!allowValidate(req)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Too many requests. Please wait a moment.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const roomCode = typeof body.roomCode === 'string' ? body.roomCode : '';
+    const sessionToken = typeof body.sessionToken === 'string' ? body.sessionToken : '';
+    if (!roomCode || !sessionToken) {
+      res.status(400).json({ ok: false, error: 'Missing room session credentials.' });
+      return;
+    }
+    const check = roomManager.validateSessionToken(roomCode, sessionToken);
+    if (!check.ok) {
+      res.json({ ok: true });
+      return;
+    }
+    const leaveRes = roomManager.leaveRoom(check.roomCode, check.playerId);
+    res.json(leaveRes);
+  });
+
   // =========================================================================
   // PLAYER PROFILES & GAME HISTORY REST API (Guest-first + Recovery Codes)
   // =========================================================================

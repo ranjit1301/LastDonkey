@@ -462,4 +462,74 @@ describe('Foxy Redesigned 3-Stage Tutorial', () => {
     assert.match(mascotSrc, /className="pointer-events-none flex items-start/);
     assert.match(screenSrc, /data-testid="tutorial-subtitle-bar"\s+className="pointer-events-none/);
   });
+
+  it('keeps corrected rule dialogues synchronized across EN/TE code and exported V2 JSON manifest', () => {
+    const manifestPath = path.join(process.cwd(), 'public', 'audio', 'foxy', 'v2', 'manifest.json');
+    assert.equal(fs.existsSync(manifestPath), true, 'Exported manifest.json should exist');
+
+    const exported = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Array<{
+      language: string;
+      dialogue: string;
+      filename: string;
+    }>;
+    assert.equal(exported.length, FOXY_AUDIO_MANIFEST_V2.length);
+    for (let i = 0; i < FOXY_AUDIO_MANIFEST_V2.length; i++) {
+      const expected = FOXY_AUDIO_MANIFEST_V2[i];
+      const actual = exported[i];
+      assert.deepEqual(Object.keys(actual).sort(), ['dialogue', 'filename', 'language']);
+      assert.equal(actual.language, expected.language);
+      assert.equal(actual.dialogue, expected.dialogue);
+      assert.equal(actual.filename, expected.filename);
+    }
+
+    // Rule 1: Players do not need to finish first to become Safe
+    const objLesson = STAGE_2_LESSONS.find((l) => l.id === 's2_01_objective')!;
+    assert.equal(objLesson.introSpeech.en, getFoxyVoiceClipV2('s2_01_objective_intro', 'en')?.dialogue);
+    assert.equal(objLesson.introSpeech.te, getFoxyVoiceClipV2('s2_01_objective_intro', 'te')?.dialogue);
+    assert.match(objLesson.introSpeech.en, /don't need to finish first/i);
+    assert.doesNotMatch(objLesson.introSpeech.en, /Get rid of all your cards first/i);
+    assert.match(objLesson.introSpeech.te, /ముందుగా అయిపోవాల్సిన అవసరం లేదు/);
+
+    // Rule 2: Follow starting suit only if holding cards of that suit
+    const followLesson = STAGE_2_LESSONS.find((l) => l.id === 's2_05_following_suit')!;
+    assert.equal(followLesson.introSpeech.en, getFoxyVoiceClipV2('s2_05_following_suit_intro', 'en')?.dialogue);
+    assert.equal(followLesson.introSpeech.te, getFoxyVoiceClipV2('s2_05_following_suit_intro', 'te')?.dialogue);
+    assert.match(followLesson.introSpeech.en, /only if you have cards of that suit/i);
+    assert.match(followLesson.introSpeech.te, /మొదటి సూట్ కార్డ్స్ మీ దగ్గర ఉన్నప్పుడే/);
+
+    const nextLeaderLesson = STAGE_2_LESSONS.find((l) => l.id === 's2_07_next_leader')!;
+    const nextLeaderOut = nextLeaderLesson.buildOutcome?.('clubs-8');
+    assert.equal(nextLeaderOut?.speech.en, getFoxyVoiceClipV2('s2_07_next_leader_correct', 'en')?.dialogue);
+    assert.equal(nextLeaderOut?.speech.te, getFoxyVoiceClipV2('s2_07_next_leader_correct', 'te')?.dialogue);
+    assert.match(nextLeaderOut?.speech.en ?? '', /if they hold cards of that suit/i);
+
+    // Rule 3: Finish Safe even when someone cuts the round, provided player doesn't collect cards
+    const safeLesson = STAGE_2_LESSONS.find((l) => l.id === 's2_11_finishing_safe')!;
+    const safeOut = safeLesson.buildOutcome?.('spades-5');
+    assert.equal(safeOut?.speech.en, getFoxyVoiceClipV2('s2_11_finishing_safe_correct', 'en')?.dialogue);
+    assert.equal(safeOut?.speech.te, getFoxyVoiceClipV2('s2_11_finishing_safe_correct', 'te')?.dialogue);
+    assert.match(safeOut?.speech.en ?? '', /even if someone cuts the round, as long as you don't collect the cards/i);
+
+    const reentryLesson = STAGE_2_LESSONS.find((l) => l.id === 's2_12_reentry')!;
+    assert.equal(reentryLesson.introSpeech.en, getFoxyVoiceClipV2('s2_12_reentry_intro', 'en')?.dialogue);
+    assert.equal(reentryLesson.introSpeech.te, getFoxyVoiceClipV2('s2_12_reentry_intro', 'te')?.dialogue);
+    assert.match(reentryLesson.introSpeech.en, /as long as you don't collect the cards/i);
+
+    // Stage 3 last-card coaching synchronized with manifest
+    const lastCardState = createGuidedPracticeState('solar-knight', 'deterministic');
+    const oneCardState = {
+      ...lastCardState,
+      isFirstTurnOfGame: false,
+      players: lastCardState.players.map((p) =>
+        p.id === PRACTICE_HUMAN_ID ? { ...p, hand: [p.hand[0]] } : p
+      ),
+    };
+    const enLast = getGuidedPracticeCoaching(oneCardState, 'en');
+    const teLast = getGuidedPracticeCoaching(oneCardState, 'te');
+    assert.equal(enLast.speech, getFoxyVoiceClipV2('s3_turn_last_card', 'en')?.dialogue);
+    assert.equal(teLast.speech, getFoxyVoiceClipV2('s3_turn_last_card', 'te')?.dialogue);
+    assert.doesNotMatch(enLast.speech, /hope nobody cuts/i);
+    assert.match(enLast.speech, /Even if someone cuts the round, you finish Safe as long as you don't collect the cards/i);
+  });
 });
+

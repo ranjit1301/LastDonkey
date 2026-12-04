@@ -2,7 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BOT_AVATAR_PROFILES } from './botAvatars.ts';
+import {
+  BOT_AVATAR_PROFILES,
+  SUPERHERO_AVATAR_PROFILES,
+  SUPERVILLAIN_AVATAR_PROFILES,
+} from './botAvatars.ts';
+import {
+  ALL_COMIC_AVATAR_IDS,
+  COMIC_AVATAR_EXPRESSION_ANCHORS,
+  resolveComicAvatarExpression,
+} from './comicAvatarExpressions.ts';
 import {
   computePenaltyExpression,
   derivePlayerExpressionStates,
@@ -10,10 +19,13 @@ import {
   getBotReliefMotionStyle,
   getReliefEligiblePlayerIds,
   resolveHumanAvatarPersona,
+  type ExpressionIntensity,
+  type PenaltyExpression,
 } from './facialExpressions.ts';
 import {
   getReliefFrameForElapsed,
   RELIEF_ANIMATION_TIMING_MS,
+  type ReliefAnimationFrame,
 } from './gameAnimations.ts';
 import type { Card, FailedTrickOutcome, SuccessfulTrickOutcome, TrickOutcome } from '../engine/types.ts';
 
@@ -360,4 +372,187 @@ test('human and bot penalty expressions track 1/2/3/4+ returned cards, escalate 
   assert.equal(afterT5['bot-surili'].intensity, 1);
   assert.equal(afterT5['bot-surili'].consecutiveFailStreak, 1);
 });
+
+test('all 24 superhero and supervillain avatars have calibrated expression anchors, assets, and relief motion styles', () => {
+  const comicProfiles = [...SUPERHERO_AVATAR_PROFILES, ...SUPERVILLAIN_AVATAR_PROFILES];
+  assert.equal(SUPERHERO_AVATAR_PROFILES.length, 12, 'Must have exactly 12 superhero avatars');
+  assert.equal(SUPERVILLAIN_AVATAR_PROFILES.length, 12, 'Must have exactly 12 supervillain avatars');
+  assert.equal(comicProfiles.length, 24, 'Must have 24 total comic avatars');
+  assert.equal(ALL_COMIC_AVATAR_IDS.length, 24, 'ALL_COMIC_AVATAR_IDS must contain all 24 comic avatars');
+
+  const validFaceModes = new Set([
+    'open',
+    'upper-mask',
+    'respirator',
+    'skull-mask',
+    'visor',
+    't-visor',
+    'void-portal',
+    'hood-shadow',
+  ]);
+  const validMotionStyles = new Set(['dramatic', 'graceful', 'swagger', 'calm']);
+
+  for (const profile of comicProfiles) {
+    const anchor = COMIC_AVATAR_EXPRESSION_ANCHORS[profile.id];
+    assert.ok(anchor, `Comic avatar ${profile.id} (${profile.name}) must have an expression anchor`);
+    assert.equal(anchor.id, profile.id);
+    assert.equal(anchor.category, profile.category);
+    assert.ok(validFaceModes.has(anchor.faceMode), `Invalid faceMode for ${profile.id}`);
+    assert.ok(anchor.eyeStyle === 'human' || anchor.eyeStyle === 'glow', `Invalid eyeStyle for ${profile.id}`);
+    assert.ok(validMotionStyles.has(anchor.reliefMotion), `Invalid reliefMotion for ${profile.id}`);
+    assert.equal(
+      getBotReliefMotionStyle(profile.id),
+      anchor.reliefMotion,
+      `getBotReliefMotionStyle(${profile.id}) must match anchor.reliefMotion`
+    );
+
+    // Calibrated facial coordinates must stay strictly inside the 0..100 portrait frame
+    assert.ok(anchor.lx > 20 && anchor.lx < anchor.rx && anchor.rx < 80, `Invalid eye X bounds for ${profile.id}`);
+    assert.ok(anchor.eyeY > 15 && anchor.eyeY < 65, `Invalid eyeY for ${profile.id}`);
+    assert.ok(anchor.browY < anchor.eyeY && anchor.browY > 10, `Invalid browY for ${profile.id}`);
+    assert.ok(anchor.my > anchor.eyeY && anchor.my < 75, `Invalid mouth Y for ${profile.id}`);
+    assert.ok(anchor.eyeRx > 1 && anchor.mouthRx > 2 && anchor.mouthRy > 1, `Invalid feature radii for ${profile.id}`);
+
+    // Verify portrait asset exists on disk
+    assert.ok(profile.imageUrl, `Comic avatar ${profile.id} must define imageUrl`);
+    const assetPath = path.resolve(
+      import.meta.dirname,
+      '../../public',
+      profile.imageUrl.replace(/^\//, '')
+    );
+    assert.ok(fs.existsSync(assetPath), `Portrait asset missing for ${profile.id}: ${assetPath}`);
+  }
+});
+
+test('all 24 comic avatars resolve every gameplay emotion, streak intensity, dizzy, donkey, happy, and 4-frame Sigh of Relief', () => {
+  const penaltyEmotions: PenaltyExpression[] = ['annoyed', 'shocked', 'sad', 'crying'];
+  const intensities: ExpressionIntensity[] = [1, 2, 3];
+  const reliefFrames: Exclude<ReliefAnimationFrame, 'idle'>[] = [
+    'hold',
+    'exhale',
+    'smile',
+    'settle',
+  ];
+
+  for (const avatarId of ALL_COMIC_AVATAR_IDS) {
+    // 1. Neutral / normal state
+    const base = resolveComicAvatarExpression({
+      avatarId,
+      expression: 'normal',
+      expressionIntensity: 0,
+      reliefFrame: 'idle',
+    });
+    assert.ok(base, `Normal resolution missing for ${avatarId}`);
+    assert.equal(base.artworkMode, 'base');
+    assert.equal(base.activePenalty, null);
+    assert.equal(base.activeRelief, null);
+    assert.equal(base.activeHappy, false);
+
+    // 2. All 4 penalty tiers across intensities 1, 2, and 3
+    for (const penalty of penaltyEmotions) {
+      for (const intensity of intensities) {
+        const res = resolveComicAvatarExpression({
+          avatarId,
+          expression: penalty,
+          expressionIntensity: intensity,
+          reliefFrame: 'idle',
+        });
+        assert.ok(res);
+        assert.equal(res.artworkMode, 'comic-penalty', `${avatarId} ${penalty}/${intensity}`);
+        assert.equal(res.activePenalty, penalty);
+        assert.equal(res.effectiveIntensity, intensity);
+      }
+    }
+
+    // 3. Donkey & Dizzy states escalate to crying with intensity >= 2
+    for (const severe of ['donkey', 'dizzy'] as const) {
+      const res = resolveComicAvatarExpression({
+        avatarId,
+        expression: severe,
+        expressionIntensity: 0,
+        reliefFrame: 'idle',
+      });
+      assert.ok(res);
+      assert.equal(res.artworkMode, 'comic-penalty');
+      assert.equal(res.activePenalty, 'crying');
+      assert.ok(res.effectiveIntensity >= 2, `${avatarId} ${severe} intensity must be >= 2`);
+    }
+
+    // 4. Finished Safe (happy) state
+    const happy = resolveComicAvatarExpression({
+      avatarId,
+      expression: 'happy',
+      expressionIntensity: 0,
+      reliefFrame: 'idle',
+    });
+    assert.ok(happy);
+    assert.equal(happy.artworkMode, 'comic-happy');
+    assert.equal(happy.activeHappy, true);
+    assert.equal(happy.activePenalty, null);
+
+    // 5. All 4 Sigh of Relief frames activate during normal or penalty expressions
+    for (const frame of reliefFrames) {
+      const relief = resolveComicAvatarExpression({
+        avatarId,
+        expression: 'normal',
+        expressionIntensity: 0,
+        reliefFrame: frame,
+      });
+      assert.ok(relief);
+      assert.equal(relief.artworkMode, 'comic-relief');
+      assert.equal(relief.activeRelief, frame);
+      assert.equal(relief.activePenalty, null);
+
+      // Relief must be suppressed on Finished Safe (happy) and Last Donkey (donkey), matching classic avatars
+      const happyWithRelief = resolveComicAvatarExpression({
+        avatarId,
+        expression: 'happy',
+        reliefFrame: frame,
+      });
+      assert.equal(happyWithRelief?.artworkMode, 'comic-happy');
+
+      const donkeyWithRelief = resolveComicAvatarExpression({
+        avatarId,
+        expression: 'donkey',
+        reliefFrame: frame,
+      });
+      assert.equal(donkeyWithRelief?.artworkMode, 'comic-penalty');
+      assert.equal(donkeyWithRelief?.activePenalty, 'crying');
+    }
+  }
+});
+
+test('classic 12 avatars remain isolated from comic avatar overlay mappings and BotAvatar renders comic overlays cleanly', () => {
+  assert.equal(BOT_AVATAR_PROFILES.length, 12);
+  for (const classic of BOT_AVATAR_PROFILES) {
+    assert.equal(
+      COMIC_AVATAR_EXPRESSION_ANCHORS[classic.id],
+      undefined,
+      `Classic avatar ${classic.id} must not be overridden by comic avatar anchors`
+    );
+    assert.equal(
+      resolveComicAvatarExpression({
+        avatarId: classic.id,
+        expression: 'crying',
+        expressionIntensity: 2,
+      }),
+      null,
+      `Classic avatar ${classic.id} must keep using classic sprite/overlay pipeline`
+    );
+  }
+
+  const botAvatarSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../components/BotAvatar.tsx'),
+    'utf8'
+  );
+  assert.ok(
+    botAvatarSource.includes('resolveComicAvatarExpression'),
+    'BotAvatar.tsx must resolve comic avatar expressions'
+  );
+  assert.ok(
+    botAvatarSource.includes('ComicAvatarExpressionOverlay'),
+    'BotAvatar.tsx must render ComicAvatarExpressionOverlay for standalone comic portraits'
+  );
+});
+
 

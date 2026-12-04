@@ -288,8 +288,8 @@ export function getGuidedPracticeCoaching(
       title: lang === 'te' ? 'మీ వంతు · చివరి కార్డ్!' : 'Your Turn · Last Card!',
       speech:
         lang === 'te'
-          ? 'ఇదే మీ చివరి కార్డ్! ఎవరూ కట్ చేయకుండా ఉంటే మీరు సేఫ్ అయిపోతారు.'
-          : 'Down to your very last card! Play it and hope nobody cuts the round.',
+          ? 'ఇదే మీ చివరి కార్డ్! ఎవరైనా రౌండ్ కట్ చేసినా, మీరు కార్డ్స్ తీసుకోకపోతే సేఫ్ అయిపోతారు.'
+          : "Down to your very last card! Even if someone cuts the round, you finish Safe as long as you don't collect the cards.",
     };
   }
 

@@ -517,6 +517,30 @@ export function createMultiplayerRuntime(
             break;
           }
 
+          case 'navigate_home': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const navCode = meta.roomCode;
+            const navPlayerId = meta.playerId;
+            const res = roomManager.navigateHomeFromResults(navCode, navPlayerId);
+            if (!res.ok) return fail(res.error);
+
+            // Detach live socket cleanly WITHOUT revoking sessionToken so the player can rejoin!
+            socketsByPlayer.delete(navPlayerId);
+            meta.roomCode = null;
+            meta.playerId = null;
+            sendMsg(ws, {
+              type: 'navigated_home',
+              roomCode: res.roomCode,
+              tableName: res.tableName,
+              capacity: res.capacity,
+              seatCount: res.seatCount,
+              status: res.status,
+              isHost: res.isHost,
+              rematchActive: res.rematchActive,
+            });
+            break;
+          }
+
           case 'add_bot': {
             if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
             const res = roomManager.addBot(meta.roomCode, meta.playerId);
@@ -530,6 +554,28 @@ export function createMultiplayerRuntime(
               meta.roomCode,
               meta.playerId,
               String(msg.targetPlayerId ?? '')
+            );
+            if (!res.ok) return fail(res.error);
+            break;
+          }
+
+          case 'replace_seat_with_bot': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.replaceSeatWithBot(
+              meta.roomCode,
+              meta.playerId,
+              String(msg.targetPlayerId ?? '')
+            );
+            if (!res.ok) return fail(res.error);
+            break;
+          }
+
+          case 'update_room_capacity': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.updateRoomCapacity(
+              meta.roomCode,
+              meta.playerId,
+              Number(msg.capacity)
             );
             if (!res.ok) return fail(res.error);
             break;

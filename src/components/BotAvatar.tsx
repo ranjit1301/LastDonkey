@@ -29,6 +29,11 @@ import {
   type ReliefMotionStyle,
 } from '../lib/facialExpressions';
 import type { ReliefAnimationFrame } from '../lib/gameAnimations';
+import {
+  resolveComicAvatarExpression,
+  type ResolvedComicExpressionRender,
+} from '../lib/comicAvatarExpressions';
+import { ComicAvatarExpressionOverlay } from './ComicAvatarExpressionOverlay';
 
 export type AvatarExpression = FacialExpression | 'dizzy';
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
@@ -1426,16 +1431,34 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     expressionIntensity >= 2 || expression === 'donkey';
 
   const isStandalonePortrait = Boolean(botProfile?.imageUrl);
+  const comicExpressionRender: ResolvedComicExpressionRender | null =
+    botProfile && isStandalonePortrait
+      ? resolveComicAvatarExpression({
+          avatarId: botProfile.id,
+          expression,
+          expressionIntensity,
+          reliefFrame,
+        })
+      : null;
 
   let portraitSrc = botProfile
     ? botProfile.imageUrl ?? SHEET_URLS[botProfile.sheet ?? 1]
     : '';
   let portraitCol: 0 | 1 = botProfile?.col ?? 0;
   let portraitRow: 0 | 1 = botProfile?.row ?? 0;
-  let artworkMode: 'base' | 'bot-penalty' | 'character-penalty' | 'bot-relief' | 'human-face' =
-    'base';
+  let artworkMode:
+    | 'base'
+    | 'bot-penalty'
+    | 'character-penalty'
+    | 'bot-relief'
+    | 'comic-penalty'
+    | 'comic-relief'
+    | 'comic-happy'
+    | 'human-face' = 'base';
 
-  if (botProfile && !isStandalonePortrait && isReliefActive && reliefSheetUrl) {
+  if (comicExpressionRender && comicExpressionRender.artworkMode !== 'base') {
+    artworkMode = comicExpressionRender.artworkMode;
+  } else if (botProfile && !isStandalonePortrait && isReliefActive && reliefSheetUrl) {
     const rq = RELIEF_QUADRANT[reliefFrame as Exclude<ReliefAnimationFrame, 'idle'>];
     portraitSrc = reliefSheetUrl;
     portraitCol = rq.col;
@@ -1556,16 +1579,25 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
       >
         {botProfile ? (
           isStandalonePortrait ? (
-            <img
-              src={portraitSrc}
-              alt={`${botProfile.name} (${expression})`}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              draggable={false}
-              className="pointer-events-none w-full h-full object-cover object-top"
-              style={portraitMoodFilter ? { filter: portraitMoodFilter } : undefined}
-            />
+            <>
+              <img
+                src={portraitSrc}
+                alt={
+                  isReliefActive
+                    ? `${botProfile.name} sigh of relief (${reliefFrame})`
+                    : `${botProfile.name} (${expression})`
+                }
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                draggable={false}
+                className="pointer-events-none w-full h-full object-cover object-top"
+                style={portraitMoodFilter ? { filter: portraitMoodFilter } : undefined}
+              />
+              {comicExpressionRender && comicExpressionRender.artworkMode !== 'base' && (
+                <ComicAvatarExpressionOverlay resolved={comicExpressionRender} />
+              )}
+            </>
           ) : (
             <>
               <img

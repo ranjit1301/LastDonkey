@@ -712,8 +712,8 @@ export const STAGE_2_LESSONS: readonly Stage2Lesson[] = [
     title: { en: 'The Goal', te: 'ఆట లక్ష్యం' },
     kind: 'demo_objective',
     introSpeech: {
-      en: 'Get rid of all your cards first. The last player still holding cards becomes the Donkey!',
-      te: 'మీ చేతిలోని కార్డ్స్ అన్నీ ముందుగా అయిపోయేలా ఆడండి. చివరగా కార్డ్స్ మిగిలిన వాళ్లే డాంకీ అవుతారు!',
+      en: "Empty your hand before the end to become Safe—you don't need to finish first. Only the last player left holding cards becomes the Donkey!",
+      te: 'ముందుగా అయిపోవాల్సిన అవసరం లేదు, చివరికి ముందే మీ కార్డ్స్ అన్నీ అయిపోతే మీరు సేఫ్ అవుతారు. చివరగా కార్డ్స్ మిగిలిన వాళ్ళు మాత్రమే డాంకీ అవుతారు!',
     },
     introClipId: 's2_01_objective_intro',
     introExpression: 'happy',
@@ -841,8 +841,8 @@ export const STAGE_2_LESSONS: readonly Stage2Lesson[] = [
     title: { en: 'Matching the Starting Suit', te: 'అదే సూట్ వేయాలి' },
     kind: 'play_card',
     introSpeech: {
-      en: 'Surili played a Heart, and you have Hearts. Tap any Heart card to match the suit!',
-      te: 'సురిలీ హార్ట్ కార్డ్ వేసింది, మీ దగ్గర కూడా హార్ట్స్ ఉన్నాయి. ఏదైనా హార్ట్ కార్డ్ ట్యాప్ చేయండి!',
+      en: 'Surili played a Heart, and you hold Hearts. You must follow the starting suit only if you have cards of that suit—tap a Heart!',
+      te: 'సురిలీ హార్ట్ కార్డ్ వేసింది, మీ దగ్గర కూడా హార్ట్స్ ఉన్నాయి. మొదటి సూట్ కార్డ్స్ మీ దగ్గర ఉన్నప్పుడే ఆ సూట్ వేయాలి—ఒక హార్ట్ ట్యాప్ చేయండి!',
     },
     introClipId: 's2_05_following_suit_intro',
     introExpression: 'teaching',
@@ -997,8 +997,8 @@ export const STAGE_2_LESSONS: readonly Stage2Lesson[] = [
       const suit = SUIT_LABELS[chosen.suit];
       return {
         speech: {
-          en: 'Nice lead! Everyone else must now match the suit you picked.',
-          te: 'చాలా బాగుంది! ఇప్పుడు మిగతా వాళ్ళందరూ మీరు వేసిన సూట్ వేయాలి.',
+          en: 'Nice lead! Everyone else must follow the suit you picked if they hold cards of that suit.',
+          te: 'చాలా బాగుంది! మిగతా వాళ్ళ దగ్గర మీరు వేసిన సూట్ కార్డ్స్ ఉంటే, వాళ్ళు అదే సూట్ వేయాలి.',
         },
         voiceClipId: 's2_07_next_leader_correct',
         expression: 'happy',
@@ -1284,8 +1284,8 @@ export const STAGE_2_LESSONS: readonly Stage2Lesson[] = [
     highlightedCardIds: ['spades-5'],
     buildOutcome: () => ({
       speech: {
-        en: 'You have no cards left after the round finished, so you are officially Safe!',
-        te: 'రౌండ్ పూర్తయ్యాక మీ దగ్గర కార్డ్స్ ఏమీ లేవు కాబట్టి మీరు సేఫ్ అయిపోయారు!',
+        en: "You have no cards left after the round resolved, so you're Safe! You don't need to finish first, and you still finish Safe even if someone cuts the round, as long as you don't collect the cards.",
+        te: 'రౌండ్ పూర్తయ్యాక మీ దగ్గర కార్డ్స్ ఏమీ లేవు కాబట్టి మీరు సేఫ్ అయ్యారు! ముందుగా అయిపోవాల్సిన అవసరం లేదు—ఎవరైనా రౌండ్ కట్ చేసినా, మీరు కార్డ్స్ తీసుకోకపోతే సేఫ్ అవుతారు.',
       },
       voiceClipId: 's2_11_finishing_safe_correct',
       expression: 'laughing',
@@ -1312,8 +1312,8 @@ export const STAGE_2_LESSONS: readonly Stage2Lesson[] = [
     title: { en: 'Watch Out: Re-Entry!', te: 'జాగ్రత్త: మళ్ళీ ఆటలోకి (రీ-ఎంట్రీ)!' },
     kind: 'play_card',
     introSpeech: {
-      en: "Playing your last card isn't safe until the round ends. Tap your last card (A♥) to see why!",
-      te: 'చివరి కార్డ్ వేసినంత మాత్రాన వెంటనే సేఫ్ కారు, రౌండ్ పూర్తయ్యే వరకు చూడాలి. మీ చివరి కార్డ్ A♥ వేసి చూడండి!',
+      en: "Even if someone cuts the round, you finish Safe as long as you don't collect the cards. Tap your last card (A♥) to see what happens when you do collect them!",
+      te: 'ఎవరైనా రౌండ్ కట్ చేసినా, మీరు కార్డ్స్ తీసుకోకపోతే సేఫ్ అవుతారు. కానీ మీరే కార్డ్స్ తీసుకోవాల్సి వస్తే ఏమవుతుందో మీ చివరి కార్డ్ A♥ వేసి చూడండి!',
     },
     introClipId: 's2_12_reentry_intro',
     introExpression: 'teaching',

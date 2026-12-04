@@ -1,5 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Clock, Crown, Home, Play, RefreshCw, RotateCcw, Trophy, User, Users, X } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Clock,
+  Crown,
+  Home,
+  LogOut,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Trophy,
+  User,
+  UserMinus,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { PlayerAvatar } from '../components/BotAvatar';
 import { ConfettiBurst } from '../components/CelebrationEffects';
 import { ConnectionBanner } from '../components/ConnectionBanner';
@@ -17,6 +33,7 @@ import type {
   ClientGameStateView,
   ClientRoomState,
   FinishedGameSnapshot,
+  RoomSeat,
 } from '../server/roomTypes';
 
 interface GameResultsScreenProps {
@@ -29,11 +46,17 @@ interface GameResultsScreenProps {
   onBackToLobby?: () => void;
   onMainMenu: () => void;
   onViewProfile?: () => void;
-  // Section 20 online rematch & host management actions
+  // Online rematch, temporary Home navigation & host-only room management actions
+  onOnlineNavigateHome?: () => void;
+  onOnlineLeaveRoomPermanently?: () => void;
   onOnlineRequestRematch?: () => void;
   onOnlineRespondRematch?: (accept: boolean) => void;
   onOnlineStartRematch?: () => void;
   onOnlineTransferHost?: (targetPlayerId: string) => void;
+  onOnlineRemoveSeat?: (targetPlayerId: string) => void;
+  onOnlineReplaceSeatWithBot?: (targetPlayerId: string) => void;
+  onOnlineAddBot?: () => void;
+  onOnlineUpdateCapacity?: (capacity: number) => void;
   connectionInfo?: ConnectionStatusInfo;
   onRetryReconnect?: () => void;
 }
@@ -48,10 +71,16 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
   onBackToLobby,
   onMainMenu,
   onViewProfile,
+  onOnlineNavigateHome,
+  onOnlineLeaveRoomPermanently,
   onOnlineRequestRematch,
   onOnlineRespondRematch,
   onOnlineStartRematch,
   onOnlineTransferHost,
+  onOnlineRemoveSeat,
+  onOnlineReplaceSeatWithBot,
+  onOnlineAddBot,
+  onOnlineUpdateCapacity,
   connectionInfo,
   onRetryReconnect,
 }) => {
@@ -60,6 +89,13 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
   const [polledMatch, setPolledMatch] = useState<GameHistoryEntry | null>(null);
   const [pollingStatus, setPollingStatus] = useState(false);
   const [confirmHostTargetId, setConfirmHostTargetId] = useState<string | null>(null);
+  const [showHomeConfirmModal, setShowHomeConfirmModal] = useState(false);
+  const [confirmHostAction, setConfirmHostAction] = useState<
+    | { kind: 'remove'; seat: RoomSeat }
+    | { kind: 'replace_bot'; seat: RoomSeat }
+    | { kind: 'change_capacity'; targetCapacity: number }
+    | null
+  >(null);
 
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -377,16 +413,25 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
 
   const myVote =
     rematch && onlineRoom ? rematch.votes[onlineRoom.yourPlayerId] ?? 'pending' : null;
-  const eligibleSeats = onlineRoom
-    ? onlineRoom.seats.filter((s) => s.type === 'bot' || s.connected)
+  const missingHumanSeats = onlineRoom
+    ? onlineRoom.seats.filter((s) => s.type === 'human' && !s.connected)
     : [];
-  const canRequestRematch = eligibleSeats.length >= 2;
+  const openSeatCount = onlineRoom ? Math.max(0, onlineRoom.capacity - onlineRoom.seats.length) : 0;
+  const canRequestRematch = Boolean(onlineRoom && onlineRoom.seats.length >= 2);
   const acceptedCount =
     rematch && onlineRoom
       ? onlineRoom.seats.filter(
           (s) => (s.type === 'bot' || s.connected) && rematch.votes[s.playerId] === 'accepted'
         ).length
       : 0;
+  const allSeatsReadyForRematch = Boolean(
+    onlineRoom &&
+      rematch &&
+      rematch.readyToStart &&
+      onlineRoom.seats.length === onlineRoom.capacity &&
+      missingHumanSeats.length === 0 &&
+      acceptedCount === onlineRoom.capacity
+  );
   const isRematchWindowOpen = rematchSecondsLeft !== null && rematchSecondsLeft > 0;
 
   const isRemovedLoser = Boolean(donkeyPlayer?.removed);
@@ -531,15 +576,35 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
           </section>
         )}
 
-        {/* Section 20: Online 30-Second Rematch Panel */}
-        {isOnline && rematch && onlineRoom && (
+        {/* Online Room Seats & Capacity-Preserving Rematch Panel */}
+        {isOnline && onlineRoom && (
           <section
-            aria-label="Rematch invitation"
-            className="rounded-3xl bg-[#FFF6E0] border border-[#E5B84B] p-5 space-y-4"
+            aria-label="Room seats and rematch status"
+            data-testid="online-rematch-panel"
+            className={`rounded-3xl border p-5 space-y-4 ${
+              rematch
+                ? 'bg-[#FFF6E0] border-[#E5B84B]'
+                : 'bg-[#F4ECE0] border-[#E2D6C4]'
+            }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-[#3A2B09]">Rematch Invitation</h2>
-              {rematchSecondsLeft !== null && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-display text-lg font-bold text-[#261E18]">
+                  {rematch ? 'Rematch Invitation' : 'Room Seats & Rematch'}
+                </h2>
+                <p className="text-xs text-[#6E6052] tabular-nums">
+                  Room <span className="font-mono font-bold text-[#261E18]">{onlineRoom.roomCode}</span>
+                  {' · '}
+                  {onlineRoom.seats.length}/{onlineRoom.capacity} Seats
+                  {missingHumanSeats.length > 0 && (
+                    <span className="text-[#9A5B00] font-semibold">
+                      {' · '}
+                      {missingHumanSeats.length} waiting to rejoin
+                    </span>
+                  )}
+                </p>
+              </div>
+              {rematch && rematchSecondsLeft !== null && (
                 <span
                   role="status"
                   aria-live="polite"
@@ -551,52 +616,223 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               )}
             </div>
 
-            {/* Individual player votes */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {/* Seated players + Waiting to Rejoin status + Host-only explicit controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {onlineRoom.seats.map((seat) => {
-                const vote = rematch.votes[seat.playerId] ?? 'pending';
+                const isWaitingRejoin = seat.type === 'human' && !seat.connected;
+                const vote = rematch
+                  ? isWaitingRejoin
+                    ? 'waiting_rejoin'
+                    : rematch.votes[seat.playerId] ?? 'pending'
+                  : null;
+                const isSeatHost =
+                  onlineRoom.hostPlayerId === seat.playerId ||
+                  onlineRoom.suspendedHostId === seat.playerId;
+                const canHostManageSeat =
+                  isHumanHost && seat.playerId !== onlineRoom.yourPlayerId;
+
                 return (
                   <div
                     key={seat.playerId}
-                    className="min-w-0 rounded-xl bg-white/80 border border-[#E7D4A3] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    data-testid={`results-seat-${seat.playerId}`}
+                    data-seat-status={isWaitingRejoin ? 'waiting_rejoin' : vote ?? 'connected'}
+                    className={`min-w-0 rounded-2xl border px-3 py-2.5 flex flex-col gap-2 text-xs ${
+                      isWaitingRejoin
+                        ? 'bg-[#FFF8EB] border-[#E5B84B]'
+                        : 'bg-white/85 border-[#E2D6C4]'
+                    }`}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <PlayerAvatar
-                        name={seat.name}
-                        type={seat.type}
-                        avatarColor={seat.avatarColor}
-                        botAvatarId={seat.botAvatarId}
-                        playerId={seat.playerId}
-                        size="xs"
-                        animated={false}
-                      />
-                      <span className="font-semibold text-[#261E18] truncate">{seat.name}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <PlayerAvatar
+                          name={seat.name}
+                          type={seat.type}
+                          avatarColor={seat.avatarColor}
+                          avatarId={seat.avatarId ?? seat.botAvatarId}
+                          botAvatarId={seat.botAvatarId}
+                          playerId={seat.playerId}
+                          size="xs"
+                          disconnected={isWaitingRejoin}
+                          animated={false}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-[#261E18] truncate">{seat.name}</span>
+                            {seat.playerId === onlineRoom.yourPlayerId && (
+                              <span className="text-[10px] font-bold text-[#365B40] shrink-0">
+                                (You)
+                              </span>
+                            )}
+                            {isSeatHost && (
+                              <span className="text-[10px] font-bold text-[#D95732] shrink-0">
+                                Host
+                              </span>
+                            )}
+                            {seat.type === 'bot' && (
+                              <span className="text-[10px] font-semibold text-[#6E6052] shrink-0">
+                                Bot
+                              </span>
+                            )}
+                          </div>
+                          {isWaitingRejoin && (
+                            <p className="text-[11px] text-[#9A5B00] font-medium">
+                              {seat.presence === 'away_home'
+                                ? 'On Home screen · Seat reserved'
+                                : 'Disconnected · Seat reserved'}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <span
+                        className={`font-bold shrink-0 inline-flex items-center gap-1 ${
+                          isWaitingRejoin
+                            ? 'text-[#9A5B00]'
+                            : vote === 'accepted'
+                              ? 'text-[#2E6340]'
+                              : vote === 'declined'
+                                ? 'text-[#B92D14]'
+                                : vote === 'pending'
+                                  ? 'text-[#8C6D23]'
+                                  : 'text-[#365B40]'
+                        }`}
+                      >
+                        {isWaitingRejoin ? (
+                          <>
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                            Waiting to Rejoin
+                          </>
+                        ) : vote === 'accepted' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            Ready
+                          </>
+                        ) : vote === 'declined' ? (
+                          <>
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            Declined
+                          </>
+                        ) : vote === 'pending' ? (
+                          <>
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                            Pending
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            Seated
+                          </>
+                        )}
+                      </span>
                     </div>
-                    <span
-                      className={`font-bold shrink-0 inline-flex items-center gap-1 ${
-                        vote === 'accepted'
-                          ? 'text-[#2E6340]'
-                          : vote === 'declined'
-                            ? 'text-[#B92D14]'
-                            : 'text-[#8C6D23]'
-                      }`}
-                    >
-                      {vote === 'accepted' ? (
-                        <Check className="w-3 h-3" aria-hidden="true" />
-                      ) : vote === 'declined' ? (
-                        <X className="w-3 h-3" aria-hidden="true" />
-                      ) : (
-                        <Clock className="w-3 h-3" aria-hidden="true" />
-                      )}
-                      {vote === 'accepted' ? 'In' : vote === 'declined' ? 'Out' : 'Waiting'}
-                    </span>
+
+                    {/* Host-only explicit controls for missing / non-host seats (confirmation required) */}
+                    {canHostManageSeat && (isWaitingRejoin || vote === 'declined' || seat.type === 'bot') && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#EAE0CF]">
+                        {seat.type === 'human' && onOnlineReplaceSeatWithBot && (
+                          <button
+                            type="button"
+                            data-testid={`host-replace-bot-${seat.playerId}`}
+                            disabled={isOnlineDisconnected}
+                            onClick={() => setConfirmHostAction({ kind: 'replace_bot', seat })}
+                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#EBF5EE] hover:bg-[#DFF0E4] border border-[#9DC6A9] text-[11px] font-bold text-[#1E4A2C] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <Bot className="w-3 h-3" aria-hidden="true" />
+                            Replace with Bot
+                          </button>
+                        )}
+                        {onOnlineRemoveSeat && (
+                          <button
+                            type="button"
+                            data-testid={`host-remove-seat-${seat.playerId}`}
+                            disabled={isOnlineDisconnected}
+                            onClick={() => setConfirmHostAction({ kind: 'remove', seat })}
+                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#FEECE8] hover:bg-[#FCDCD5] border border-[#E59887] text-[11px] font-bold text-[#8F2811] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <UserMinus className="w-3 h-3" aria-hidden="true" />
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
+
+              {/* Show open seat placeholders when a player permanently left or was explicitly removed */}
+              {Array.from({ length: openSeatCount }, (_, idx) => (
+                <div
+                  key={`open-seat-${idx}`}
+                  className="rounded-2xl border border-dashed border-[#CDBFA9] bg-[#FAF5ED]/75 px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-[#736456]"
+                >
+                  <span className="font-semibold">Open Seat #{onlineRoom.seats.length + idx + 1}</span>
+                  {isHumanHost && onOnlineAddBot ? (
+                    <button
+                      type="button"
+                      data-testid="host-add-bot-results"
+                      disabled={isOnlineDisconnected}
+                      onClick={onOnlineAddBot}
+                      className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#365B40] hover:bg-[#2C4C35] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <UserPlus className="w-3 h-3" aria-hidden="true" />
+                      Add Bot
+                    </button>
+                  ) : (
+                    <span className="text-[11px]">Awaiting host</span>
+                  )}
+                </div>
+              ))}
             </div>
 
-            {/* Respond buttons for invited players */}
-            {myVote === 'pending' && isRematchWindowOpen && (
+            {/* Host-only explicit room size control (never reduced automatically) */}
+            {isHumanHost && onOnlineUpdateCapacity && (
+              <div className="pt-2 border-t border-[#E2D6C4] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#5C4E41]">
+                  Room Size (Host Only):{' '}
+                  <strong className="text-[#261E18]">{onlineRoom.capacity} players</strong>
+                </span>
+                <div className="flex items-center gap-1">
+                  {[2, 3, 4, 5, 6].map((sizeOption) => {
+                    const isCurrent = sizeOption === onlineRoom.capacity;
+                    const disabled =
+                      isOnlineDisconnected ||
+                      isCurrent ||
+                      sizeOption < onlineRoom.seats.length;
+                    return (
+                      <button
+                        key={sizeOption}
+                        type="button"
+                        data-testid={`host-capacity-btn-${sizeOption}`}
+                        disabled={disabled}
+                        onClick={() =>
+                          setConfirmHostAction({
+                            kind: 'change_capacity',
+                            targetCapacity: sizeOption,
+                          })
+                        }
+                        title={
+                          sizeOption < onlineRoom.seats.length
+                            ? `Remove a player before changing to ${sizeOption} players`
+                            : `Change room to ${sizeOption} players`
+                        }
+                        className={`min-w-[30px] min-h-[30px] px-2 rounded-lg font-mono font-bold text-xs transition-colors ${
+                          isCurrent
+                            ? 'bg-[#261E18] text-[#FAF5ED]'
+                            : disabled
+                              ? 'bg-[#E9DFCE] text-[#A29382] cursor-not-allowed'
+                              : 'bg-white hover:bg-[#EFE6D8] border border-[#D8CBB8] text-[#261E18] cursor-pointer'
+                        }`}
+                      >
+                        {sizeOption}P
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Respond buttons for invited players during active rematch */}
+            {rematch && myVote === 'pending' && isRematchWindowOpen && (
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
@@ -619,17 +855,31 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               </div>
             )}
 
-            {/* Host start rematch button (allows smaller group >= 2 per Section 20) */}
-            {onlineRoom.hostPlayerId === onlineRoom.yourPlayerId && (
-              <button
-                type="button"
-                disabled={acceptedCount < 2 || isOnlineDisconnected}
-                onClick={onOnlineStartRematch}
-                className="w-full min-h-[48px] rounded-full btn-orange-3d font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                Start Rematch with {acceptedCount} Accepted Players
-              </button>
+            {/* Host start rematch button — strictly disabled until ALL required seats are ready */}
+            {rematch && onlineRoom.hostPlayerId === onlineRoom.yourPlayerId && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  data-testid="start-rematch-btn"
+                  disabled={!allSeatsReadyForRematch || isOnlineDisconnected}
+                  onClick={onOnlineStartRematch}
+                  className="w-full min-h-[48px] rounded-full btn-orange-3d font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  {allSeatsReadyForRematch
+                    ? `Start ${onlineRoom.capacity}-Player Rematch`
+                    : missingHumanSeats.length > 0
+                      ? `Waiting for ${missingHumanSeats.map((s) => s.name).join(', ')} to Rejoin`
+                      : openSeatCount > 0
+                        ? `Fill ${openSeatCount} Open ${openSeatCount === 1 ? 'Seat' : 'Seats'} or Adjust Size`
+                        : `Waiting for All Players (${acceptedCount}/${onlineRoom.capacity} Ready)`}
+                </button>
+                {!allSeatsReadyForRematch && (
+                  <p className="text-center text-[11px] text-[#7A5B1F]">
+                    Room capacity ({onlineRoom.capacity} players) is preserved. All seats must be ready before starting, or the host can explicitly replace/remove a missing player or adjust room size.
+                  </p>
+                )}
+              </div>
             )}
           </section>
         )}
@@ -921,7 +1171,14 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
 
           <button
             type="button"
-            onClick={onMainMenu}
+            data-testid="results-home-btn"
+            onClick={() => {
+              if (isOnline && onlineRoom) {
+                setShowHomeConfirmModal(true);
+              } else {
+                onMainMenu();
+              }
+            }}
             className="min-h-[52px] px-6 py-3 rounded-full bg-[#EFE6D8] hover:bg-[#E5D9C6] border border-[#DDD1BE] text-[#261E18] font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Home className="w-4 h-4" />
@@ -938,6 +1195,157 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
           onOnlineTransferHost?.(targetPlayerId);
         }}
       />
+
+      {/* Online Results Home Navigation Confirmation Modal */}
+      {showHomeConfirmModal && isOnline && onlineRoom && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="results-home-confirm-title"
+          data-testid="results-home-confirm-modal"
+          onClick={() => setShowHomeConfirmModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[#FAF5ED] text-[#261E18] p-6 shadow-2xl border border-[#DFD3C1] space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#FFF4DC] border border-[#E7C67A] flex items-center justify-center text-[#9A5B00]">
+              <Home className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <div>
+              <h2
+                id="results-home-confirm-title"
+                className="font-display text-xl font-bold text-[#261E18]"
+              >
+                Return to Home?
+              </h2>
+              <p className="mt-2 text-sm text-[#5C4E41] leading-relaxed">
+                Going to Home will keep your seat reserved in Room{' '}
+                <span className="font-mono font-bold text-[#261E18]">{onlineRoom.roomCode}</span>{' '}
+                ({onlineRoom.capacity}-player room). You can tap{' '}
+                <strong className="text-[#261E18]">Rejoin Room</strong> from the Home screen to
+                come back for the rematch.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="results-confirm-go-home"
+                onClick={() => {
+                  setShowHomeConfirmModal(false);
+                  if (onOnlineNavigateHome) {
+                    onOnlineNavigateHome();
+                  } else {
+                    onMainMenu();
+                  }
+                }}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#365B40] hover:bg-[#2C4C35] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Home className="w-4 h-4" aria-hidden="true" />
+                Go to Home (Keep My Seat)
+              </button>
+
+              <button
+                type="button"
+                data-testid="results-confirm-leave-permanently"
+                onClick={() => {
+                  setShowHomeConfirmModal(false);
+                  if (onOnlineLeaveRoomPermanently) {
+                    onOnlineLeaveRoomPermanently();
+                  } else {
+                    onMainMenu();
+                  }
+                }}
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#FEECE8] hover:bg-[#FCDCD5] border border-[#E59887] text-[#8F2811] font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+                Leave Room Permanently
+              </button>
+
+              <button
+                type="button"
+                data-testid="results-confirm-stay"
+                onClick={() => setShowHomeConfirmModal(false)}
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#EFE6D8] hover:bg-[#E5D9C6] text-[#261E18] font-semibold text-sm cursor-pointer"
+              >
+                Stay in Room
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Host-only Explicit Seat Removal / Bot Replacement / Capacity Change Confirmation Modal */}
+      {confirmHostAction && isOnline && onlineRoom && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="host-action-confirm-title"
+          data-testid="host-action-confirm-modal"
+          onClick={() => setConfirmHostAction(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[#FAF5ED] text-[#261E18] p-6 shadow-2xl border border-[#DFD3C1] space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2
+              id="host-action-confirm-title"
+              className="font-display text-xl font-bold text-[#261E18]"
+            >
+              {confirmHostAction.kind === 'remove'
+                ? `Remove ${confirmHostAction.seat.name}?`
+                : confirmHostAction.kind === 'replace_bot'
+                  ? `Replace ${confirmHostAction.seat.name} with a Bot?`
+                  : `Change Room Size to ${confirmHostAction.targetCapacity} Players?`}
+            </h2>
+            <p className="text-sm text-[#5C4E41] leading-relaxed">
+              {confirmHostAction.kind === 'remove'
+                ? `${confirmHostAction.seat.name} will be permanently removed from Room ${onlineRoom.roomCode}. Room size remains ${onlineRoom.capacity} until you add a bot or explicitly change the player count.`
+                : confirmHostAction.kind === 'replace_bot'
+                  ? `${confirmHostAction.seat.name}'s seat will be filled by an AI bot so you can start a ${onlineRoom.capacity}-player rematch right away.`
+                  : `Room ${onlineRoom.roomCode} capacity will change from ${onlineRoom.capacity} to ${confirmHostAction.targetCapacity} players for the next game.`}
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmHostAction(null)}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EFE6D8] hover:bg-[#E5D9C6] text-[#261E18] font-semibold text-sm cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="host-action-confirm-submit"
+                onClick={() => {
+                  const action = confirmHostAction;
+                  setConfirmHostAction(null);
+                  if (action.kind === 'remove') {
+                    onOnlineRemoveSeat?.(action.seat.playerId);
+                  } else if (action.kind === 'replace_bot') {
+                    onOnlineReplaceSeatWithBot?.(action.seat.playerId);
+                  } else {
+                    onOnlineUpdateCapacity?.(action.targetCapacity);
+                  }
+                }}
+                className={`min-h-[44px] px-5 py-2 rounded-xl font-bold text-sm text-white cursor-pointer ${
+                  confirmHostAction.kind === 'remove'
+                    ? 'bg-[#B92D14] hover:bg-[#9D2510]'
+                    : 'bg-[#365B40] hover:bg-[#2C4C35]'
+                }`}
+              >
+                {confirmHostAction.kind === 'remove'
+                  ? 'Confirm Removal'
+                  : confirmHostAction.kind === 'replace_bot'
+                    ? 'Replace with Bot'
+                    : `Set to ${confirmHostAction.targetCapacity} Players`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

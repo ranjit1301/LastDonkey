@@ -169,7 +169,7 @@ describe('RoomManager — Multiplayer Rooms, Invitations, Host Ownership & Remat
     assert.equal(closedRooms[0].roomCode, created.room.roomCode);
   });
 
-  it('sanitizes hidden opponent cards in ClientRoomState and supports smaller-group rematch', () => {
+  it('sanitizes hidden opponent cards in ClientRoomState and requires host approval before changing capacity for rematch', () => {
     const { manager } = createTestManager();
     activeManager = manager;
 
@@ -192,7 +192,7 @@ describe('RoomManager — Multiplayer Rooms, Invitations, Host Ownership & Remat
     assert.equal(oppPlayer.hand.length, 0); // Hidden cards strictly stripped!
     assert.ok(oppPlayer.cardCount >= 17);
 
-    // Simulate finished game to test 2-of-3 smaller-group rematch
+    // Simulate finished game: P3 declining must NOT auto-shrink capacity or allow starting a 2P game
     created.room.status = 'finished';
     created.room.gameState!.phase = 'finished';
 
@@ -201,9 +201,16 @@ describe('RoomManager — Multiplayer Rooms, Invitations, Host Ownership & Remat
     assert.equal(manager.respondRematch(created.room.roomCode, p2.playerId, true).ok, true);
     assert.equal(manager.respondRematch(created.room.roomCode, p3.playerId, false).ok, true);
 
+    assert.equal(manager.startAcceptedRematch(created.room.roomCode, created.playerId).ok, false);
+    assert.equal(created.room.capacity, 3);
+
+    // Only after explicit host removal + capacity change can a 2-player rematch start
+    assert.equal(manager.removeSeat(created.room.roomCode, created.playerId, p3.playerId).ok, true);
+    assert.equal(manager.updateRoomCapacity(created.room.roomCode, created.playerId, 2).ok, true);
     const startRm = manager.startAcceptedRematch(created.room.roomCode, created.playerId);
     assert.equal(startRm.ok, true);
     assert.equal(created.room.seats.length, 2);
+    assert.equal(created.room.capacity, 2);
     assert.equal(created.room.status, 'playing');
   });
 
@@ -407,8 +414,9 @@ describe('Phase 1 — RoomManager Reliability, Validation, Cleanup & Edge Cases'
     assert.equal(rm.ok, true);
     assert.equal(room.rematch?.votes[kiran.id], 'pending');
 
-    // Kiran accepts rematch and joins the next game
+    // Kiran and Meera both accept rematch -> all 3 seats join the next game
     assert.equal(manager.respondRematch(room.roomCode, kiran.id, true).ok, true);
+    assert.equal(manager.respondRematch(room.roomCode, p3.playerId, true).ok, true);
     assert.equal(manager.startAcceptedRematch(room.roomCode, created.playerId).ok, true);
     assert.equal(room.status, 'playing');
     assert.ok(room.seats.some((s) => s.playerId === kiran.id));
@@ -1259,8 +1267,8 @@ describe('Phase 3 Batch 1 — AUD-002: Timer-Off Mid-Turn Disconnect Deadlock Fi
   });
 });
 
-describe('Phase 3 Batch 1 — AUD-003: Smaller-Group Rematch Player Detachment', () => {
-  it('detaches excluded players over WS with left_room, revokes tokens, prevents leaked updates, and lets them create/join another room', async () => {
+describe('Phase 3 Batch 1 — AUD-003: Host-Approved Seat Removal & Capacity Change Before Rematch', () => {
+  it('blocks automatic smaller rematch when P3 declines, and only starts a 2-player rematch after explicit host removal + capacity update (revoking P3 token cleanly)', async () => {
     const runtime = createMultiplayerRuntime({
       roomManagerOptions: { cleanupIntervalMs: 0, botDelayMs: 5000 },
       heartbeatIntervalMs: 0,
@@ -1305,27 +1313,50 @@ describe('Phase 3 Batch 1 — AUD-003: Smaller-Group Rematch Player Detachment',
       internalRoom.status = 'finished';
       internalRoom.gameState!.phase = 'finished';
 
-      // Host initiates rematch -> P2 accepts, P3 declines -> Host starts 2-player rematch
+      // Host initiates rematch -> P2 accepts, P3 declines -> rematch_start MUST be blocked (no silent shrink!)
       c1.send({ type: 'rematch_request' });
       await c2.waitFor('room_state', (m) => Boolean(m.room.rematch));
       c2.send({ type: 'rematch_respond', accept: true });
       c3.send({ type: 'rematch_respond', accept: false });
-      await c1.waitFor(
+      const beforeBlock = await c1.waitFor(
         'room_state',
         (m) =>
           m.room.rematch?.votes[sess2.playerId] === 'accepted' &&
           m.room.rematch?.votes[sess3.playerId] === 'declined'
       );
+      assert.equal(beforeBlock.room.capacity, 3);
+      assert.equal(beforeBlock.room.rematch?.readyToStart, false);
 
       c1.send({ type: 'rematch_start' });
+      const blockedErr = await c1.waitFor('error');
+      assert.match(blockedErr.message, /waiting for all 3 players/i);
+      assert.equal(internalRoom.capacity, 3);
+      assert.equal(internalRoom.seats.length, 3);
 
-      // P3 immediately receives left_room with "A rematch started without you."
+      // Host explicitly removes P3 -> P3 receives left_room ('kicked'), capacity STILL stays 3 until host changes it!
+      c1.send({ type: 'remove_seat', targetPlayerId: sess3.playerId });
       const detachedMsg = await c3.waitFor('left_room');
-      assert.equal(detachedMsg.reason, 'left');
-      assert.match(detachedMsg.message ?? '', /rematch started without you/i);
+      assert.equal(detachedMsg.reason, 'kicked');
       const c3RoomStatesAfterDetach = c3.messages.filter((m) => m.type === 'room_state').length;
 
-      // Accepted players Host & P2 both receive new playing state with 2 seats
+      const afterRemove = await c1.waitFor(
+        'room_state',
+        (m) => m.room.status === 'finished' && m.room.seats.length === 2
+      );
+      assert.equal(afterRemove.room.capacity, 3);
+      assert.equal(afterRemove.room.rematch?.readyToStart, false);
+
+      // Host explicitly reduces room capacity to 2 -> NOW all 2 required seats are accepted and ready!
+      c1.send({ type: 'update_room_capacity', capacity: 2 });
+      const afterResize = await c1.waitFor(
+        'room_state',
+        (m) => m.room.capacity === 2 && m.room.rematch?.readyToStart === true
+      );
+      assert.equal(afterResize.room.capacity, 2);
+
+      // Host starts the 2-player rematch
+      c1.send({ type: 'rematch_start' });
+
       const hostNewGame = await c1.waitFor(
         'room_state',
         (m) => m.room.status === 'playing' && m.room.seats.length === 2
@@ -1337,8 +1368,7 @@ describe('Phase 3 Batch 1 — AUD-003: Smaller-Group Rematch Player Detachment',
       assert.equal(hostNewGame.room.seats.some((s) => s.playerId === sess3.playerId), false);
       assert.equal(p2NewGame.room.seats.length, 2);
 
-      // P3 never received the new 2-player rematch room_state and receives zero further updates
-      // when Host/P2 play a card in the new game
+      // P3 receives zero further updates when Host/P2 play a card in the new game
       const leaderId = hostNewGame.room.gameState!.currentTurnPlayerId!;
       const leaderWs = leaderId === sess1.playerId ? c1 : c2;
       leaderWs.send({ type: 'play_card', cardId: ACE_OF_SPADES_ID });
@@ -1369,7 +1399,7 @@ describe('Phase 3 Batch 1 — AUD-003: Smaller-Group Rematch Player Detachment',
       const reconnErr = await c3ReconnectAttempt.waitFor('error');
       assert.equal(reconnErr.code, 'SESSION_INVALID');
 
-      // P3's original socket is cleanly detached and can immediately create a new room!
+      // P3's original socket is cleanly detached and can immediately create a new room
       c3.send({
         type: 'create_room',
         playerName: 'Player3',
@@ -1451,14 +1481,16 @@ describe('Phase 3 Batch 1 — AUD-004: Rematch State, Vote Lifecycle & Retry Gua
     const room = manager.getRoom(created.room.roomCode)!;
     room.status = 'finished';
 
-    // Request rematch, P2 accepts, P3 leaves room -> P3's vote must be removed cleanly
+    // Request rematch, P2 accepts -> readyToStart MUST remain false while P3 has not accepted!
     assert.equal(manager.requestRematch(room.roomCode, created.playerId).ok, true);
     assert.equal(manager.respondRematch(room.roomCode, p2.playerId, true).ok, true);
-    assert.equal(room.rematch!.readyToStart, true);
+    assert.equal(room.rematch!.readyToStart, false);
 
+    // P3 leaves permanently -> P3's vote is removed cleanly, capacity stays 3, readyToStart stays false!
     assert.equal(manager.leaveRoom(room.roomCode, p3.playerId).ok, true);
     assert.equal(p3.playerId in room.rematch!.votes, false);
-    assert.equal(room.rematch!.readyToStart, true);
+    assert.equal(room.capacity, 3);
+    assert.equal(room.rematch!.readyToStart, false);
 
     // Late vote after expiresAt MUST be rejected
     room.rematch!.expiresAt = Date.now() - 10;
@@ -1511,7 +1543,7 @@ describe('Phase 3 Batch 1 — AUD-004: Rematch State, Vote Lifecycle & Retry Gua
 });
 
 describe('Phase 3 Batch 1 — AUD-005: Host & Player Disconnect During Active Rematch', () => {
-  it('excludes disconnected host from rematch, marks vote declined, and starts 2-player rematch under AI Host once remaining players respond', () => {
+  it('preserves disconnected host seat as waiting_rejoin and prevents AI Host from starting a smaller 2-player rematch', () => {
     const detached: Array<{ roomCode: string; playerId: string; reason: string }> = [];
     const manager = new RoomManager(
       {
@@ -1547,20 +1579,36 @@ describe('Phase 3 Batch 1 — AUD-005: Host & Player Disconnect During Active Re
 
     manager.handleDisconnect(room.roomCode, created.playerId);
     assert.equal(room.aiHostActive, true);
-    assert.equal(room.rematch!.votes[created.playerId], 'declined');
-    assert.equal(room.rematch!.readyToStart, false); // Only P2 accepted now
+    assert.equal(room.suspendedHostId, created.playerId);
+    assert.equal(room.capacity, 3);
+    assert.equal(room.rematch!.votes[created.playerId], 'waiting_rejoin');
+    assert.equal(room.rematch!.readyToStart, false);
 
-    // P3 accepts -> AI Host finalizes immediately & starts 2-player game with ONLY P2 & P3!
+    // P3 accepts -> AI Host MUST NOT start a 2-player game or detach the host!
     assert.equal(manager.respondRematch(room.roomCode, p3.playerId, true).ok, true);
+    assert.equal(room.status, 'finished');
+    assert.equal(room.capacity, 3);
+    assert.equal(room.seats.length, 3);
+    assert.equal(room.seats.some((s) => s.playerId === created.playerId), true);
+    assert.equal(detached.length, 0);
+
+    // Host reconnects -> reclaims host seat & accepts -> full 3-player rematch starts!
+    const reconn = manager.reconnectPlayer(room.roomCode, created.sessionToken);
+    assert.equal(reconn.ok, true);
+    assert.equal(room.hostPlayerId, created.playerId);
+    assert.equal(room.aiHostActive, false);
+    assert.equal(room.rematch!.votes[created.playerId], 'pending');
+    assert.equal(manager.respondRematch(room.roomCode, created.playerId, true).ok, true);
+    assert.equal(room.rematch!.readyToStart, true);
+    assert.equal(manager.startAcceptedRematch(room.roomCode, created.playerId).ok, true);
     assert.equal(room.status, 'playing');
-    assert.equal(room.seats.length, 2);
-    assert.equal(room.seats.some((s) => s.playerId === created.playerId), false);
-    assert.equal(detached.some((d) => d.playerId === created.playerId), true);
+    assert.equal(room.seats.length, 3);
+    assert.equal(room.capacity, 3);
 
     manager.disposeAll();
   });
 
-  it('resets rematch to null if host disconnects leaving fewer than 2 eligible accepted players', () => {
+  it('keeps rematch waiting (rather than shrinking or discarding) when host disconnects in a 2-player room', () => {
     const { manager } = createTestManager({ rematchTimeoutMs: 10_000 });
     const created = manager.createRoom({
       playerName: 'Host',
@@ -1580,11 +1628,17 @@ describe('Phase 3 Batch 1 — AUD-005: Host & Player Disconnect During Active Re
 
     assert.equal(manager.requestRematch(room.roomCode, created.playerId).ok, true);
     assert.equal(manager.respondRematch(room.roomCode, p2.playerId, true).ok, true);
+    assert.equal(room.rematch!.readyToStart, true);
 
-    // Both accepted, then Host disconnects -> zero pending votes, only 1 connected accepted -> resets to null!
+    // Host disconnects -> seat & room preserved, host marked waiting_rejoin, rematch blocked until rejoin
     manager.handleDisconnect(room.roomCode, created.playerId);
     assert.equal(room.status, 'finished');
-    assert.equal(room.rematch, null);
+    assert.equal(room.capacity, 2);
+    assert.equal(room.seats.length, 2);
+    assert.notEqual(room.rematch, null);
+    assert.equal(room.rematch!.votes[created.playerId], 'waiting_rejoin');
+    assert.equal(room.rematch!.votes[p2.playerId], 'accepted');
+    assert.equal(room.rematch!.readyToStart, false);
 
     manager.disposeAll();
   });
@@ -1610,7 +1664,7 @@ describe('Phase 3 Batch 1 — AUD-005: Host & Player Disconnect During Active Re
 
     assert.equal(manager.requestRematch(room.roomCode, created.playerId).ok, true);
     manager.handleDisconnect(room.roomCode, created.playerId);
-    assert.equal(room.rematch!.votes[created.playerId], 'declined');
+    assert.equal(room.rematch!.votes[created.playerId], 'waiting_rejoin');
 
     // Host reconnects before expiration -> ownership restored & vote set to pending
     const reconn = manager.reconnectPlayer(room.roomCode, created.sessionToken);
@@ -3955,6 +4009,462 @@ describe('Direct "Make Host" Immediate Ownership Transfer & Real-Time Permission
     }
   });
 });
+
+describe('Rematch Seat Preservation, Home Navigation & Rejoin (2–6 Players)', () => {
+  it('3-player rematch: one player clicks Home on results, seat & capacity are preserved, rematch is blocked until they return and reclaim their exact seat', async () => {
+    const runtime = createMultiplayerRuntime({
+      roomManagerOptions: { cleanupIntervalMs: 0, botDelayMs: 5000, rematchTimeoutMs: 15_000 },
+      heartbeatIntervalMs: 0,
+    });
+    const server = http.createServer();
+    const wss = new WebSocketServer({ server, path: '/ws' });
+    runtime.attach(wss);
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+    const c1 = await openWsClient(wsUrl);
+    const c2 = await openWsClient(wsUrl);
+    const c3 = await openWsClient(wsUrl);
+    let c3Return: WsTestClient | null = null;
+
+    try {
+      c1.send({
+        type: 'create_room',
+        playerName: 'HostA',
+        capacity: 3,
+        visibility: 'private',
+        turnTimerSeconds: 0,
+      });
+      const s1 = await c1.waitFor('session_established');
+      await c1.waitFor('room_state');
+
+      c2.send({ type: 'join_room', roomCode: s1.roomCode, playerName: 'PlayerB' });
+      const s2 = await c2.waitFor('session_established');
+      await c2.waitFor('room_state');
+
+      c3.send({ type: 'join_room', roomCode: s1.roomCode, playerName: 'PlayerC' });
+      const s3 = await c3.waitFor('session_established');
+      await c3.waitFor('room_state');
+
+      c1.send({ type: 'start_game' });
+      await c1.waitFor('room_state', (m) => m.room.status === 'playing');
+      const liveRoom = runtime.roomManager.getRoom(s1.roomCode)!;
+      liveRoom.status = 'finished';
+      liveRoom.gameState!.phase = 'finished';
+
+      // Host initiates rematch and PlayerB accepts
+      c1.send({ type: 'rematch_request' });
+      await c2.waitFor('room_state', (m) => Boolean(m.room.rematch));
+      c2.send({ type: 'rematch_respond', accept: true });
+      await c1.waitFor('room_state', (m) => m.room.rematch?.votes[s2.playerId] === 'accepted');
+
+      // PlayerC accidentally clicks Home (sends navigate_home)
+      c3.send({ type: 'navigate_home' });
+      const navAck = await c3.waitFor('navigated_home');
+      assert.equal(navAck.roomCode, s1.roomCode);
+      assert.equal(navAck.capacity, 3);
+      assert.equal(navAck.seatCount, 3);
+      assert.equal(navAck.rematchActive, true);
+
+      // Host & PlayerB see capacity preserved at 3, PlayerC marked away_home / waiting_rejoin, and their own votes preserved
+      const awayView = await c1.waitFor(
+        'room_state',
+        (m) =>
+          m.room.seats.find((s) => s.playerId === s3.playerId)?.presence === 'away_home' &&
+          m.room.rematch?.votes[s3.playerId] === 'waiting_rejoin'
+      );
+      assert.equal(awayView.room.capacity, 3);
+      assert.equal(awayView.room.seats.length, 3);
+      assert.equal(awayView.room.rematch?.votes[s1.playerId], 'accepted');
+      assert.equal(awayView.room.rematch?.votes[s2.playerId], 'accepted');
+      assert.equal(awayView.room.rematch?.readyToStart, false);
+
+      // Server rejects rematch_start while PlayerC is away
+      c1.send({ type: 'rematch_start' });
+      const blocked = await c1.waitFor('error');
+      assert.match(blocked.message, /waiting for playerc to rejoin/i);
+      assert.equal(liveRoom.status, 'finished');
+      assert.equal(liveRoom.capacity, 3);
+
+      // Home screen Rejoin Room lookup confirms valid seat for PlayerC via sessionToken
+      const rejoinSummary = runtime.roomManager.getRejoinableRoomSummary(s1.roomCode, s3.sessionToken);
+      assert.equal(rejoinSummary.valid, true);
+      if (!rejoinSummary.valid) return;
+      assert.equal(rejoinSummary.roomCode, s1.roomCode);
+      assert.equal(rejoinSummary.capacity, 3);
+      assert.equal(rejoinSummary.seatCount, 3);
+      assert.equal(rejoinSummary.playerId, s3.playerId);
+
+      // PlayerC clicks Rejoin Room using existing authenticated sessionToken
+      c3Return = await openWsClient(wsUrl);
+      c3Return.send({
+        type: 'reconnect',
+        roomCode: s1.roomCode,
+        sessionToken: s3.sessionToken,
+      });
+      const rejoinedState = await c3Return.waitFor(
+        'room_state',
+        (m) => m.room.seats.find((s) => s.playerId === s3.playerId)?.presence === 'active'
+      );
+      assert.equal(rejoinedState.room.seats[2].playerId, s3.playerId);
+      assert.equal(rejoinedState.room.capacity, 3);
+      assert.equal(rejoinedState.room.rematch?.votes[s3.playerId], 'pending');
+      assert.equal(rejoinedState.room.rematch?.votes[s1.playerId], 'accepted');
+      assert.equal(rejoinedState.room.rematch?.votes[s2.playerId], 'accepted');
+
+      // PlayerC accepts rematch -> all 3 seats ready -> Host starts full 3-player rematch!
+      c3Return.send({ type: 'rematch_respond', accept: true });
+      await c1.waitFor('room_state', (m) => m.room.rematch?.readyToStart === true);
+
+      c1.send({ type: 'rematch_start' });
+      const [hGame, p2Game, p3Game] = await Promise.all([
+        c1.waitFor('room_state', (m) => m.room.status === 'playing'),
+        c2.waitFor('room_state', (m) => m.room.status === 'playing'),
+        c3Return.waitFor('room_state', (m) => m.room.status === 'playing'),
+      ]);
+      assert.equal(hGame.room.capacity, 3);
+      assert.equal(hGame.room.seats.length, 3);
+      assert.equal(p2Game.room.seats.length, 3);
+      assert.equal(p3Game.room.seats.length, 3);
+      assert.equal(p3Game.room.seats[2].playerId, s3.playerId);
+    } finally {
+      await c1.close();
+      await c2.close();
+      await c3.close();
+      if (c3Return) await c3Return.close();
+      runtime.dispose();
+      wss.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('host navigating Home from results suspends host cleanly, blocks smaller rematch, and restores host ownership on return', () => {
+    const { manager } = createTestManager({ rematchTimeoutMs: 10_000 });
+    const host = manager.createRoom({
+      playerName: 'HostQueen',
+      capacity: 3,
+      visibility: 'private',
+      turnTimerSeconds: 0,
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    const p2 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'Guest2' });
+    const p3 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'Guest3' });
+    assert.equal(p2.ok && p3.ok, true);
+    if (!p2.ok || !p3.ok) return;
+
+    const room = manager.getRoom(host.room.roomCode)!;
+    room.status = 'finished';
+    assert.equal(manager.requestRematch(room.roomCode, host.playerId).ok, true);
+    assert.equal(manager.respondRematch(room.roomCode, p2.playerId, true).ok, true);
+
+    // Host navigates Home temporarily
+    const navRes = manager.navigateHomeFromResults(room.roomCode, host.playerId);
+    assert.equal(navRes.ok, true);
+    assert.equal(room.capacity, 3);
+    assert.equal(room.seats.length, 3);
+    assert.equal(room.seats[0].presence, 'away_home');
+    assert.equal(room.seats[0].connected, false);
+    assert.equal(room.aiHostActive, true);
+    assert.equal(room.suspendedHostId, host.playerId);
+    assert.equal(room.rematch!.votes[host.playerId], 'waiting_rejoin');
+
+    // Guest3 accepts -> MUST NOT auto-start a 2-player game while host is away!
+    assert.equal(manager.respondRematch(room.roomCode, p3.playerId, true).ok, true);
+    assert.equal(room.status, 'finished');
+    assert.equal(room.capacity, 3);
+    assert.equal(room.rematch!.readyToStart, false);
+
+    // Rejoin summary confirms host status
+    const summary = manager.getRejoinableRoomSummary(room.roomCode, host.sessionToken);
+    assert.equal(summary.valid, true);
+    if (!summary.valid) return;
+    assert.equal(summary.isHost, true);
+
+    // Host returns -> reclaims original seat 0 AND host role
+    const reconn = manager.reconnectPlayer(room.roomCode, host.sessionToken);
+    assert.equal(reconn.ok, true);
+    assert.equal(room.hostPlayerId, host.playerId);
+    assert.equal(room.aiHostActive, false);
+    assert.equal(room.suspendedHostId, null);
+    assert.equal(room.seats[0].playerId, host.playerId);
+    assert.equal(room.seats[0].presence, 'active');
+    assert.equal(room.rematch!.votes[host.playerId], 'pending');
+
+    // Host accepts & starts 3-player rematch
+    assert.equal(manager.respondRematch(room.roomCode, host.playerId, true).ok, true);
+    assert.equal(room.rematch!.readyToStart, true);
+    assert.equal(manager.startAcceptedRematch(room.roomCode, host.playerId).ok, true);
+    assert.equal(room.status, 'playing');
+    assert.equal(room.seats.length, 3);
+    assert.equal(room.capacity, 3);
+
+    manager.disposeAll();
+  });
+
+  it('multiple players (including all 3 of 3) can temporarily navigate Home from results and return without closing the room or losing seats', () => {
+    const { manager, closedRooms } = createTestManager({ rematchTimeoutMs: 15_000 });
+    const p1 = manager.createRoom({
+      playerName: 'Alpha',
+      capacity: 3,
+      visibility: 'private',
+      turnTimerSeconds: 0,
+    });
+    assert.equal(p1.ok, true);
+    if (!p1.ok) return;
+
+    const p2 = manager.joinRoom({ roomCode: p1.room.roomCode, playerName: 'Beta' });
+    const p3 = manager.joinRoom({ roomCode: p1.room.roomCode, playerName: 'Gamma' });
+    assert.equal(p2.ok && p3.ok, true);
+    if (!p2.ok || !p3.ok) return;
+
+    const room = manager.getRoom(p1.room.roomCode)!;
+    room.status = 'finished';
+
+    // All three players navigate Home from the results screen
+    assert.equal(manager.navigateHomeFromResults(room.roomCode, p2.playerId).ok, true);
+    assert.equal(manager.navigateHomeFromResults(room.roomCode, p3.playerId).ok, true);
+    assert.equal(manager.navigateHomeFromResults(room.roomCode, p1.playerId).ok, true);
+
+    // Room must remain open with all 3 seats and capacity 3 preserved!
+    assert.equal(closedRooms.length, 0);
+    assert.ok(manager.getRoom(room.roomCode));
+    assert.equal(room.capacity, 3);
+    assert.equal(room.seats.length, 3);
+    assert.ok(room.seats.every((s) => s.presence === 'away_home' && !s.connected));
+
+    // All three players verify rejoinable summary and reclaim their exact seats in any order
+    assert.ok(manager.getRejoinableRoomSummary(room.roomCode, p3.sessionToken)?.valid);
+    assert.ok(manager.getRejoinableRoomSummary(room.roomCode, p1.sessionToken)?.valid);
+    assert.ok(manager.getRejoinableRoomSummary(room.roomCode, p2.sessionToken)?.valid);
+
+    assert.equal(manager.reconnectPlayer(room.roomCode, p3.sessionToken).ok, true);
+    assert.equal(manager.reconnectPlayer(room.roomCode, p1.sessionToken).ok, true);
+    assert.equal(manager.reconnectPlayer(room.roomCode, p2.sessionToken).ok, true);
+
+    assert.deepEqual(
+      room.seats.map((s) => s.playerId),
+      [p1.playerId, p2.playerId, p3.playerId]
+    );
+    assert.equal(room.hostPlayerId, p1.playerId);
+    assert.equal(room.aiHostActive, false);
+    assert.ok(room.seats.every((s) => s.presence === 'active' && s.connected));
+
+    // Now start rematch smoothly
+    assert.equal(manager.requestRematch(room.roomCode, p1.playerId).ok, true);
+    assert.equal(manager.respondRematch(room.roomCode, p2.playerId, true).ok, true);
+    assert.equal(manager.respondRematch(room.roomCode, p3.playerId, true).ok, true);
+    assert.equal(room.rematch!.readyToStart, true);
+    assert.equal(manager.startAcceptedRematch(room.roomCode, p1.playerId).ok, true);
+    assert.equal(room.status, 'playing');
+    assert.equal(room.seats.length, 3);
+
+    manager.disposeAll();
+  });
+
+  it('app closure / sudden disconnect during rematch preserves seat, never auto-starts a smaller game on timeout, and allows clean reconnection', async () => {
+    const { manager } = createTestManager({ rematchTimeoutMs: 60 });
+    const p1 = manager.createRoom({
+      playerName: 'HostOne',
+      capacity: 3,
+      visibility: 'private',
+      turnTimerSeconds: 0,
+    });
+    assert.equal(p1.ok, true);
+    if (!p1.ok) return;
+
+    const p2 = manager.joinRoom({ roomCode: p1.room.roomCode, playerName: 'Two' });
+    const p3 = manager.joinRoom({ roomCode: p1.room.roomCode, playerName: 'Three' });
+    assert.equal(p2.ok && p3.ok, true);
+    if (!p2.ok || !p3.ok) return;
+
+    const room = manager.getRoom(p1.room.roomCode)!;
+    room.status = 'finished';
+
+    assert.equal(manager.requestRematch(room.roomCode, p1.playerId).ok, true);
+    assert.equal(manager.respondRematch(room.roomCode, p2.playerId, true).ok, true);
+
+    // Player3's app closes suddenly -> socket disconnects
+    manager.handleDisconnect(room.roomCode, p3.playerId);
+    assert.equal(room.seats[2].presence, 'disconnected');
+    assert.equal(room.rematch!.votes[p3.playerId], 'waiting_rejoin');
+    assert.equal(room.rematch!.readyToStart, false);
+
+    // Wait past rematchTimeoutMs -> MUST reset rematch to null without shrinking capacity or starting a 2-player game!
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(room.status, 'finished');
+    assert.equal(room.capacity, 3);
+    assert.equal(room.seats.length, 3);
+    assert.equal(room.rematch, null);
+
+    // Player3 reopens app and reconnects with existing sessionToken
+    const reconn = manager.reconnectPlayer(room.roomCode, p3.sessionToken);
+    assert.equal(reconn.ok, true);
+    assert.equal(room.seats[2].playerId, p3.playerId);
+    assert.equal(room.seats[2].presence, 'active');
+
+    // Host requests a fresh rematch -> all 3 accept -> full 3-player game starts!
+    assert.equal(manager.requestRematch(room.roomCode, p1.playerId).ok, true);
+    assert.equal(manager.respondRematch(room.roomCode, p2.playerId, true).ok, true);
+    assert.equal(manager.respondRematch(room.roomCode, p3.playerId, true).ok, true);
+    assert.equal(manager.startAcceptedRematch(room.roomCode, p1.playerId).ok, true);
+    assert.equal(room.status, 'playing');
+    assert.equal(room.seats.length, 3);
+
+    manager.disposeAll();
+  });
+
+  it('enforces host-only explicit seat removal, bot replacement, and capacity changes, and rejects all non-host attempts', () => {
+    const kicked: Array<{ playerId: string; reason?: string }> = [];
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+        onPlayerKicked: (_code, playerId, reason) => kicked.push({ playerId, reason }),
+      },
+      { rematchTimeoutMs: 10_000, cleanupIntervalMs: 0, botDelayMs: 5000 }
+    );
+
+    const host = manager.createRoom({
+      playerName: 'Host',
+      capacity: 4,
+      visibility: 'private',
+      turnTimerSeconds: 0,
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    const p2 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'P2' });
+    const p3 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'P3' });
+    const p4 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'P4' });
+    assert.equal(p2.ok && p3.ok && p4.ok, true);
+    if (!p2.ok || !p3.ok || !p4.ok) return;
+
+    const room = manager.getRoom(host.room.roomCode)!;
+    room.status = 'finished';
+
+    // P3 & P4 navigate Home
+    assert.equal(manager.navigateHomeFromResults(room.roomCode, p3.playerId).ok, true);
+    assert.equal(manager.navigateHomeFromResults(room.roomCode, p4.playerId).ok, true);
+
+    assert.equal(manager.requestRematch(room.roomCode, host.playerId).ok, true);
+    assert.equal(manager.respondRematch(room.roomCode, p2.playerId, true).ok, true);
+
+    // Non-host P2 MUST be rejected on every seat/capacity management action
+    assert.equal(manager.removeSeat(room.roomCode, p2.playerId, p3.playerId).ok, false);
+    assert.equal(manager.replaceSeatWithBot(room.roomCode, p2.playerId, p3.playerId).ok, false);
+    assert.equal(manager.updateRoomCapacity(room.roomCode, p2.playerId, 3).ok, false);
+
+    // Capacity cannot be reduced below current seated count (4) or outside 2..6
+    const tooSmall = manager.updateRoomCapacity(room.roomCode, host.playerId, 3);
+    assert.equal(tooSmall.ok, false);
+    assert.equal(manager.updateRoomCapacity(room.roomCode, host.playerId, 1).ok, false);
+    assert.equal(manager.updateRoomCapacity(room.roomCode, host.playerId, 7).ok, false);
+
+    // Host replaces missing P3 with a bot -> preserves seat slot & capacity 4, revokes P3 token, bot auto-accepts!
+    const repRes = manager.replaceSeatWithBot(room.roomCode, host.playerId, p3.playerId);
+    assert.equal(repRes.ok, true);
+    assert.equal(room.capacity, 4);
+    assert.equal(room.seats.length, 4);
+    assert.equal(room.seats[2].type, 'bot');
+    assert.equal(room.rematch!.votes[room.seats[2].playerId], 'accepted');
+    assert.equal(kicked.some((d) => d.playerId === p3.playerId), true);
+    assert.equal(manager.reconnectPlayer(room.roomCode, p3.sessionToken).ok, false);
+    assert.equal(room.rematch!.readyToStart, false); // P4 is still away!
+
+    // Host explicitly removes missing P4 -> capacity STILL stays 4 (blocks start) until host explicitly resizes to 3
+    assert.equal(manager.removeSeat(room.roomCode, host.playerId, p4.playerId).ok, true);
+    assert.equal(room.capacity, 4);
+    assert.equal(room.seats.length, 3);
+    assert.equal(room.rematch!.readyToStart, false);
+    assert.equal(manager.startAcceptedRematch(room.roomCode, host.playerId).ok, false);
+
+    // Host explicitly changes room capacity to 3 -> now 3/3 seats (Host, P2, Bot) are ready!
+    assert.equal(manager.updateRoomCapacity(room.roomCode, host.playerId, 3).ok, true);
+    assert.equal(room.capacity, 3);
+    assert.equal(room.rematch!.readyToStart, true);
+
+    assert.equal(manager.startAcceptedRematch(room.roomCode, host.playerId).ok, true);
+    assert.equal(room.status, 'playing');
+    assert.equal(room.seats.length, 3);
+    assert.equal(room.capacity, 3);
+
+    manager.disposeAll();
+  });
+
+  it('preserves room capacity, blocks auto-shrink, and supports Home/Rejoin rematch across all multiplayer room sizes (2 to 6 players)', () => {
+    for (const capacity of [2, 3, 4, 5, 6] as const) {
+      const { manager } = createTestManager({ rematchTimeoutMs: 15_000 });
+      const host = manager.createRoom({
+        playerName: `Host${capacity}`,
+        capacity,
+        visibility: 'private',
+        turnTimerSeconds: 0,
+      });
+      assert.equal(host.ok, true, `Create room failed for size ${capacity}`);
+      if (!host.ok) continue;
+
+      const guests: Array<{ playerId: string; sessionToken: string }> = [];
+      for (let i = 2; i <= capacity; i++) {
+        const joined = manager.joinRoom({
+          roomCode: host.room.roomCode,
+          playerName: `Player${i}`,
+        });
+        assert.equal(joined.ok, true, `Join ${i}/${capacity} failed`);
+        if (joined.ok) {
+          guests.push({ playerId: joined.playerId, sessionToken: joined.sessionToken });
+        }
+      }
+
+      assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
+      const room = manager.getRoom(host.room.roomCode)!;
+      room.status = 'finished';
+      room.gameState!.phase = 'finished';
+
+      // Initiate rematch; all guests except the last accept, while the last guest navigates Home
+      assert.equal(manager.requestRematch(room.roomCode, host.playerId).ok, true);
+      for (let i = 0; i < guests.length - 1; i++) {
+        assert.equal(manager.respondRematch(room.roomCode, guests[i].playerId, true).ok, true);
+      }
+
+      const awayGuest = guests[guests.length - 1];
+      assert.equal(manager.navigateHomeFromResults(room.roomCode, awayGuest.playerId).ok, true);
+
+      // Capacity & seat count stay at exact N; rematch start is strictly blocked
+      assert.equal(room.capacity, capacity);
+      assert.equal(room.seats.length, capacity);
+      assert.equal(room.seats[capacity - 1].presence, 'away_home');
+      assert.equal(room.rematch!.votes[awayGuest.playerId], 'waiting_rejoin');
+      assert.equal(room.rematch!.readyToStart, false);
+      assert.equal(manager.startAcceptedRematch(room.roomCode, host.playerId).ok, false);
+
+      // Away guest returns to original seat index and accepts
+      const reconn = manager.reconnectPlayer(room.roomCode, awayGuest.sessionToken);
+      assert.equal(reconn.ok, true, `Reconnect failed for size ${capacity}`);
+      assert.equal(room.seats[capacity - 1].playerId, awayGuest.playerId);
+      assert.equal(room.seats[capacity - 1].presence, 'active');
+      assert.equal(manager.respondRematch(room.roomCode, awayGuest.playerId, true).ok, true);
+      assert.equal(room.rematch!.readyToStart, true);
+
+      // Full N-player rematch starts with exact 52-card conservation!
+      const startRes = manager.startAcceptedRematch(room.roomCode, host.playerId);
+      assert.equal(startRes.ok, true, `Rematch start failed for size ${capacity}`);
+      assert.equal(room.status, 'playing');
+      assert.equal(room.capacity, capacity);
+      assert.equal(room.seats.length, capacity);
+      const totalCards = room.gameState!.players.reduce((sum, p) => sum + p.hand.length, 0);
+      assert.equal(totalCards, 52, `52-card conservation failed for size ${capacity}`);
+
+      manager.disposeAll();
+    }
+  });
+});
+
 
 
 

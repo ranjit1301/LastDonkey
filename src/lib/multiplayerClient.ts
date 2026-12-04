@@ -4,7 +4,9 @@ import type {
   FinishedGameSnapshot,
   LeaveRoomReason,
   PublicRoomSummary,
+  RejoinableRoomSummary,
   RoomNotification,
+  RoomStatus,
   RoomVisibility,
   ServerMessage,
 } from '../server/roomTypes';
@@ -12,6 +14,7 @@ import { computeSessionFingerprint } from './multiTabSession';
 
 const SESSION_STORAGE_KEY = 'last_donkey_online_session_v1';
 const ANDROID_SESSION_BACKUP_KEY = 'last_donkey_android_session_v1';
+const AWAY_ON_HOME_KEY = 'last_donkey_away_on_home_room_v1';
 export const DEFAULT_CONNECT_TIMEOUT_MS = 8_000;
 export const DEFAULT_RECONNECT_ACK_TIMEOUT_MS = 8_000;
 export const DEFAULT_KEEPALIVE_INTERVAL_MS = 20_000;
@@ -26,6 +29,9 @@ const NON_QUEUEABLE_IN_ROOM_ACTIONS: ReadonlySet<ClientMessage['type']> = new Se
   'play_card',
   'add_bot',
   'remove_seat',
+  'replace_seat_with_bot',
+  'update_room_capacity',
+  'navigate_home',
   'update_avatar',
   'start_game',
   'cancel_room',
@@ -85,6 +91,15 @@ export interface MultiplayerCallbacks {
   onSessionSuperseded?: (info: { roomCode: string; message: string }) => void;
   onReconnected?: (roomCode: string) => void;
   onFinishGameAck?: (snapshot: FinishedGameSnapshot) => void;
+  onNavigatedHome?: (info: {
+    roomCode: string;
+    tableName: string;
+    capacity: number;
+    seatCount: number;
+    status: RoomStatus;
+    isHost: boolean;
+    rematchActive: boolean;
+  }) => void;
 }
 
 export interface MultiplayerClientOptions {
@@ -843,6 +858,22 @@ export class MultiplayerClient {
           }
           this.callbacks.onFinishGameAck?.(msg.snapshot);
           break;
+        case 'navigated_home':
+          this.clearReconnectAckTimer();
+          this.pendingQueue = [];
+          this.markAwayOnHome(msg.roomCode);
+          // Close socket cleanly WITHOUT wiping stored sessionToken so player can Rejoin Room!
+          this.closeSocketCleanly();
+          this.callbacks.onNavigatedHome?.({
+            roomCode: msg.roomCode,
+            tableName: msg.tableName,
+            capacity: msg.capacity,
+            seatCount: msg.seatCount,
+            status: msg.status,
+            isHost: msg.isHost,
+            rematchActive: msg.rematchActive,
+          });
+          break;
       }
     };
 
@@ -972,9 +1003,86 @@ export class MultiplayerClient {
     this.closeSocketCleanly();
   }
 
+  public markAwayOnHome(roomCode: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.sessionStorage?.setItem(AWAY_ON_HOME_KEY, roomCode.trim().toUpperCase());
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  public clearAwayOnHome(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.sessionStorage?.removeItem(AWAY_ON_HOME_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  public isAwayOnHomeFor(roomCode: string): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      const saved = window.sessionStorage?.getItem(AWAY_ON_HOME_KEY);
+      return Boolean(saved && saved === roomCode.trim().toUpperCase());
+    } catch {
+      return false;
+    }
+  }
+
+  public async checkStoredRejoinableRoom(): Promise<RejoinableRoomSummary | null> {
+    const stored = readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs);
+    if (!stored) return null;
+    try {
+      const res = await fetch('/api/rooms/session-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          roomCode: stored.roomCode,
+          sessionToken: stored.sessionToken,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as RejoinableRoomSummary | { valid: false };
+      if (data && data.valid === true) {
+        return data;
+      }
+      this.clearAwayOnHome();
+      this.clearSessionState();
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  public async leaveStoredSessionPermanently(): Promise<boolean> {
+    const stored = readStoredSession(this.persistAcrossReloads, this.androidSessionTtlMs);
+    this.clearAwayOnHome();
+    this.clearSessionState();
+    this.closeSocketCleanly();
+    if (!stored) return true;
+    try {
+      const res = await fetch('/api/rooms/leave-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          roomCode: stored.roomCode,
+          sessionToken: stored.sessionToken,
+        }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   public disconnect(options: { preserveStoredSession?: boolean } = {}): void {
     this.pausedForUnload = false;
     if (!options.preserveStoredSession) {
+      this.clearAwayOnHome();
       this.clearSessionState();
     } else {
       this.pendingQueue = [];

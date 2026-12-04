@@ -30,6 +30,7 @@ import type {
   FinishedGameStanding,
   PendingHostTransfer,
   PublicRoomSummary,
+  RejoinableRoomSummary,
   RematchState,
   RoomNotification,
   RoomSeat,
@@ -589,6 +590,7 @@ export class RoomManager {
       name: cleanName,
       type: 'human',
       connected: true,
+      presence: 'active',
       avatarColor: hostAvatar.accentColor,
       avatarId: hostAvatar.id,
       botAvatarId: hostAvatar.id,
@@ -691,6 +693,7 @@ export class RoomManager {
       name: cleanName,
       type: 'human',
       connected: true,
+      presence: 'active',
       avatarColor: assignedAvatar.accentColor,
       avatarId: assignedAvatar.id,
       botAvatarId: assignedAvatar.id,
@@ -785,6 +788,36 @@ export class RoomManager {
     return { ok: true, roomCode: room.roomCode, playerId };
   }
 
+  /**
+   * Read-only authenticated check for the Home screen "Rejoin Room" prompt.
+   * Verifies that a stored sessionToken still owns a live seat in an active/finished room.
+   */
+  public getRejoinableRoomSummary(
+    roomCode: string,
+    sessionToken: string
+  ): RejoinableRoomSummary | { valid: false } {
+    const cleanCode = roomCode.trim().toUpperCase();
+    if (!cleanCode || !sessionToken) return { valid: false };
+    const room = this.rooms.get(cleanCode);
+    if (!room || room.status === 'closed') return { valid: false };
+    const playerId = room.sessionTokens.get(sessionToken);
+    if (!playerId) return { valid: false };
+    const seat = room.seats.find((s) => s.playerId === playerId);
+    if (!seat) return { valid: false };
+    return {
+      valid: true,
+      roomCode: room.roomCode,
+      tableName: room.tableName,
+      capacity: room.capacity,
+      seatCount: room.seats.length,
+      status: room.status,
+      playerId,
+      playerName: seat.name,
+      isHost: room.hostPlayerId === playerId || room.suspendedHostId === playerId,
+      rematchActive: Boolean(room.rematch),
+    };
+  }
+
   public reconnectPlayer(
     roomCode: string,
     sessionToken: string
@@ -812,11 +845,13 @@ export class RoomManager {
     // but we STILL restore seat.connected = true so they receive state updates and are eligible for rematch!
     if (room.removedPlayerIds.has(playerId) && room.status === 'playing') {
       seat.connected = true;
+      seat.presence = 'active';
       this.sink.onRoomUpdated(room);
       return { ok: true, room, playerId, removedFromOngoingGame: true };
     }
 
     seat.connected = true;
+    seat.presence = 'active';
 
     if (room.gameState) {
       room.gameState = markPlayerConnection(room.gameState, playerId, true);
@@ -872,11 +907,12 @@ export class RoomManager {
       this.emitNote(room, 'info', `${seat.name} reconnected.`);
     }
 
-    // AUD-005: If reconnecting during an unexpired rematch window where they were marked declined
-    // due to disconnect, restore them to pending so they can respond before the window expires.
+    // Restore returning player's rematch vote from waiting_rejoin / declined to pending
+    // so they can confirm readiness after reclaiming their seat.
     if (room.status === 'finished' && room.rematch && Date.now() <= room.rematch.expiresAt) {
       if (
         !(playerId in room.rematch.votes) ||
+        room.rematch.votes[playerId] === 'waiting_rejoin' ||
         room.rematch.votes[playerId] === 'declined'
       ) {
         room.rematch.votes[playerId] = 'pending';
@@ -907,6 +943,7 @@ export class RoomManager {
     if (!seat || !seat.connected) return;
 
     seat.connected = false;
+    seat.presence = 'disconnected';
     this.touchRoom(room);
 
     // If player was already removed from ongoing game and was only spectating/waiting for rematch
@@ -973,7 +1010,9 @@ export class RoomManager {
         this.emitNote(
           room,
           'warning',
-          `Host ${seat.name} disconnected. AI Room Host has temporarily taken over room management.`
+          room.status === 'finished'
+            ? `Host ${seat.name} disconnected. Seat reserved — waiting to rejoin.`
+            : `Host ${seat.name} disconnected. AI Room Host has temporarily taken over room management.`
         );
       }
     } else if (room.status === 'waiting') {
@@ -981,7 +1020,7 @@ export class RoomManager {
     } else if (room.status === 'playing') {
       this.emitNote(room, 'warning', `${seat.name} disconnected. Game continues without pausing.`);
     } else {
-      this.emitNote(room, 'warning', `${seat.name} disconnected.`);
+      this.emitNote(room, 'warning', `${seat.name} disconnected. Seat reserved — waiting to rejoin.`);
     }
 
     // AUD-012: If zero connected humans remain in a waiting room, cancel any pending AI auto-start immediately
@@ -992,13 +1031,11 @@ export class RoomManager {
       this.cancelAiStartTimer(room);
     }
 
-    // AUD-005: Recalculate rematch eligibility when any player (including host) disconnects during rematch
+    // Results/Rematch protection: keep seat and room capacity intact, mark waiting_rejoin,
+    // and NEVER auto-start a smaller game when a player disconnects.
     if (room.status === 'finished' && room.rematch) {
+      room.rematch.votes[playerId] = 'waiting_rejoin';
       this.syncRematchVotesWithSeats(room);
-      if (room.aiHostActive && !this.hasPendingRematchVotes(room)) {
-        this.finalizeRematchWindow(room);
-        return;
-      }
       if (Date.now() > room.rematch.expiresAt && !room.rematch.readyToStart) {
         room.rematch = null;
       }
@@ -1025,7 +1062,97 @@ export class RoomManager {
   }
 
   /**
-   * Voluntary departure before game starts (or after game finishes).
+   * Temporary navigation to the Home screen from the finished/results phase.
+   * Preserves the player's seat, authenticated session token, room capacity, room code,
+   * and other players' rematch readiness so the player can seamlessly rejoin.
+   */
+  public navigateHomeFromResults(
+    roomCode: string,
+    playerId: string
+  ):
+    | {
+        ok: true;
+        roomCode: string;
+        tableName: string;
+        capacity: number;
+        seatCount: number;
+        status: RoomStatus;
+        isHost: boolean;
+        rematchActive: boolean;
+      }
+    | { ok: false; error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed') {
+      return { ok: false, error: 'Room not found.' };
+    }
+    if (room.status !== 'finished') {
+      return {
+        ok: false,
+        error: 'Temporary Home navigation is only available from the results screen.',
+      };
+    }
+
+    const seat = room.seats.find((s) => s.playerId === playerId && s.type === 'human');
+    if (!seat) {
+      return { ok: false, error: 'Seat not found in room.' };
+    }
+
+    seat.connected = false;
+    seat.presence = 'away_home';
+    this.touchRoom(room);
+
+    if (room.gameState) {
+      room.gameState = markPlayerConnection(room.gameState, playerId, false);
+    }
+
+    if (
+      room.pendingHostTransfer &&
+      (room.pendingHostTransfer.fromPlayerId === playerId ||
+        room.pendingHostTransfer.toPlayerId === playerId)
+    ) {
+      room.pendingHostTransfer = null;
+    }
+
+    const wasHost = room.hostPlayerId === playerId || room.suspendedHostId === playerId;
+    if (room.hostPlayerId === playerId) {
+      this.cancelHostGraceTimer(room);
+      room.suspendedHostId = playerId;
+      room.hostPlayerId = null;
+      room.aiHostActive = true;
+      this.emitNote(
+        room,
+        'info',
+        `Host ${seat.name} returned to Home. Seat reserved — waiting to rejoin.`
+      );
+    } else {
+      this.emitNote(
+        room,
+        'info',
+        `${seat.name} returned to Home. Seat reserved — waiting to rejoin.`
+      );
+    }
+
+    if (room.rematch) {
+      room.rematch.votes[playerId] = 'waiting_rejoin';
+      this.syncRematchVotesWithSeats(room);
+    }
+
+    this.sink.onRoomUpdated(room);
+
+    return {
+      ok: true,
+      roomCode: room.roomCode,
+      tableName: room.tableName,
+      capacity: room.capacity,
+      seatCount: room.seats.length,
+      status: room.status,
+      isHost: wasHost,
+      rematchActive: Boolean(room.rematch),
+    };
+  }
+
+  /**
+   * Intentional permanent departure before game starts (or after game finishes).
    * During an active game, use voluntaryExitInGame() instead!
    */
   public leaveRoom(
@@ -1084,15 +1211,20 @@ export class RoomManager {
       this.emitNote(room, 'info', `${leaving.name} left the room.`);
     }
 
-    // AUD-004 B: Remove departing player's vote from active rematch and reevaluate finalization
+    // Remove permanently departed player's vote from active rematch WITHOUT shrinking room capacity.
     if (room.status === 'finished' && room.rematch) {
       delete room.rematch.votes[playerId];
       this.syncRematchVotesWithSeats(room);
-      if (room.aiHostActive && !this.hasPendingRematchVotes(room)) {
+      if (room.seats.length < 2) {
+        if (room.rematchTimer) {
+          clearTimeout(room.rematchTimer);
+          room.rematchTimer = undefined;
+        }
+        room.rematch = null;
+      } else if (room.aiHostActive && !this.hasPendingRematchVotes(room)) {
         this.finalizeRematchWindow(room);
         return { ok: true };
-      }
-      if (Date.now() > room.rematch.expiresAt && !room.rematch.readyToStart) {
+      } else if (Date.now() > room.rematch.expiresAt && !room.rematch.readyToStart) {
         room.rematch = null;
       }
     }
@@ -1131,8 +1263,8 @@ export class RoomManager {
 
   public addBot(roomCode: string, requesterId: string): { ok: true } | { ok: false; error: string } {
     const room = this.rooms.get(roomCode);
-    if (!room || room.status !== 'waiting') {
-      return { ok: false, error: 'Bots can only be added while waiting in the lobby.' };
+    if (!room || (room.status !== 'waiting' && room.status !== 'finished')) {
+      return { ok: false, error: 'Bots can only be added in the lobby or between games.' };
     }
     if (!this.isConnectedHost(room, requesterId)) {
       return { ok: false, error: 'Only the host can add bots.' };
@@ -1164,6 +1296,7 @@ export class RoomManager {
       name: botName,
       type: 'bot',
       connected: true,
+      presence: 'active',
       avatarColor: pickedAvatar.accentColor,
       avatarId: pickedAvatar.id,
       botAvatarId: pickedAvatar.id,
@@ -1177,7 +1310,18 @@ export class RoomManager {
       room.vacancyExpiresAt = null;
     }
 
-    this.emitNote(room, 'info', `${botName} joined the lobby.`);
+    if (room.status === 'finished' && room.rematch) {
+      room.rematch.votes[botId] = 'accepted';
+      this.syncRematchVotesWithSeats(room);
+    }
+
+    this.emitNote(
+      room,
+      'info',
+      room.status === 'finished'
+        ? `${botName} (Bot) joined the room for the rematch.`
+        : `${botName} joined the lobby.`
+    );
     this.sink.onRoomUpdated(room);
     return { ok: true };
   }
@@ -1188,18 +1332,18 @@ export class RoomManager {
     targetPlayerId: string
   ): { ok: true; kickedPlayerId: string; wasHuman: boolean } | { ok: false; error: string } {
     const room = this.rooms.get(roomCode);
-    if (!room || room.status !== 'waiting') {
-      return { ok: false, error: 'Players can only be removed before the game starts.' };
+    if (!room || (room.status !== 'waiting' && room.status !== 'finished')) {
+      return { ok: false, error: 'Players can only be removed in the lobby or between games.' };
     }
     if (!this.isConnectedHost(room, requesterId)) {
-      return { ok: false, error: 'Only the host can remove players from the lobby.' };
+      return { ok: false, error: 'Only the host can remove players from the room.' };
     }
     if (targetPlayerId === requesterId) {
       return { ok: false, error: 'Use Leave Room to exit yourself.' };
     }
 
     const idx = room.seats.findIndex((s) => s.playerId === targetPlayerId);
-    if (idx === -1) return { ok: false, error: 'Player not found in lobby.' };
+    if (idx === -1) return { ok: false, error: 'Player not found in room.' };
 
     const [removed] = room.seats.splice(idx, 1);
     this.revokePlayerTokens(room, targetPlayerId);
@@ -1214,17 +1358,178 @@ export class RoomManager {
       room.pendingHostTransfer = null;
     }
 
+    if (room.status === 'finished' && room.rematch) {
+      delete room.rematch.votes[targetPlayerId];
+      this.syncRematchVotesWithSeats(room);
+      if (room.seats.length < 2) {
+        if (room.rematchTimer) {
+          clearTimeout(room.rematchTimer);
+          room.rematchTimer = undefined;
+        }
+        room.rematch = null;
+      }
+    }
+
     if (removed.type === 'human') {
       this.sink.onPlayerKicked?.(
         room.roomCode,
         targetPlayerId,
-        'You were removed from the lobby by the host.'
+        room.status === 'finished'
+          ? 'You were removed from the room by the host.'
+          : 'You were removed from the lobby by the host.'
       );
     }
 
-    this.emitNote(room, 'info', `${removed.name} was removed from the lobby.`);
+    this.emitNote(
+      room,
+      'info',
+      room.status === 'finished'
+        ? `${removed.name} was removed from the room by the host.`
+        : `${removed.name} was removed from the lobby.`
+    );
     this.sink.onRoomUpdated(room);
     return { ok: true, kickedPlayerId: targetPlayerId, wasHuman: removed.type === 'human' };
+  }
+
+  /**
+   * Host-only explicit replacement of a human seat (typically away/disconnected on results)
+   * with an AI bot while preserving original room capacity and seat order.
+   */
+  public replaceSeatWithBot(
+    roomCode: string,
+    requesterId: string,
+    targetPlayerId: string
+  ): { ok: true; botId: string; replacedPlayerId: string } | { ok: false; error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || (room.status !== 'waiting' && room.status !== 'finished')) {
+      return {
+        ok: false,
+        error: 'Seats can only be replaced with bots in the lobby or between games.',
+      };
+    }
+    if (!this.isConnectedHost(room, requesterId)) {
+      return { ok: false, error: 'Only the host can replace a player with a bot.' };
+    }
+    if (targetPlayerId === requesterId) {
+      return { ok: false, error: 'You cannot replace yourself with a bot.' };
+    }
+
+    const idx = room.seats.findIndex((s) => s.playerId === targetPlayerId);
+    if (idx === -1) return { ok: false, error: 'Player not found in room.' };
+    const target = room.seats[idx];
+    if (target.type === 'bot') {
+      return { ok: false, error: 'That seat is already a bot.' };
+    }
+
+    const usedAvatarIds = room.seats
+      .filter((s) => s.playerId !== targetPlayerId)
+      .map((s) => s.avatarId ?? s.botAvatarId)
+      .filter((id): id is string => Boolean(id));
+    const usedNamesLower = new Set(
+      room.seats
+        .filter((s) => s.playerId !== targetPlayerId)
+        .map((s) => s.name.trim().toLowerCase())
+    );
+    const pickedAvatar = pickUniqueBotAvatar({
+      usedAvatarIds,
+      usedNames: usedNamesLower,
+      rng: this.opts.rng,
+    });
+
+    let botName = pickedAvatar.name;
+    if (usedNamesLower.has(botName.toLowerCase())) {
+      let suffix = idx + 1;
+      while (usedNamesLower.has(`${pickedAvatar.name.toLowerCase()} ${suffix}`)) suffix += 1;
+      botName = `${pickedAvatar.name} ${suffix}`;
+    }
+
+    const botId = `bot_${crypto.randomBytes(4).toString('hex')}`;
+    room.seats[idx] = {
+      playerId: botId,
+      name: botName,
+      type: 'bot',
+      connected: true,
+      presence: 'active',
+      avatarColor: pickedAvatar.accentColor,
+      avatarId: pickedAvatar.id,
+      botAvatarId: pickedAvatar.id,
+      joinedAt: Date.now(),
+    };
+
+    this.revokePlayerTokens(room, targetPlayerId);
+    this.cancelAiStartTimer(room);
+    if (
+      room.pendingHostTransfer &&
+      (room.pendingHostTransfer.fromPlayerId === targetPlayerId ||
+        room.pendingHostTransfer.toPlayerId === targetPlayerId)
+    ) {
+      room.pendingHostTransfer = null;
+    }
+
+    if (room.status === 'finished' && room.rematch) {
+      delete room.rematch.votes[targetPlayerId];
+      room.rematch.votes[botId] = 'accepted';
+      this.syncRematchVotesWithSeats(room);
+    }
+
+    this.touchRoom(room);
+
+    this.sink.onPlayerKicked?.(
+      room.roomCode,
+      targetPlayerId,
+      `You were replaced by ${botName} (Bot) by the host.`
+    );
+    this.emitNote(
+      room,
+      'info',
+      `Host replaced ${target.name} with ${botName} (Bot). Room capacity remains ${room.capacity}.`
+    );
+    this.sink.onRoomUpdated(room);
+    return { ok: true, botId, replacedPlayerId: targetPlayerId };
+  }
+
+  /**
+   * Host-only explicit room capacity change (2–6 players).
+   * Room capacity is NEVER reduced automatically; only the host may explicitly update it.
+   */
+  public updateRoomCapacity(
+    roomCode: string,
+    requesterId: string,
+    newCapacity: number
+  ): { ok: true; capacity: number } | { ok: false; error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || (room.status !== 'waiting' && room.status !== 'finished')) {
+      return {
+        ok: false,
+        error: 'Room player count can only be changed in the lobby or between games.',
+      };
+    }
+    if (!this.isConnectedHost(room, requesterId)) {
+      return { ok: false, error: 'Only the host can change the room player count.' };
+    }
+    if (!Number.isInteger(newCapacity) || newCapacity < 2 || newCapacity > 6) {
+      return { ok: false, error: 'Room capacity must be between 2 and 6 players.' };
+    }
+    if (newCapacity < room.seats.length) {
+      return {
+        ok: false,
+        error: `Remove a player before lowering room capacity below ${room.seats.length}.`,
+      };
+    }
+    if (newCapacity === room.capacity) {
+      return { ok: true, capacity: room.capacity };
+    }
+
+    room.capacity = newCapacity;
+    this.cancelAiStartTimer(room);
+    if (room.status === 'finished' && room.rematch) {
+      this.syncRematchVotesWithSeats(room);
+    }
+    this.touchRoom(room);
+
+    this.emitNote(room, 'info', `Host changed room size to ${newCapacity} players.`);
+    this.sink.onRoomUpdated(room);
+    return { ok: true, capacity: newCapacity };
   }
 
   public updateTurnTimer(
@@ -1549,28 +1854,9 @@ export class RoomManager {
     }
 
     const seatsToPlay = activeSeats ?? room.seats;
-    const acceptedIds = new Set(seatsToPlay.map((s) => s.playerId));
-    const excludedSeats = room.seats.filter((s) => !acceptedIds.has(s.playerId));
 
-    // AUD-003: Revoke tokens and detach players excluded from a smaller-group rematch
-    for (const excluded of excludedSeats) {
-      this.revokePlayerTokens(room, excluded.playerId);
-      if (
-        room.pendingHostTransfer &&
-        (room.pendingHostTransfer.fromPlayerId === excluded.playerId ||
-          room.pendingHostTransfer.toPlayerId === excluded.playerId)
-      ) {
-        room.pendingHostTransfer = null;
-      }
-      if (room.hostPlayerId === excluded.playerId || room.suspendedHostId === excluded.playerId) {
-        room.hostPlayerId = null;
-        room.suspendedHostId = null;
-        room.aiHostActive = true;
-      }
-    }
-
+    // Never automatically reduce room.capacity or detach seated players on game start.
     room.seats = seatsToPlay;
-    room.capacity = seatsToPlay.length;
     room.removedPlayerIds.clear();
     room.departedSafePlayerIds.clear();
     room.rematch = null;
@@ -1586,16 +1872,6 @@ export class RoomManager {
       }
     }
     this.touchRoom(room);
-
-    for (const excluded of excludedSeats) {
-      if (excluded.type === 'human') {
-        this.sink.onPlayerDetached?.(
-          room.roomCode,
-          excluded.playerId,
-          'A rematch started without you.'
-        );
-      }
-    }
 
     const playerConfigs: PlayerConfig[] = seatsToPlay.map((s) => {
       const resolvedAvatarId = s.avatarId ?? s.botAvatarId;
@@ -2165,18 +2441,30 @@ export class RoomManager {
   }
 
   // =========================================================================
-  // SECTION 20: REMATCH SYSTEM (30-SECOND RESPONSE WINDOW)
+  // SECTION 20: REMATCH SYSTEM (CAPACITY-PRESERVING & REJOIN-SAFE)
   // =========================================================================
-
-  private getEligibleRematchSeats(room: InternalRoom): RoomSeat[] {
-    return room.seats.filter((s) => s.type === 'bot' || s.connected);
-  }
 
   private getAcceptedEligibleRematchSeats(room: InternalRoom): RoomSeat[] {
     if (!room.rematch) return [];
     return room.seats.filter(
       (s) => (s.type === 'bot' || s.connected) && room.rematch?.votes[s.playerId] === 'accepted'
     );
+  }
+
+  private getMissingHumanSeats(room: InternalRoom): RoomSeat[] {
+    return room.seats.filter((s) => s.type === 'human' && !s.connected);
+  }
+
+  /**
+   * Rematch is strictly ready ONLY when all `room.capacity` required seats exist,
+   * every human seat is connected (no one away on Home or disconnected),
+   * and every seat has accepted. Never auto-reduces capacity.
+   */
+  private areAllRequiredSeatsReadyForRematch(room: InternalRoom): boolean {
+    if (!room.rematch) return false;
+    if (room.seats.length !== room.capacity) return false;
+    if (this.getMissingHumanSeats(room).length > 0) return false;
+    return room.seats.every((s) => room.rematch?.votes[s.playerId] === 'accepted');
   }
 
   private syncRematchVotesWithSeats(room: InternalRoom): void {
@@ -2188,11 +2476,15 @@ export class RoomManager {
       }
     }
     for (const seat of room.seats) {
-      if (seat.type === 'human' && !seat.connected) {
-        room.rematch.votes[seat.playerId] = 'declined';
+      if (seat.type === 'bot') {
+        room.rematch.votes[seat.playerId] = 'accepted';
+      } else if (!seat.connected) {
+        room.rematch.votes[seat.playerId] = 'waiting_rejoin';
+      } else if (!(seat.playerId in room.rematch.votes)) {
+        room.rematch.votes[seat.playerId] = 'pending';
       }
     }
-    room.rematch.readyToStart = this.getAcceptedEligibleRematchSeats(room).length >= 2;
+    room.rematch.readyToStart = this.areAllRequiredSeatsReadyForRematch(room);
   }
 
   private hasPendingRematchVotes(room: InternalRoom): boolean {
@@ -2218,14 +2510,13 @@ export class RoomManager {
       return { ok: false, error: 'Only the host can start a rematch.' };
     }
 
-    // AUD-004 C: Prevent overlapping active rematch windows
+    // Prevent overlapping active rematch windows
     if (room.rematch && room.rematch.expiresAt > Date.now()) {
       return { ok: false, error: 'A rematch vote is already in progress.' };
     }
 
-    // AUD-004 C: Require at least 2 eligible seats before initiating a rematch
-    const eligibleSeats = this.getEligibleRematchSeats(room);
-    if (eligibleSeats.length < 2) {
+    // Require at least 2 seated players before initiating a rematch
+    if (room.seats.length < 2) {
       return { ok: false, error: 'At least 2 eligible players are required to start a rematch.' };
     }
 
@@ -2236,7 +2527,7 @@ export class RoomManager {
       } else if (seat.playerId === requesterId) {
         votes[seat.playerId] = 'accepted';
       } else if (!seat.connected) {
-        votes[seat.playerId] = 'declined';
+        votes[seat.playerId] = 'waiting_rejoin';
       } else {
         votes[seat.playerId] = 'pending';
       }
@@ -2254,7 +2545,7 @@ export class RoomManager {
     this.emitNote(
       room,
       'info',
-      'Rematch requested! Players have 30 seconds to accept or decline.'
+      `Rematch requested! Waiting for all ${room.capacity} seats to be ready.`
     );
     this.sink.onRoomUpdated(room);
 
@@ -2263,8 +2554,8 @@ export class RoomManager {
       this.finalizeRematchWindow(room);
     }, this.opts.rematchTimeoutMs);
 
-    // If all connected human players already voted (e.g. solo host + bots under AI Host), evaluate immediately
-    if (!this.hasPendingRematchVotes(room) && room.aiHostActive) {
+    // Only auto-finalize under AI Host when ALL required seats are present, connected, and accepted
+    if (room.aiHostActive && this.areAllRequiredSeatsReadyForRematch(room)) {
       this.finalizeRematchWindow(room);
     }
 
@@ -2280,7 +2571,6 @@ export class RoomManager {
     if (!room || room.status !== 'finished' || !room.rematch) {
       return { ok: false, error: 'No active rematch invitation.' };
     }
-    // AUD-004 D: Reject votes submitted after rematch window expiration
     if (Date.now() > room.rematch.expiresAt) {
       return { ok: false, error: 'The rematch response window has expired.' };
     }
@@ -2303,7 +2593,8 @@ export class RoomManager {
     );
     this.sink.onRoomUpdated(room);
 
-    if (!this.hasPendingRematchVotes(room) && room.aiHostActive) {
+    // Under AI Host, ONLY auto-start when ALL required seats (full room.capacity) are ready!
+    if (room.aiHostActive && this.areAllRequiredSeatsReadyForRematch(room)) {
       this.finalizeRematchWindow(room);
     }
 
@@ -2329,12 +2620,32 @@ export class RoomManager {
     }
 
     this.syncRematchVotesWithSeats(room);
-    const acceptedSeats = this.getAcceptedEligibleRematchSeats(room);
-    if (acceptedSeats.length < 2) {
-      return { ok: false, error: 'At least 2 accepted players are required to start a rematch.' };
+
+    const missingSeats = this.getMissingHumanSeats(room);
+    if (missingSeats.length > 0) {
+      const names = missingSeats.map((s) => s.name).join(', ');
+      return {
+        ok: false,
+        error: `Waiting for ${names} to rejoin before starting the rematch.`,
+      };
     }
 
-    this.startGameInternal(room, acceptedSeats);
+    if (room.seats.length !== room.capacity) {
+      return {
+        ok: false,
+        error: `Waiting for all ${room.capacity} seats to be filled (${room.seats.length}/${room.capacity}).`,
+      };
+    }
+
+    const acceptedSeats = this.getAcceptedEligibleRematchSeats(room);
+    if (acceptedSeats.length !== room.capacity) {
+      return {
+        ok: false,
+        error: `Waiting for all ${room.capacity} players to accept the rematch (${acceptedSeats.length}/${room.capacity} ready).`,
+      };
+    }
+
+    this.startGameInternal(room, room.seats);
     return { ok: true };
   }
 
@@ -2345,23 +2656,18 @@ export class RoomManager {
       room.rematchTimer = undefined;
     }
 
-    // Mark all non-responders as declined and reconcile with current connected seats
-    for (const [pid, vote] of Object.entries(room.rematch.votes)) {
-      if (vote === 'pending') {
-        room.rematch.votes[pid] = 'declined';
-      }
-    }
+    // Reconcile votes with current seats (never detach/kick waiting players or shrink room capacity!)
     this.syncRematchVotesWithSeats(room);
 
-    const acceptedSeats = this.getAcceptedEligibleRematchSeats(room);
-
-    // AUD-004 A: Reset rematch to null when fewer than 2 eligible players accepted (both human & AI host)
-    if (acceptedSeats.length < 2) {
+    if (!this.areAllRequiredSeatsReadyForRematch(room)) {
+      const missing = this.getMissingHumanSeats(room);
       room.rematch = null;
       this.emitNote(
         room,
         'warning',
-        'Not enough players accepted the rematch. You may request another rematch when ready.'
+        missing.length > 0
+          ? `Rematch paused while waiting for ${missing.map((s) => s.name).join(', ')} to rejoin. Room capacity (${room.capacity}) preserved.`
+          : `Not all ${room.capacity} seats were ready for the rematch. Room capacity (${room.capacity}) preserved — request a rematch when ready.`
       );
       this.sink.onRoomUpdated(room);
       return;
@@ -2371,15 +2677,15 @@ export class RoomManager {
       this.emitNote(
         room,
         'success',
-        `AI Room Host starting rematch with ${acceptedSeats.length} players.`
+        `AI Room Host starting ${room.capacity}-player rematch.`
       );
-      this.startGameInternal(room, acceptedSeats);
+      this.startGameInternal(room, room.seats);
     } else {
       room.rematch.readyToStart = true;
       this.emitNote(
         room,
         'info',
-        `Rematch timer finished — ${acceptedSeats.length} players ready. Host may start now.`
+        `All ${room.capacity} players are ready! Host may start the rematch now.`
       );
       this.sink.onRoomUpdated(room);
     }

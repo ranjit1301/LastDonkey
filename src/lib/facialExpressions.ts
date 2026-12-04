@@ -140,16 +140,43 @@ export function getBotReliefMotionStyle(botAvatarId?: string | null): ReliefMoti
     case 'babloo-uncle':
     case 'gappu':
     case 'pappu-viral':
+    // Superheroes & Supervillains — dramatic relief
+    case 'crimson-phoenix':
+    case 'thunder-guardian':
+    case 'titan-forge':
+    case 'chaos-king':
+    case 'iron-tyrant':
+    case 'frost-demon':
       return 'dramatic';
     case 'surili':
     case 'selfie-sona':
     case 'wifi-baba':
     case 'hasmukh-didi':
+    // Superheroes & Supervillains — graceful relief
+    case 'cosmic-sentinel':
+    case 'frost-guardian':
+    case 'silver-valkyrie':
+    case 'storm-queen':
+    case 'dark-empress':
+    case 'nightmare-queen':
+    case 'venom-witch':
       return 'graceful';
     case 'rocky-raja':
     case 'chotu-chaiwala':
     case 'dhamaka-don':
+    // Superheroes & Supervillains — swagger relief
+    case 'shadow-falcon':
+    case 'neon-phantom':
+    case 'crimson-viper':
+    case 'phantom-jester':
+    case 'shadow-wraith':
+    case 'toxic-baron':
       return 'swagger';
+    case 'solar-knight':
+    case 'emerald-archer':
+    case 'nova-blade':
+    case 'eclipse-lord':
+    case 'void-reaper':
     default:
       return 'calm';
   }

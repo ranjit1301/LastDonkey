@@ -54,6 +54,7 @@ import type { ProfileWithHistory } from './server/profileStore';
 import type {
   ClientRoomState,
   FinishedGameSnapshot,
+  RejoinableRoomSummary,
   RoomNotification,
 } from './server/roomTypes';
 import { CardTableScreen } from './screens/CardTableScreen';
@@ -153,6 +154,7 @@ export default function App() {
     attempt: 0,
   });
   const [restoringRoomCode, setRestoringRoomCode] = useState<string | null>(null);
+  const [rejoinableRoom, setRejoinableRoom] = useState<RejoinableRoomSummary | null>(null);
   const [multiTabConflict, setMultiTabConflict] = useState<MultiTabConflictState | null>(null);
   const [toasts, setToasts] = useState<RoomNotification[]>([]);
   const [homeError, setHomeError] = useState<string | null>(null);
@@ -242,6 +244,8 @@ export default function App() {
         setHomeError(null);
         setRestoringRoomCode(null);
         setMultiTabConflict(null);
+        setRejoinableRoom(null);
+        client.clearAwayOnHome();
         setOnlineRoom(room);
 
         // Trigger subtle audio cues on authoritative state transitions
@@ -347,6 +351,7 @@ export default function App() {
         setMultiTabConflict(null);
         setTableOverlay(null);
         setOnlineRoom(null);
+        setRejoinableRoom(null);
         prevOnlinePhaseRef.current = null;
         prevOnlinePlaysRef.current = 0;
         if (reason === 'kicked') {
@@ -367,6 +372,7 @@ export default function App() {
         setTableOverlay(null);
         const wasInRoom = onlineRoomRef.current !== null;
         setOnlineRoom(null);
+        setRejoinableRoom(null);
         prevOnlinePhaseRef.current = null;
         prevOnlinePlaysRef.current = 0;
         setHomeError(reason);
@@ -383,10 +389,41 @@ export default function App() {
         setMultiTabConflict(null);
         setTableOverlay(null);
         setOnlineRoom(null);
+        setRejoinableRoom(null);
         prevOnlinePhaseRef.current = null;
         prevOnlinePlaysRef.current = 0;
         setHomeError(reason);
         pushToast('warning', reason);
+        setScreen('welcome');
+      },
+      onNavigatedHome: (info) => {
+        exitPendingRef.current = false;
+        clearLeaveFallback();
+        coordinator.releaseOwnership();
+        setRestoringRoomCode(null);
+        setMultiTabConflict(null);
+        setTableOverlay(null);
+        const currRoom = onlineRoomRef.current;
+        const mySeat = currRoom?.seats.find((s) => s.playerId === currRoom.yourPlayerId);
+        setRejoinableRoom({
+          valid: true,
+          roomCode: info.roomCode,
+          tableName: info.tableName,
+          capacity: info.capacity,
+          seatCount: info.seatCount,
+          status: info.status,
+          playerId: currRoom?.yourPlayerId ?? '',
+          playerName: mySeat?.name ?? settingsRef.current.playerName ?? 'Player',
+          isHost: info.isHost,
+          rematchActive: info.rematchActive,
+        });
+        setOnlineRoom(null);
+        prevOnlinePhaseRef.current = null;
+        prevOnlinePlaysRef.current = 0;
+        pushToast(
+          'info',
+          `Returned to Home. Your seat in Room ${info.roomCode} is reserved — tap Rejoin Room anytime.`
+        );
         setScreen('welcome');
       },
       onConnectionChange: (status, info) => {
@@ -407,25 +444,35 @@ export default function App() {
     // Normal launches ALWAYS stay on the home screen (never auto-redirect to the tutorial).
     const storedMeta = !initialInviteRef.current ? client.getStoredSessionMeta() : null;
     if (storedMeta) {
-      setRestoringRoomCode(storedMeta.roomCode);
-      coordinator.probeSession(storedMeta.fingerprint, 180).then((probe) => {
-        if (cancelled) return;
-        if (probe.activeElsewhere) {
-          // Do NOT silently overwrite or disconnect the active tab — ask the user cleanly.
-          setRestoringRoomCode(null);
-          setMultiTabConflict({
-            mode: 'duplicate_detected',
-            roomCode: storedMeta.roomCode,
-            fingerprint: storedMeta.fingerprint,
-            message: `Room ${storedMeta.roomCode} is already active in another tab. Switching here will pause the other tab.`,
-          });
-          return;
-        }
-        coordinator.claimOwnership(storedMeta.fingerprint);
-        // Desktop/mobile browsers keep rejectIfActive: true for multi-tab safety;
-        // single-view Capacitor Android WebView reclaims its own half-open socket after Activity recreation.
-        client.restoreSession({ rejectIfActive: !isCapacitorAndroidRuntime() });
-      });
+      if (client.isAwayOnHomeFor(storedMeta.roomCode)) {
+        // Player deliberately navigated to Home from results while reserving their seat:
+        // keep them on Home and show the live Rejoin Room banner if their room is still valid.
+        void client.checkStoredRejoinableRoom().then((summary) => {
+          if (!cancelled) {
+            setRejoinableRoom(summary);
+          }
+        });
+      } else {
+        setRestoringRoomCode(storedMeta.roomCode);
+        coordinator.probeSession(storedMeta.fingerprint, 180).then((probe) => {
+          if (cancelled) return;
+          if (probe.activeElsewhere) {
+            // Do NOT silently overwrite or disconnect the active tab — ask the user cleanly.
+            setRestoringRoomCode(null);
+            setMultiTabConflict({
+              mode: 'duplicate_detected',
+              roomCode: storedMeta.roomCode,
+              fingerprint: storedMeta.fingerprint,
+              message: `Room ${storedMeta.roomCode} is already active in another tab. Switching here will pause the other tab.`,
+            });
+            return;
+          }
+          coordinator.claimOwnership(storedMeta.fingerprint);
+          // Desktop/mobile browsers keep rejectIfActive: true for multi-tab safety;
+          // single-view Capacitor Android WebView reclaims its own half-open socket after Activity recreation.
+          client.restoreSession({ rejectIfActive: !isCapacitorAndroidRuntime() });
+        });
+      }
     }
 
     return () => {
@@ -801,6 +848,7 @@ export default function App() {
   // =========================================================================
   const leaveOnlineCompletely = () => {
     const client = mpClientRef.current;
+    setRejoinableRoom(null);
     if (!client || !client.isConnected()) {
       // Offline / already disconnected in lobby or results — clean up locally
       exitPendingRef.current = false;
@@ -828,6 +876,100 @@ export default function App() {
       prevOnlinePlaysRef.current = 0;
       setScreen('welcome');
     }, 4000);
+  };
+
+  const navigateHomeFromOnlineResults = () => {
+    const client = mpClientRef.current;
+    const room = onlineRoomRef.current;
+    if (!client || !room) {
+      setScreen('welcome');
+      return;
+    }
+    if (!client.isConnected()) {
+      // Preserve stored session so the player can still tap Rejoin Room once connection returns
+      client.markAwayOnHome(room.roomCode);
+      client.disconnect({ preserveStoredSession: true });
+      const mySeat = room.seats.find((s) => s.playerId === room.yourPlayerId);
+      setRejoinableRoom({
+        valid: true,
+        roomCode: room.roomCode,
+        tableName: room.tableName,
+        capacity: room.capacity,
+        seatCount: room.seats.length,
+        status: room.status,
+        playerId: room.yourPlayerId,
+        playerName: mySeat?.name ?? settingsRef.current.playerName ?? 'Player',
+        isHost: room.hostPlayerId === room.yourPlayerId || room.suspendedHostId === room.yourPlayerId,
+        rematchActive: Boolean(room.rematch),
+      });
+      setOnlineRoom(null);
+      setScreen('welcome');
+      return;
+    }
+    if (exitPendingRef.current) return;
+    exitPendingRef.current = true;
+    client.send({ type: 'navigate_home' });
+
+    // Safety fallback if socket drops while waiting for navigated_home ack
+    if (leaveFallbackTimerRef.current !== null) {
+      window.clearTimeout(leaveFallbackTimerRef.current);
+    }
+    leaveFallbackTimerRef.current = window.setTimeout(() => {
+      if (!exitPendingRef.current) return;
+      exitPendingRef.current = false;
+      const latestRoom = onlineRoomRef.current ?? room;
+      client.markAwayOnHome(latestRoom.roomCode);
+      client.disconnect({ preserveStoredSession: true });
+      const mySeat = latestRoom.seats.find((s) => s.playerId === latestRoom.yourPlayerId);
+      setRejoinableRoom({
+        valid: true,
+        roomCode: latestRoom.roomCode,
+        tableName: latestRoom.tableName,
+        capacity: latestRoom.capacity,
+        seatCount: latestRoom.seats.length,
+        status: latestRoom.status,
+        playerId: latestRoom.yourPlayerId,
+        playerName: mySeat?.name ?? settingsRef.current.playerName ?? 'Player',
+        isHost:
+          latestRoom.hostPlayerId === latestRoom.yourPlayerId ||
+          latestRoom.suspendedHostId === latestRoom.yourPlayerId,
+        rematchActive: Boolean(latestRoom.rematch),
+      });
+      setOnlineRoom(null);
+      setScreen('welcome');
+    }, 3500);
+  };
+
+  const handleRejoinPreviousRoom = () => {
+    const client = mpClientRef.current;
+    if (!client) return;
+    const code = rejoinableRoom?.roomCode ?? client.getStoredSessionMeta()?.roomCode ?? '';
+    client.clearAwayOnHome();
+    setRejoinableRoom(null);
+    if (code) {
+      setRestoringRoomCode(code);
+    }
+    const meta = client.getStoredSessionMeta();
+    if (meta && tabCoordinatorRef.current) {
+      tabCoordinatorRef.current.claimOwnership(meta.fingerprint);
+    }
+    const started = client.restoreSession({ rejectIfActive: false });
+    if (!started) {
+      setRestoringRoomCode(null);
+      setHomeError('Your previous room session is no longer available.');
+    }
+  };
+
+  const handleLeaveRejoinableRoom = async () => {
+    const client = mpClientRef.current;
+    const code = rejoinableRoom?.roomCode;
+    setRejoinableRoom(null);
+    if (client) {
+      await client.leaveStoredSessionPermanently();
+    }
+    if (code) {
+      pushToast('info', `You permanently left Room ${code}.`);
+    }
   };
 
   const requestOnlineVoluntaryExit = () => {
@@ -909,6 +1051,7 @@ export default function App() {
       mpClientRef.current?.clearStoredSessionLocally();
       setRestoringRoomCode(null);
       setMultiTabConflict(null);
+      setRejoinableRoom(null);
     }
   };
 
@@ -1107,6 +1250,8 @@ export default function App() {
             setLocalGame(null);
             setDepartedSafeSnapshot(null);
             const profileCreds = getProfileAuthCredentials();
+            mpClientRef.current?.clearAwayOnHome();
+            setRejoinableRoom(null);
             mpClientRef.current?.send({
               type: 'join_room',
               roomCode,
@@ -1115,6 +1260,11 @@ export default function App() {
               ...(chosenAvatarId ? { avatarId: chosenAvatarId } : {}),
               ...(profileCreds ?? {}),
             });
+          }}
+          rejoinableRoom={!incomingInvite && !restoringRoomCode ? rejoinableRoom : null}
+          onRejoinRoom={handleRejoinPreviousRoom}
+          onLeaveRejoinableRoom={() => {
+            void handleLeaveRejoinableRoom();
           }}
           onHowToPlay={() => openRulesFrom('welcome')}
           onOpenTutorial={() => {
@@ -1125,7 +1275,7 @@ export default function App() {
             setScreen('tutorial');
           }}
           showLearnToPlayPrompt={
-            showLearnPrompt && !incomingInvite && !restoringRoomCode && !onlineRoom
+            showLearnPrompt && !incomingInvite && !restoringRoomCode && !onlineRoom && !rejoinableRoom
           }
           onAcceptLearnToPlay={() => {
             recordTutorialPromptChoice('accepted');
@@ -1446,23 +1596,27 @@ export default function App() {
               setPracticeEndedEarly(false);
               setDepartedSafeSnapshot(null);
               if (onlineRoom) {
-                mpClientRef.current?.send({ type: 'leave_room' });
-                setOnlineRoom(null);
+                // Keep the player seated in the finished room while checking Profile & History
+                setReturnScreen('results');
+                setScreen('profile');
+              } else {
+                setLocalGame(null);
+                setReturnScreen('welcome');
+                setScreen('profile');
               }
-              setLocalGame(null);
-              setReturnScreen('welcome');
-              setScreen('profile');
             }}
             onMainMenu={() => {
               setPracticeEndedEarly(false);
               setDepartedSafeSnapshot(null);
               if (onlineRoom) {
-                leaveOnlineCompletely();
+                navigateHomeFromOnlineResults();
               } else {
                 setLocalGame(null);
                 setScreen('welcome');
               }
             }}
+            onOnlineNavigateHome={navigateHomeFromOnlineResults}
+            onOnlineLeaveRoomPermanently={leaveOnlineCompletely}
             onOnlineRequestRematch={() => mpClientRef.current?.send({ type: 'rematch_request' })}
             onOnlineRespondRematch={(accept) =>
               mpClientRef.current?.send({ type: 'rematch_respond', accept })
@@ -1470,6 +1624,16 @@ export default function App() {
             onOnlineStartRematch={() => mpClientRef.current?.send({ type: 'rematch_start' })}
             onOnlineTransferHost={(targetPlayerId) =>
               mpClientRef.current?.send({ type: 'transfer_host', targetPlayerId })
+            }
+            onOnlineRemoveSeat={(targetPlayerId) =>
+              mpClientRef.current?.send({ type: 'remove_seat', targetPlayerId })
+            }
+            onOnlineReplaceSeatWithBot={(targetPlayerId) =>
+              mpClientRef.current?.send({ type: 'replace_seat_with_bot', targetPlayerId })
+            }
+            onOnlineAddBot={() => mpClientRef.current?.send({ type: 'add_bot' })}
+            onOnlineUpdateCapacity={(capacity) =>
+              mpClientRef.current?.send({ type: 'update_room_capacity', capacity })
             }
             connectionInfo={connectionInfo}
             onRetryReconnect={handleRetryReconnect}

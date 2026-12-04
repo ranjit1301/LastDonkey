@@ -9,8 +9,10 @@ import {
   GraduationCap,
   HelpCircle,
   Lock,
+  LogOut,
   Plus,
   RefreshCw,
+  RotateCcw,
   Settings,
   User,
   Users,
@@ -22,7 +24,7 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { DIFFICULTY_META, makeCard } from '../engine';
 import { getBotAvatarById } from '../lib/botAvatars';
 import { fetchPublicRoomsResult, validateRoomInvite } from '../lib/multiplayerClient';
-import type { PublicRoomSummary } from '../server/roomTypes';
+import type { PublicRoomSummary, RejoinableRoomSummary } from '../server/roomTypes';
 
 interface WelcomeScreenProps {
   initialPlayerName: string;
@@ -40,6 +42,9 @@ interface WelcomeScreenProps {
     inviteToken?: string;
     avatarId?: string;
   }) => void;
+  rejoinableRoom?: RejoinableRoomSummary | null;
+  onRejoinRoom?: () => void;
+  onLeaveRejoinableRoom?: () => void;
   onHowToPlay: () => void;
   onOpenTutorial?: () => void;
   showLearnToPlayPrompt?: boolean;
@@ -69,6 +74,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenPractice,
   onOpenPassAndPlay,
   onJoinOnlineRoom,
+  rejoinableRoom = null,
+  onRejoinRoom,
+  onLeaveRejoinableRoom,
   onHowToPlay,
   onOpenTutorial,
   showLearnToPlayPrompt = false,
@@ -93,6 +101,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const [joiningRoomCode, setJoiningRoomCode] = useState<string | null>(null);
   const [capacityFilter, setCapacityFilter] = useState<number | 'all'>('all');
   const [openOnlyFilter, setOpenOnlyFilter] = useState(false);
+  const [confirmLeaveRejoin, setConfirmLeaveRejoin] = useState(false);
 
   const selectedAvatarProfile = getBotAvatarById(selectedAvatarId);
   const chosenAvatarOrUndefined = selectedAvatarProfile?.id;
@@ -346,6 +355,93 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
       {/* Main Responsive Content: Stacks cleanly on Android mobile, balanced 2-column on desktop */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pb-10 pt-2">
+        {/* Rejoin Previous Room Banner (shown when a valid reserved seat/room exists) */}
+        {rejoinableRoom && onRejoinRoom && (
+          <section
+            aria-label="Rejoin previous room"
+            data-testid="rejoin-room-banner"
+            className="max-w-lg mx-auto lg:max-w-none mb-5 rounded-3xl bg-[#FFF6E0] border-2 border-[#E5B84B] p-4 sm:p-5 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+          >
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#365B40] text-white px-2.5 py-0.5 text-[11px] font-bold">
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  Seat Reserved
+                </span>
+                <span className="font-mono text-xs font-extrabold text-[#3A2B09] tracking-wider">
+                  Room {rejoinableRoom.roomCode}
+                </span>
+                {rejoinableRoom.isHost && (
+                  <span className="text-[11px] font-bold text-[#D95732]">Host</span>
+                )}
+              </div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#261E18] leading-snug">
+                Return to {rejoinableRoom.tableName}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#5C4E41] tabular-nums">
+                {rejoinableRoom.seatCount}/{rejoinableRoom.capacity} seats ·{' '}
+                {rejoinableRoom.rematchActive
+                  ? 'Rematch waiting for you'
+                  : rejoinableRoom.status === 'finished'
+                    ? 'Match results · Ready for rematch'
+                    : rejoinableRoom.status === 'playing'
+                      ? 'Game in progress'
+                      : 'Lobby waiting'}
+              </p>
+            </div>
+
+            <div className="w-full sm:w-auto flex flex-col xs:flex-row sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="welcome-rejoin-room-btn"
+                onClick={() => {
+                  setConfirmLeaveRejoin(false);
+                  onRejoinRoom();
+                }}
+                className="min-h-[44px] px-5 py-2 rounded-xl btn-orange-3d text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                Rejoin Room
+              </button>
+
+              {onLeaveRejoinableRoom && !confirmLeaveRejoin && (
+                <button
+                  type="button"
+                  data-testid="welcome-leave-rejoinable-room-btn"
+                  onClick={() => setConfirmLeaveRejoin(true)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EFE6D8] hover:bg-[#E5D9C6] border border-[#D8CBB8] text-[#7D2915] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+                >
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                  Leave Room
+                </button>
+              )}
+
+              {onLeaveRejoinableRoom && confirmLeaveRejoin && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="welcome-confirm-leave-rejoin-btn"
+                    onClick={() => {
+                      setConfirmLeaveRejoin(false);
+                      onLeaveRejoinableRoom();
+                    }}
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#B92D14] hover:bg-[#9D2510] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    Confirm Leave
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmLeaveRejoin(false)}
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-[#EFE6D8] text-[#261E18] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
         {/* Dismissible First-Time Learn to Play Prompt (bypassed for existing users, invites & reconnects) */}
         {showLearnToPlayPrompt && !incomingInvite && onAcceptLearnToPlay && onSkipLearnToPlay && (
           <section

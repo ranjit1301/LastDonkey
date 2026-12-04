@@ -5,11 +5,15 @@ import type { TurnTimerSeconds } from '../lib/settings.ts';
 export type RoomVisibility = 'private' | 'public';
 export type RoomStatus = 'waiting' | 'playing' | 'finished' | 'closed';
 
+export type SeatPresence = 'active' | 'away_home' | 'disconnected';
+
 export interface RoomSeat {
   playerId: string;
   name: string;
   type: PlayerType;
   connected: boolean;
+  /** Distinguishes active seat, temporary navigation to Home, and unexpected disconnection */
+  presence?: SeatPresence;
   avatarColor: string;
   avatarId?: string;
   botAvatarId?: string;
@@ -24,13 +28,26 @@ export interface PendingHostTransfer {
   requestedAt: number;
 }
 
-export type RematchVote = 'pending' | 'accepted' | 'declined';
+export type RematchVote = 'pending' | 'accepted' | 'declined' | 'waiting_rejoin';
 
 export interface RematchState {
   initiatedBy: string; // playerId or 'AI_ROOM_HOST'
   expiresAt: number;
   votes: Record<string, RematchVote>; // keyed by playerId
   readyToStart: boolean;
+}
+
+export interface RejoinableRoomSummary {
+  valid: true;
+  roomCode: string;
+  tableName: string;
+  capacity: number;
+  seatCount: number;
+  status: RoomStatus;
+  playerId: string;
+  playerName: string;
+  isHost: boolean;
+  rematchActive: boolean;
 }
 
 export interface RoomNotification {
@@ -173,8 +190,11 @@ export type ClientMessage =
       rejectIfActive?: boolean;
     }
   | { type: 'leave_room' }
+  | { type: 'navigate_home' }
   | { type: 'add_bot' }
   | { type: 'remove_seat'; targetPlayerId: string }
+  | { type: 'replace_seat_with_bot'; targetPlayerId: string }
+  | { type: 'update_room_capacity'; capacity: number }
   | { type: 'update_avatar'; avatarId: string }
   | { type: 'start_game' }
   | { type: 'cancel_room' }
@@ -234,6 +254,16 @@ export type ServerMessage =
   | {
       type: 'finish_game_ack';
       snapshot: FinishedGameSnapshot;
+    }
+  | {
+      type: 'navigated_home';
+      roomCode: string;
+      tableName: string;
+      capacity: number;
+      seatCount: number;
+      status: RoomStatus;
+      isHost: boolean;
+      rematchActive: boolean;
     }
   | {
       type: 'pong';
