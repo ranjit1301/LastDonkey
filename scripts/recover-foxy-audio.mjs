@@ -5,11 +5,14 @@
  * Recovers previously generated Foxy tutorial MP3s from ElevenLabs History
  * WITHOUT making any paid text-to-speech requests:
  *  - Paginates GET /v1/history (read-only, 0 credits)
- *  - Matches missing manifest entries by exact expanded spoken text,
- *    voice_id, model_id, and contiguous run generation timestamps
+ *  - Inspects and logs per-filter diagnostics (voice_id, model_id, state,
+ *    date_unix, time window, exact normalized spoken text)
+ *  - Does NOT reject records solely because optional model_id metadata is absent
+ *  - Matches missing manifest entries reliably without guessing and reports
+ *    ambiguous and missing matches separately
  *  - Downloads audio via GET /v1/history/{history_item_id}/audio
  *  - Validates MP3 headers/frames, preserves existing welcome recordings,
- *    reports any missing or ambiguous matches, and stages valid recovered MP3s
+ *    and stages valid recovered MP3s in non-hidden foxy-recovered-audio/
  */
 
 import fs from 'node:fs';
@@ -33,6 +36,7 @@ export const DEFAULT_RECOVERY_STAGE_DIR = 'foxy-recovered-audio';
 const DEFAULT_PAGE_SIZE = 100;
 const DEFAULT_MAX_PAGES = 20;
 const DEFAULT_CLUSTER_GAP_SEC = 3600; // 60 minutes separates distinct generation runs
+const UNUSABLE_STATES = new Set(['deleted', 'failed', 'error']);
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -51,7 +55,9 @@ function parseOptionalIsoToUnix(isoStr, label) {
   if (!trimmed) return null;
   const ms = Date.parse(trimmed);
   if (!Number.isFinite(ms)) {
-    throw new Error(`Invalid ${label} timestamp "${trimmed}". Expected ISO-8601 format (e.g. 2026-04-12T10:00:00Z).`);
+    throw new Error(
+      `Invalid ${label} timestamp "${trimmed}". Expected ISO-8601 format (e.g. 2026-04-12T10:00:00Z).`,
+    );
   }
   return Math.floor(ms / 1000);
 }
@@ -61,10 +67,73 @@ function formatUnixIso(unixSec) {
   return new Date(unixSec * 1000).toISOString();
 }
 
+/**
+ * Extracts a Unix timestamp in seconds from an ElevenLabs history item.
+ * Handles integer seconds, numeric strings, millisecond timestamps (> 1e12),
+ * and ISO date string fallbacks cleanly.
+ */
+export function extractHistoryUnixSeconds(item) {
+  if (!item || typeof item !== 'object') return null;
+
+  if (item.date_unix !== undefined && item.date_unix !== null && item.date_unix !== '') {
+    const num = Number(item.date_unix);
+    if (Number.isFinite(num) && num > 0) {
+      return num > 1e12 ? Math.floor(num / 1000) : Math.floor(num);
+    }
+  }
+
+  for (const fallbackField of ['date', 'created_at', 'created_at_unix']) {
+    const val = item[fallbackField];
+    if (val === undefined || val === null || val === '') continue;
+    const asNum = Number(val);
+    if (Number.isFinite(asNum) && asNum > 0) {
+      return asNum > 1e12 ? Math.floor(asNum / 1000) : Math.floor(asNum);
+    }
+    const parsedMs = Date.parse(String(val));
+    if (Number.isFinite(parsedMs) && parsedMs > 0) {
+      return Math.floor(parsedMs / 1000);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Lossless, deterministic spoken-text normalization for exact matching.
+ * Never fuzzy-matches different sentences; only normalizes Unicode NFC,
+ * line endings, non-breaking/zero-width spaces, smart quotes, and runs of spaces.
+ */
 export function normalizeTextForExactMatch(text) {
   return String(text ?? '')
-    .replace(/\r\n/g, '\n')
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u200B\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[ \t]+/g, ' ')
     .trim();
+}
+
+/**
+ * Evaluates optional model_id metadata on a history record.
+ * Does NOT reject records when model_id is absent/null/empty.
+ */
+export function evaluateHistoryModelMatch(rawModelId, expectedModelId) {
+  const actual = rawModelId === undefined || rawModelId === null ? '' : String(rawModelId).trim();
+  const expected = String(expectedModelId || DEFAULT_MODEL_ID).trim();
+
+  if (!actual) {
+    return { allowed: true, status: 'absent', actual: null };
+  }
+  if (actual === expected) {
+    return { allowed: true, status: 'exact', actual };
+  }
+  // Allow internal ElevenLabs variant tags of the same model family (e.g. eleven_v3_alpha)
+  if (actual.startsWith(`${expected}_`) || actual.startsWith(`${expected}-`)) {
+    return { allowed: true, status: 'variant', actual };
+  }
+  return { allowed: false, status: 'mismatch', actual };
 }
 
 /**
@@ -103,16 +172,21 @@ export function clusterHistoryItemsByTimestamp(items, maxGapSec = DEFAULT_CLUSTE
   });
 }
 
+function incrementCount(map, key) {
+  const label = key === undefined || key === null || key === '' ? '<null/absent>' : String(key);
+  map.set(label, (map.get(label) || 0) + 1);
+}
+
 /**
  * Matches pending manifest entries against ElevenLabs history items using:
+ *  - valid history_item_id and usable state (null/absent/'created' allowed)
  *  - exact voice_id
- *  - exact model_id
- *  - exact expanded spoken dialogue text
- *  - optional explicit [sinceUnix, untilUnix] timestamp bounds, or automatic
- *    contiguous run-cluster disambiguation by generation timestamps.
+ *  - optional model_id check (allows absent/null model_id; rejects mismatched models)
+ *  - valid date_unix timestamp and optional [sinceUnix, untilUnix] bounds
+ *  - exact normalized spoken dialogue text (never fuzzy guessing)
+ *  - contiguous timestamp cluster disambiguation across runs
  *
- * Any entry with 0 matches is reported as missing; any entry with >1 matches
- * in the selected run window/cluster (or tied top clusters) is reported as ambiguous.
+ * Returns matched, missing, ambiguous, clusters, and full per-filter diagnostics.
  */
 export function matchHistoryToManifestEntries(pendingEntries, historyItems, options = {}) {
   const voiceId = options.voiceId || DEFAULT_VOICE_ID;
@@ -121,7 +195,6 @@ export function matchHistoryToManifestEntries(pendingEntries, historyItems, opti
   const untilUnix = options.untilUnix ?? null;
   const clusterGapSec = options.clusterGapSec ?? DEFAULT_CLUSTER_GAP_SEC;
 
-  // Map normalized exact expanded spoken text -> manifest entries
   const entriesByText = new Map();
   for (const entry of pendingEntries) {
     const key = normalizeTextForExactMatch(entry.spokenText);
@@ -130,28 +203,109 @@ export function matchHistoryToManifestEntries(pendingEntries, historyItems, opti
     entriesByText.set(key, list);
   }
 
-  // Filter history items strictly by voice, model, state, optional time bounds, and exact text
-  const eligible = [];
-  for (const item of historyItems) {
-    if (!item || typeof item !== 'object') continue;
-    if (!item.history_item_id) continue;
-    if (item.voice_id !== voiceId) continue;
-    if (item.model_id !== modelId) continue;
-    if (item.state && item.state !== 'created') continue;
+  const diagnostics = {
+    totalRecords: Array.isArray(historyItems) ? historyItems.length : 0,
+    passedHistoryId: 0,
+    passedState: 0,
+    passedVoiceId: 0,
+    passedModelCheck: 0,
+    modelExactCount: 0,
+    modelAbsentCount: 0,
+    modelVariantCount: 0,
+    modelMismatchCount: 0,
+    passedTimestampParse: 0,
+    passedTimeWindow: 0,
+    passedExactText: 0,
+    observedVoiceIds: new Map(),
+    observedModelIds: new Map(),
+    observedStates: new Map(),
+    minDateUnix: null,
+    maxDateUnix: null,
+    unmatchedAfterVoiceAndModelSamples: [],
+    sampleRecords: [],
+  };
 
-    const itemUnix = Number(item.date_unix);
-    if (!Number.isFinite(itemUnix)) continue;
-    if (sinceUnix !== null && itemUnix < sinceUnix) continue;
-    if (untilUnix !== null && itemUnix > untilUnix) continue;
+  const eligible = [];
+
+  for (const item of historyItems || []) {
+    if (!item || typeof item !== 'object') continue;
+
+    incrementCount(diagnostics.observedVoiceIds, item.voice_id);
+    incrementCount(diagnostics.observedModelIds, item.model_id);
+    incrementCount(diagnostics.observedStates, item.state);
+
+    const parsedUnix = extractHistoryUnixSeconds(item);
+    if (parsedUnix !== null) {
+      if (diagnostics.minDateUnix === null || parsedUnix < diagnostics.minDateUnix) {
+        diagnostics.minDateUnix = parsedUnix;
+      }
+      if (diagnostics.maxDateUnix === null || parsedUnix > diagnostics.maxDateUnix) {
+        diagnostics.maxDateUnix = parsedUnix;
+      }
+    }
+
+    if (diagnostics.sampleRecords.length < 5) {
+      diagnostics.sampleRecords.push({
+        history_item_id: item.history_item_id ?? null,
+        voice_id: item.voice_id ?? null,
+        model_id: item.model_id ?? null,
+        state: item.state ?? null,
+        date_unix: item.date_unix ?? null,
+        parsed_unix: parsedUnix,
+        source: item.source ?? null,
+        content_type: item.content_type ?? null,
+        text_preview: String(item.text ?? '').slice(0, 90),
+      });
+    }
+
+    if (!item.history_item_id) continue;
+    diagnostics.passedHistoryId++;
+
+    const stateNorm =
+      item.state === undefined || item.state === null ? '' : String(item.state).trim().toLowerCase();
+    if (stateNorm && UNUSABLE_STATES.has(stateNorm)) continue;
+    diagnostics.passedState++;
+
+    if (item.voice_id !== voiceId) continue;
+    diagnostics.passedVoiceId++;
+
+    const modelEval = evaluateHistoryModelMatch(item.model_id, modelId);
+    if (!modelEval.allowed) {
+      diagnostics.modelMismatchCount++;
+      continue;
+    }
+    diagnostics.passedModelCheck++;
+    if (modelEval.status === 'exact') diagnostics.modelExactCount++;
+    else if (modelEval.status === 'absent') diagnostics.modelAbsentCount++;
+    else if (modelEval.status === 'variant') diagnostics.modelVariantCount++;
+
+    if (parsedUnix === null) continue;
+    diagnostics.passedTimestampParse++;
+
+    if (sinceUnix !== null && parsedUnix < sinceUnix) continue;
+    if (untilUnix !== null && parsedUnix > untilUnix) continue;
+    diagnostics.passedTimeWindow++;
 
     const textKey = normalizeTextForExactMatch(item.text);
     const matchedEntries = entriesByText.get(textKey);
-    if (!matchedEntries || matchedEntries.length === 0) continue;
+    if (!matchedEntries || matchedEntries.length === 0) {
+      if (diagnostics.unmatchedAfterVoiceAndModelSamples.length < 5) {
+        diagnostics.unmatchedAfterVoiceAndModelSamples.push({
+          history_item_id: item.history_item_id,
+          date_unix: parsedUnix,
+          model_id: item.model_id ?? null,
+          text: String(item.text ?? '').slice(0, 120),
+        });
+      }
+      continue;
+    }
+    diagnostics.passedExactText++;
 
     for (const entry of matchedEntries) {
       eligible.push({
         ...item,
-        date_unix: itemUnix,
+        date_unix: parsedUnix,
+        _modelMatchStatus: modelEval.status,
         _matchedFilename: entry.filename,
       });
     }
@@ -169,8 +323,6 @@ export function matchHistoryToManifestEntries(pendingEntries, historyItems, opti
     if (topClusters.length === 1) {
       selectedCluster = topClusters[0];
     } else {
-      // Multiple distinct runs covered the exact same maximum number of entries:
-      // surface ambiguity instead of silently guessing the wrong run.
       tiedTopClusters = topClusters;
     }
   }
@@ -195,7 +347,6 @@ export function matchHistoryToManifestEntries(pendingEntries, historyItems, opti
   for (const entry of pendingEntries) {
     const candidates = byFilename.get(entry.filename) || [];
     if (candidates.length === 0) {
-      // Check if there were candidates outside the selected cluster to help diagnostics
       const outsideCandidates = eligible.filter((c) => c._matchedFilename === entry.filename);
       if (outsideCandidates.length > 0 && selectedCluster) {
         ambiguous.push({
@@ -229,6 +380,7 @@ export function matchHistoryToManifestEntries(pendingEntries, historyItems, opti
     selectedCluster,
     tiedTopClusters,
     eligibleCount: eligible.length,
+    diagnostics,
   };
 }
 
@@ -430,6 +582,60 @@ function parseArgs(argv) {
   return opts;
 }
 
+function formatObservedMap(map) {
+  if (!map || map.size === 0) return '(none)';
+  return [...map.entries()].map(([k, v]) => `${k} (${v})`).join(', ');
+}
+
+function logFilterDiagnostics(diagnostics, pendingEntries, missingEntries) {
+  console.log('\n--- History API Field Inspection & Filter Diagnostics ---');
+  console.log(`Total history records fetched:          ${diagnostics.totalRecords}`);
+  console.log(`  1. Valid history_item_id:             ${diagnostics.passedHistoryId}`);
+  console.log(`  2. Usable state (not deleted/failed): ${diagnostics.passedState}`);
+  console.log(`  3. Matching voice_id:                 ${diagnostics.passedVoiceId}`);
+  console.log(
+    `  4. Model check passed:                ${diagnostics.passedModelCheck} (exact: ${diagnostics.modelExactCount}, absent/null allowed: ${diagnostics.modelAbsentCount}, variant: ${diagnostics.modelVariantCount}, mismatched rejected: ${diagnostics.modelMismatchCount})`,
+  );
+  console.log(`  5. Valid date_unix timestamp:         ${diagnostics.passedTimestampParse}`);
+  console.log(`  6. Inside time window:                ${diagnostics.passedTimeWindow}`);
+  console.log(`  7. Exact normalized spoken text:      ${diagnostics.passedExactText}`);
+  console.log(`Observed voice_id values: ${formatObservedMap(diagnostics.observedVoiceIds)}`);
+  console.log(`Observed model_id values: ${formatObservedMap(diagnostics.observedModelIds)}`);
+  console.log(`Observed state values:    ${formatObservedMap(diagnostics.observedStates)}`);
+  if (diagnostics.minDateUnix !== null && diagnostics.maxDateUnix !== null) {
+    console.log(
+      `Observed timestamp range: ${formatUnixIso(diagnostics.minDateUnix)} .. ${formatUnixIso(diagnostics.maxDateUnix)}`,
+    );
+  }
+
+  if (diagnostics.sampleRecords.length > 0) {
+    console.log('\nSample History API records (first 5):');
+    for (const s of diagnostics.sampleRecords) {
+      console.log(
+        `  - id=${s.history_item_id} voice_id=${s.voice_id} model_id=${s.model_id ?? '<null>'} state=${s.state ?? '<null>'} date_unix=${s.date_unix} (${formatUnixIso(s.parsed_unix)}) text="${s.text_preview}"`,
+      );
+    }
+  }
+
+  if (missingEntries.length > 0 && diagnostics.unmatchedAfterVoiceAndModelSamples.length > 0) {
+    console.log('\nDiagnostic sample — history texts that passed voice/model/time but did not match any pending manifest text:');
+    for (const u of diagnostics.unmatchedAfterVoiceAndModelSamples) {
+      console.log(
+        `  - id=${u.history_item_id} (${formatUnixIso(u.date_unix)}, model_id=${u.model_id ?? '<null>'}): "${u.text}"`,
+      );
+    }
+    console.log('Diagnostic sample — first 5 unmatched pending manifest spoken texts:');
+    for (const m of missingEntries.slice(0, 5)) {
+      console.log(`  - ${m.filename}: "${m.spokenText}"`);
+    }
+  } else if (missingEntries.length > 0 && pendingEntries.length > 0) {
+    console.log('\nFirst 5 expected manifest spoken texts:');
+    for (const m of missingEntries.slice(0, 5)) {
+      console.log(`  - ${m.filename}: "${m.spokenText}"`);
+    }
+  }
+}
+
 function appendStepSummary(markdown) {
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;
   if (!summaryPath) return;
@@ -474,9 +680,11 @@ async function main() {
     }
   }
 
+  const expectedCount = pendingEntries.length;
+
   console.log('=== Foxy Tutorial Audio Recovery (Read-Only History API — 0 TTS Credits) ===');
   console.log(`Mode: ${opts.dryRun ? 'DRY RUN (match report only)' : 'RECOVER & DOWNLOAD'}`);
-  console.log(`Voice: ${DEFAULT_VOICE_NAME} (${opts.voiceId}) | Model: ${opts.modelId}`);
+  console.log(`Voice: ${DEFAULT_VOICE_NAME} (${opts.voiceId}) | Preferred Model: ${opts.modelId}`);
   console.log(`Language filter: ${opts.language}`);
   console.log(`Time filter: ${opts.sinceIso || 'auto'} .. ${opts.untilIso || 'auto'}`);
   console.log(`Existing valid MP3s (preserved & skipped): ${preservedExisting.length}`);
@@ -488,8 +696,8 @@ async function main() {
     throw new Error('Aborting recovery because invalid existing MP3 files are present.');
   }
 
-  console.log(`Target missing MP3s to recover: ${pendingEntries.length}`);
-  if (pendingEntries.length === 0) {
+  console.log(`Target missing MP3s to recover: ${expectedCount}`);
+  if (expectedCount === 0) {
     console.log('Nothing missing to recover.');
     return;
   }
@@ -517,6 +725,8 @@ async function main() {
     clusterGapSec: opts.clusterGapSec,
   });
 
+  logFilterDiagnostics(matchResult.diagnostics, pendingEntries, matchResult.missing);
+
   console.log('\n--- History Matching Summary ---');
   console.log(`History pages fetched: ${pageCount} (${historyItems.length} total items)`);
   console.log(`Matching timestamp clusters found: ${matchResult.clusters.length}`);
@@ -526,16 +736,18 @@ async function main() {
       `  Cluster #${c.index + 1}${marker}: ${c.uniqueEntryCount} unique entries (${c.items.length} items), ${formatUnixIso(c.startUnix)} .. ${formatUnixIso(c.endUnix)}`,
     );
   }
-  console.log(`Exact unambiguous matches: ${matchResult.matched.length} / ${pendingEntries.length}`);
+  console.log(`Exact unambiguous matches: ${matchResult.matched.length} / ${expectedCount}`);
   console.log(`Ambiguous matches: ${matchResult.ambiguous.length}`);
   console.log(`Missing matches: ${matchResult.missing.length}`);
 
   if (matchResult.ambiguous.length > 0) {
-    console.warn('\nAmbiguous matches (skipped — never regenerated automatically):');
+    console.warn('\nAmbiguous matches (reported separately — never guessed or regenerated):');
     for (const amb of matchResult.ambiguous) {
       console.warn(`  - ${amb.entry.filename}: ${amb.reason}`);
       for (const c of amb.candidates) {
-        console.warn(`      candidate ${c.history_item_id} @ ${formatUnixIso(c.date_unix)}`);
+        console.warn(
+          `      candidate ${c.history_item_id} @ ${formatUnixIso(c.date_unix)} (model_id=${c.model_id ?? '<null>'})`,
+        );
       }
     }
   }
@@ -548,20 +760,40 @@ async function main() {
   }
 
   if (opts.dryRun) {
-    console.log('\nDry run complete. Matched items:');
+    console.log('\nDry run matched items:');
     for (const { entry, historyItem } of matchResult.matched) {
       console.log(
-        `  ✓ ${entry.filename} <- ${historyItem.history_item_id} (${formatUnixIso(historyItem.date_unix)})`,
+        `  ✓ ${entry.filename} <- ${historyItem.history_item_id} (${formatUnixIso(historyItem.date_unix)}, model_id=${historyItem.model_id ?? '<null>'})`,
       );
     }
+
+    const dryRunIncomplete =
+      matchResult.matched.length < expectedCount ||
+      matchResult.ambiguous.length > 0 ||
+      matchResult.missing.length > 0;
+
     appendStepSummary(
       [
         '### Foxy Audio Recovery — Dry Run Summary (0 TTS Credits)',
-        `- **Matched:** ${matchResult.matched.length} / ${pendingEntries.length}`,
-        `- **Ambiguous:** ${matchResult.ambiguous.length}`,
-        `- **Missing:** ${matchResult.missing.length}`,
+        `- **History records fetched:** ${matchResult.diagnostics.totalRecords}`,
+        `- **Passed voice_id / model check / exact text:** ${matchResult.diagnostics.passedVoiceId} / ${matchResult.diagnostics.passedModelCheck} / ${matchResult.diagnostics.passedExactText}`,
+        `- **Exact unambiguous matches:** ${matchResult.matched.length} / ${expectedCount}`,
+        `- **Ambiguous matches:** ${matchResult.ambiguous.length}`,
+        `- **Missing matches:** ${matchResult.missing.length}`,
+        `- **Status:** ${dryRunIncomplete ? `FAILED (matched ${matchResult.matched.length}/${expectedCount} expected recordings)` : `PASSED (${matchResult.matched.length}/${expectedCount} ready for recovery)`}`,
       ].join('\n'),
     );
+
+    if (dryRunIncomplete) {
+      console.error(
+        `\nDRY RUN FAILED: Matched ${matchResult.matched.length}/${expectedCount} expected recordings (${matchResult.ambiguous.length} ambiguous, ${matchResult.missing.length} missing).`,
+      );
+      process.exitCode = 1;
+    } else {
+      console.log(
+        `\nDry run passed cleanly: all ${matchResult.matched.length}/${expectedCount} recordings matched unambiguously with 0 TTS credits used.`,
+      );
+    }
     return;
   }
 
@@ -581,7 +813,6 @@ async function main() {
     if (!absPath.startsWith(path.resolve(audioRoot) + path.sep)) {
       throw new Error(`Unsafe target path for ${entry.filename}`);
     }
-    // Preserve any existing valid MP3 on disk
     if (isValidMp3File(absPath)) {
       console.log(`[${i + 1}/${matchResult.matched.length}] SKIP (already valid on disk): ${entry.filename}`);
       continue;
@@ -607,7 +838,6 @@ async function main() {
       }
       fs.renameSync(tmpPath, absPath);
 
-      // Copy into non-hidden artifact stage directory preserving en/ or te/ subdirectory
       const stagedPath = path.resolve(resolvedStageDir, entry.filename);
       fs.mkdirSync(path.dirname(stagedPath), { recursive: true });
       fs.copyFileSync(absPath, stagedPath);
@@ -639,7 +869,7 @@ async function main() {
 
   console.log('\n=== Foxy Audio Recovery Final Report ===');
   console.log(`Preserved existing welcome/valid MP3s: ${preservedExisting.length}`);
-  console.log(`Recovered & validated MP3s: ${recoveredCount} / ${pendingEntries.length}`);
+  console.log(`Recovered & validated MP3s: ${recoveredCount} / ${expectedCount}`);
   console.log(`Ambiguous (not downloaded): ${matchResult.ambiguous.length}`);
   console.log(`Missing (not found in history): ${matchResult.missing.length}`);
   console.log(`Staged artifact directory: ${opts.stageDir} (${validatedRecovered.length} valid MP3 files)`);
@@ -648,9 +878,9 @@ async function main() {
   const summaryLines = [
     '### Foxy Tutorial Audio Recovery Report (0 TTS Credits Used)',
     `- **Voice:** ${DEFAULT_VOICE_NAME} (\`${opts.voiceId}\`)`,
-    `- **Model:** \`${opts.modelId}\``,
+    `- **Preferred Model:** \`${opts.modelId}\` (absent/null model metadata allowed)`,
     `- **Preserved existing valid MP3s:** ${preservedExisting.length}`,
-    `- **Recovered & validated MP3s:** ${recoveredCount} / ${pendingEntries.length}`,
+    `- **Recovered & validated MP3s:** ${recoveredCount} / ${expectedCount}`,
     `- **Ambiguous matches:** ${matchResult.ambiguous.length}`,
     `- **Missing matches:** ${matchResult.missing.length}`,
     `- **Paid TTS requests made:** 0`,
@@ -674,7 +904,12 @@ async function main() {
   }
   appendStepSummary(summaryLines.join('\n'));
 
-  if (downloadError || matchResult.missing.length > 0 || matchResult.ambiguous.length > 0) {
+  if (
+    downloadError ||
+    recoveredCount < expectedCount ||
+    matchResult.missing.length > 0 ||
+    matchResult.ambiguous.length > 0
+  ) {
     process.exitCode = 1;
   }
 }

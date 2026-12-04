@@ -13,7 +13,10 @@ import {
   verifyAudioDirectory,
 } from '../../scripts/generate-foxy-audio.mjs';
 import {
+  evaluateHistoryModelMatch,
+  extractHistoryUnixSeconds,
   matchHistoryToManifestEntries,
+  normalizeTextForExactMatch,
 } from '../../scripts/recover-foxy-audio.mjs';
 
 const root = process.cwd();
@@ -144,7 +147,7 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     assert.doesNotMatch(workflow, /git commit|git push/i);
   });
 
-  it('matches 50 English history items accurately by exact expanded text, voice, model, and run timestamps while flagging ambiguity and missing items', () => {
+  it('matches 50 English history items even when optional model_id metadata is absent/null, normalizes timestamps and quotes, and logs filter diagnostics', () => {
     const audioRoot = resolve(root, 'public/audio/foxy/v2');
     const allEntries = loadAndValidateManifest(resolve(audioRoot, 'manifest.json'));
     const pendingEn = allEntries.filter(
@@ -152,28 +155,73 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     );
     assert.equal(pendingEn.length, 50);
 
-    // Simulate run 47403606401 generating all 50 EN items 3 seconds apart,
-    // plus an older 2-item test run from the prior day and wrong voice/model noise
+    // Every pending English entry must have a distinct normalized spoken text
+    const uniqueSpoken = new Set(pendingEn.map((e) => normalizeTextForExactMatch(e.spokenText)));
+    assert.equal(uniqueSpoken.size, 50);
+
+    // Check model_id helper allows absent/null, exact, and variant tags while rejecting mismatched models
+    assert.deepEqual(evaluateHistoryModelMatch(null, 'eleven_v3'), {
+      allowed: true,
+      status: 'absent',
+      actual: null,
+    });
+    assert.deepEqual(evaluateHistoryModelMatch(undefined, 'eleven_v3'), {
+      allowed: true,
+      status: 'absent',
+      actual: null,
+    });
+    assert.deepEqual(evaluateHistoryModelMatch('eleven_v3', 'eleven_v3'), {
+      allowed: true,
+      status: 'exact',
+      actual: 'eleven_v3',
+    });
+    assert.deepEqual(evaluateHistoryModelMatch('eleven_v3_alpha', 'eleven_v3'), {
+      allowed: true,
+      status: 'variant',
+      actual: 'eleven_v3_alpha',
+    });
+    assert.equal(evaluateHistoryModelMatch('eleven_multilingual_v2', 'eleven_v3').allowed, false);
+
+    // Check timestamp extraction handles seconds, string seconds, milliseconds, and ISO fallback
+    assert.equal(extractHistoryUnixSeconds({ date_unix: 1775980000 }), 1775980000);
+    assert.equal(extractHistoryUnixSeconds({ date_unix: '1775980000' }), 1775980000);
+    assert.equal(extractHistoryUnixSeconds({ date_unix: 1775980000000 }), 1775980000);
+    assert.equal(
+      extractHistoryUnixSeconds({ date: '2026-04-12T10:00:00Z' }),
+      Math.floor(Date.parse('2026-04-12T10:00:00Z') / 1000),
+    );
+
+    // Simulate run 47403606401 where ElevenLabs History returns model_id: null on items,
+    // smart apostrophes in one text, and millisecond date_unix on another
     const runStartUnix = 1775980000;
     const historyItems = [
       ...pendingEn.map((entry, idx) => ({
         history_item_id: `run47403_${idx}`,
         voice_id: DEFAULT_VOICE_ID,
-        model_id: DEFAULT_MODEL_ID,
-        text: entry.spokenText,
-        date_unix: runStartUnix + idx * 3,
-        state: 'created',
+        model_id: idx % 3 === 0 ? null : idx % 3 === 1 ? undefined : DEFAULT_MODEL_ID,
+        text: idx === 0 ? entry.spokenText.replace(/'/g, '\u2019') : entry.spokenText,
+        date_unix: idx === 1 ? (runStartUnix + idx * 3) * 1000 : runStartUnix + idx * 3,
+        state: idx % 2 === 0 ? null : 'created',
       })),
-      // Older test run (1 day earlier) for 2 entries — should be disambiguated by timestamp clustering
+      // Older test run (1 day earlier) for 1 entry — disambiguated by timestamp clustering
       {
         history_item_id: 'old_test_0',
         voice_id: DEFAULT_VOICE_ID,
-        model_id: DEFAULT_MODEL_ID,
+        model_id: null,
         text: pendingEn[0].spokenText,
         date_unix: runStartUnix - 86400,
         state: 'created',
       },
-      // Wrong model & wrong voice noise — must be ignored
+      // Deleted item — must be ignored
+      {
+        history_item_id: 'deleted_item',
+        voice_id: DEFAULT_VOICE_ID,
+        model_id: DEFAULT_MODEL_ID,
+        text: pendingEn[3].spokenText,
+        date_unix: runStartUnix + 9,
+        state: 'deleted',
+      },
+      // Wrong model & wrong voice noise — must be rejected
       {
         history_item_id: 'wrong_model',
         voice_id: DEFAULT_VOICE_ID,
@@ -197,6 +245,13 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     assert.equal(cleanMatch.missing.length, 0);
     assert.equal(cleanMatch.ambiguous.length, 0);
     assert.equal(cleanMatch.matched[0].historyItem.history_item_id, 'run47403_0');
+    assert.equal(cleanMatch.diagnostics.totalRecords, 54);
+    assert.equal(cleanMatch.diagnostics.passedState, 53);
+    assert.equal(cleanMatch.diagnostics.passedVoiceId, 52);
+    assert.equal(cleanMatch.diagnostics.passedModelCheck, 51);
+    assert.equal(cleanMatch.diagnostics.modelMismatchCount, 1);
+    assert.ok(cleanMatch.diagnostics.modelAbsentCount > 0);
+    assert.equal(cleanMatch.diagnostics.passedExactText, 51);
 
     // Duplicate item inside the SAME run cluster must be flagged ambiguous (never guessed)
     const withDuplicate = [
@@ -204,7 +259,7 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
       {
         history_item_id: 'run47403_0_dup',
         voice_id: DEFAULT_VOICE_ID,
-        model_id: DEFAULT_MODEL_ID,
+        model_id: null,
         text: pendingEn[0].spokenText,
         date_unix: runStartUnix + 2,
         state: 'created',
@@ -218,7 +273,7 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     assert.equal(partialMatch.missing[0].filename, pendingEn[49].filename);
   });
 
-  it('configures .github/workflows/foxy-audio-recover.yml as manual, read-only, non-hidden, and strictly zero-TTS', () => {
+  it('configures .github/workflows/foxy-audio-recover.yml as manual, read-only, non-hidden, strictly zero-TTS, and failing incomplete dry-runs', () => {
     const workflowPath = resolve(root, '.github/workflows/foxy-audio-recover.yml');
     assert.equal(existsSync(workflowPath), true, 'Missing .github/workflows/foxy-audio-recover.yml');
     const workflow = readFileSync(workflowPath, 'utf8');
@@ -236,9 +291,10 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     assert.match(workflow, /if-no-files-found:\s*error/);
     assert.doesNotMatch(workflow, /git commit|git push/i);
 
-    // Guarantee recovery script never calls paid /text-to-speech endpoints
+    // Guarantee recovery script never calls paid /text-to-speech endpoints and fails incomplete dry-runs
     assert.doesNotMatch(script, /\/text-to-speech/);
     assert.match(script, /\/history\?/);
     assert.match(script, /\/history\/\$\{encodeURIComponent\(historyItemId\)\}\/audio/);
+    assert.match(script, /DRY RUN FAILED/);
   });
 });
