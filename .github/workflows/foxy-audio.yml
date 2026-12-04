@@ -1,0 +1,69 @@
+name: Generate Foxy Tutorial Audio
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview missing files, character count, and estimated credits without making paid API calls'
+        type: boolean
+        required: false
+        default: true
+      language:
+        description: 'Language scope to process (all = 50 EN + 50 TE missing recordings)'
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - en
+          - te
+      delay_ms:
+        description: 'Delay in milliseconds between paid TTS requests to avoid rate limits'
+        type: string
+        required: false
+        default: '1200'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foxy-tutorial-audio-generation
+  cancel-in-progress: false
+
+jobs:
+  generate-foxy-audio:
+    name: Generate & Verify Foxy Tutorial MP3s
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Generate Foxy tutorial audio
+        id: generate
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TARGET_LANGUAGE: ${{ inputs.language }}
+          REQUEST_DELAY_MS: ${{ inputs.delay_ms }}
+          ELEVENLABS_VOICE_ID: TRhGvMf9wk6h7b7QFbyr
+          ELEVENLABS_MODEL_ID: eleven_v3
+        run: node scripts/generate-foxy-audio.mjs
+
+      - name: Verify MP3 files and stage valid audio
+        if: always()
+        run: node scripts/generate-foxy-audio.mjs --verify-only --stage-dir .foxy-audio-artifact
+
+      - name: Upload Foxy Tutorial Audio artifact
+        if: ${{ always() && !inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Foxy-Tutorial-Audio
+          path: .foxy-audio-artifact
+          if-no-files-found: warn
+          retention-days: 30
