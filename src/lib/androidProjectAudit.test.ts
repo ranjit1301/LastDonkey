@@ -100,7 +100,12 @@ describe('Android APK project readiness', () => {
     assert.match(workflow, /permissions:\s*\n\s+contents:\s*read/);
     assert.match(workflow, /node-version:\s*['"]?22['"]?/);
     assert.match(workflow, /java-version:\s*['"]?21['"]?/);
-    assert.match(workflow, /platforms;android-36/);
+    assert.doesNotMatch(workflow, /android-actions\/setup-android/);
+    assert.match(workflow, /ANDROID_HOME=/);
+    assert.match(workflow, /cmdline-tools\/latest\/bin\/sdkmanager/);
+    assert.match(workflow, /"platform-tools"/);
+    assert.match(workflow, /"platforms;android-36"/);
+    assert.match(workflow, /"build-tools;36\.0\.0"/);
     assert.match(workflow, /run:\s*npm ci/);
     assert.match(workflow, /run:\s*npm run build/);
     assert.match(workflow, /run:\s*npx cap sync android/);
