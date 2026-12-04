@@ -549,4 +549,68 @@ describe('Superheroes (12) & Supervillains (12) Profile Packs', () => {
       (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
     }
   });
+
+  it('includes all 36 characters (12 classic, 12 superheroes, 12 supervillains) in the randomized bot pool with zero duplicates per match', () => {
+    const rng = createSeededRng(202605);
+    const fullPool = pickUniqueBotAvatars(36, { rng });
+    assert.equal(fullPool.length, 36);
+    assert.equal(new Set(fullPool.map((p) => p.id)).size, 36);
+
+    const categories = new Set(fullPool.map((p) => p.category));
+    assert.deepEqual(
+      Array.from(categories).sort(),
+      ['classic', 'superheroes', 'supervillains']
+    );
+
+    // Across 25 randomized 6-player games, bots must span all 3 packs and never duplicate avatars within a game
+    const seenBotCategories = new Set<string>();
+    for (let gameIdx = 0; gameIdx < 25; gameIdx++) {
+      const players = buildDefaultPlayers(6, 'Host', 'bots', createSeededRng(500 + gameIdx), 'solar-knight');
+      assert.equal(new Set(players.map((p) => p.avatarId)).size, 6, `Duplicate avatar found in game ${gameIdx}`);
+      for (const bot of players.filter((p) => p.type === 'bot')) {
+        const profile = getBotAvatarById(bot.botAvatarId);
+        assert.ok(profile);
+        assert.notEqual(bot.botAvatarId, 'solar-knight');
+        seenBotCategories.add(profile.category);
+      }
+    }
+    assert.equal(seenBotCategories.has('classic'), true);
+    assert.equal(seenBotCategories.has('superheroes'), true);
+    assert.equal(seenBotCategories.has('supervillains'), true);
+
+    // Online RoomManager addBot across multiple rooms also draws across all 36 characters without duplicates
+    const manager = new RoomManager(
+      { onRoomUpdated: () => {}, onNotification: () => {}, onRoomClosed: () => {} },
+      { cleanupIntervalMs: 0, rng: createSeededRng(9991) }
+    );
+    try {
+      const onlineBotCategories = new Set<string>();
+      for (let i = 0; i < 8; i++) {
+        const created = manager.createRoom({
+          playerName: `Host${i}`,
+          capacity: 6,
+          visibility: 'private',
+          avatarId: 'chotu-chaiwala',
+        });
+        assert.equal(created.ok, true);
+        if (!created.ok) continue;
+        for (let b = 0; b < 5; b++) {
+          assert.equal(manager.addBot(created.room.roomCode, created.playerId).ok, true);
+        }
+        const avatarIds = created.room.seats.map((s) => s.avatarId ?? s.botAvatarId);
+        assert.equal(new Set(avatarIds).size, 6, `Online room ${i} had duplicate bot/human avatars`);
+        for (const seat of created.room.seats.filter((s) => s.type === 'bot')) {
+          const prof = getBotAvatarById(seat.botAvatarId);
+          assert.ok(prof);
+          onlineBotCategories.add(prof.category);
+        }
+      }
+      assert.equal(onlineBotCategories.has('classic'), true);
+      assert.equal(onlineBotCategories.has('superheroes'), true);
+      assert.equal(onlineBotCategories.has('supervillains'), true);
+    } finally {
+      manager.disposeAll();
+    }
+  });
 });
+

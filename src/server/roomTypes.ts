@@ -1,6 +1,7 @@
 import type { Card, DifficultyMode, GameState, PlayerType } from '../engine/index.ts';
 import type { PlayerFacialState } from '../lib/facialExpressions.ts';
 import type { TurnTimerSeconds } from '../lib/settings.ts';
+import type { TableEmojiId } from '../lib/tableEmojis.ts';
 
 export type RoomVisibility = 'private' | 'public';
 export type RoomStatus = 'waiting' | 'playing' | 'finished' | 'closed';
@@ -57,6 +58,35 @@ export interface RoomNotification {
   timestamp: number;
   targetPlayerId?: string; // If omitted, broadcast to entire room
 }
+
+export interface TableEmojiEvent {
+  id: string;
+  roomCode: string;
+  senderId: string;
+  senderName: string;
+  targetPlayerId: string | 'all';
+  targetName: string;
+  emojiId: TableEmojiId;
+  timestamp: number;
+}
+
+export interface VoiceParticipantState {
+  playerId: string;
+  name: string;
+  enabled: boolean;
+  micMuted: boolean;
+  speaking: boolean;
+}
+
+export type VoiceSignalPayload =
+  | { kind: 'offer'; sdp: string }
+  | { kind: 'answer'; sdp: string }
+  | {
+      kind: 'ice';
+      candidate: string;
+      sdpMid?: string | null;
+      sdpMLineIndex?: number | null;
+    };
 
 export interface PublicRoomSummary {
   roomCode: string;
@@ -210,6 +240,9 @@ export type ClientMessage =
   | { type: 'rematch_request' }
   | { type: 'rematch_respond'; accept: boolean }
   | { type: 'rematch_start' }
+  | { type: 'send_emoji'; emojiId: string; targetPlayerId: string | 'all' }
+  | { type: 'voice_state'; enabled: boolean; micMuted: boolean; speaking: boolean }
+  | { type: 'voice_signal'; targetPlayerId: string; signal: VoiceSignalPayload }
   | { type: 'ping' };
 
 export type LeaveRoomReason = 'left' | 'voluntary_exit' | 'finished_exit' | 'kicked';
@@ -264,6 +297,21 @@ export type ServerMessage =
       status: RoomStatus;
       isHost: boolean;
       rematchActive: boolean;
+    }
+  | {
+      type: 'emoji_reaction';
+      reaction: TableEmojiEvent;
+    }
+  | {
+      type: 'voice_roster';
+      roomCode: string;
+      participants: VoiceParticipantState[];
+    }
+  | {
+      type: 'voice_signal';
+      roomCode: string;
+      fromPlayerId: string;
+      signal: VoiceSignalPayload;
     }
   | {
       type: 'pong';

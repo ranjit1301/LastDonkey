@@ -495,7 +495,7 @@ export function resolveCharacterAvatar(player: {
   for (let i = 0; i < seed.length; i++) {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
-  return BOT_AVATAR_PROFILES[hash % BOT_AVATAR_PROFILES.length];
+  return ALL_CHARACTER_AVATARS[hash % ALL_CHARACTER_AVATARS.length];
 }
 
 /**
@@ -532,7 +532,8 @@ export interface PickCharacterAvatarResult {
 }
 
 /**
- * Picks a random unique bot avatar profile not currently in use in the room/lobby.
+ * Picks a random unique bot avatar profile from all 36 characters
+ * (12 classic, 12 superheroes, 12 supervillains) not currently in use in the room/lobby.
  * Avoids both duplicate avatar IDs and case-insensitive collisions with existing player names.
  */
 export function pickUniqueBotAvatar(options: PickBotAvatarOptions = {}): BotAvatarProfile {
@@ -553,7 +554,7 @@ export function pickUniqueBotAvatar(options: PickBotAvatarOptions = {}): BotAvat
     }
   }
 
-  const strictCandidates = BOT_AVATAR_PROFILES.filter(
+  const strictCandidates = ALL_CHARACTER_AVATARS.filter(
     (p) => !usedIds.has(p.id) && !usedNamesLower.has(p.name.toLowerCase())
   );
   if (strictCandidates.length > 0) {
@@ -561,21 +562,21 @@ export function pickUniqueBotAvatar(options: PickBotAvatarOptions = {}): BotAvat
     return strictCandidates[idx];
   }
 
-  const idCandidates = BOT_AVATAR_PROFILES.filter((p) => !usedIds.has(p.id));
+  const idCandidates = ALL_CHARACTER_AVATARS.filter((p) => !usedIds.has(p.id));
   if (idCandidates.length > 0) {
     const idx = Math.floor(rng() * idCandidates.length) % idCandidates.length;
     return idCandidates[idx];
   }
 
-  const fallbackIdx = Math.floor(rng() * BOT_AVATAR_PROFILES.length) % BOT_AVATAR_PROFILES.length;
-  return BOT_AVATAR_PROFILES[fallbackIdx];
+  const fallbackIdx = Math.floor(rng() * ALL_CHARACTER_AVATARS.length) % ALL_CHARACTER_AVATARS.length;
+  return ALL_CHARACTER_AVATARS[fallbackIdx];
 }
 
 /**
  * Resolves a unique character avatar for a human or bot seat:
  * 1. Honors registered `savedAvatarId` (future account integration) if valid and unused in the room.
  * 2. Honors guest `preferredAvatarId` if valid and unused in the room.
- * 3. Otherwise automatically assigns an unused character from the 12-avatar pool.
+ * 3. Otherwise automatically assigns an unused character from the full 36-avatar pool.
  */
 export function pickUniqueCharacterAvatar(
   options: PickCharacterAvatarOptions = {}

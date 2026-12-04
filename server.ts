@@ -290,6 +290,52 @@ async function startServer() {
     res.json(leaveRes);
   });
 
+  // WebRTC ICE server configuration (defaults to public Google STUN; optional TURN injected via server env)
+  app.get('/api/voice/ice-config', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!allowValidate(req)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Too many requests. Please wait a moment.',
+      });
+      return;
+    }
+    const defaultIceServers: Array<{
+      urls: string | string[];
+      username?: string;
+      credential?: string;
+    }> = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+    ];
+    let iceServers = defaultIceServers;
+    const rawEnv = process.env.WEBRTC_ICE_SERVERS_JSON?.trim();
+    if (rawEnv) {
+      try {
+        const parsed = JSON.parse(rawEnv) as unknown;
+        if (Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 12) {
+          const valid = parsed.filter(
+            (entry): entry is { urls: string | string[]; username?: string; credential?: string } =>
+              Boolean(entry && typeof entry === 'object') &&
+              (typeof (entry as { urls?: unknown }).urls === 'string' ||
+                (Array.isArray((entry as { urls?: unknown }).urls) &&
+                  ((entry as { urls: unknown[] }).urls.every((u) => typeof u === 'string'))))
+          );
+          if (valid.length > 0) {
+            iceServers = valid.map((item) => ({
+              urls: item.urls,
+              ...(typeof item.username === 'string' ? { username: item.username } : {}),
+              ...(typeof item.credential === 'string' ? { credential: item.credential } : {}),
+            }));
+          }
+        }
+      } catch {
+        // Fall back safely to default STUN servers if env JSON is malformed
+      }
+    }
+    res.json({ ok: true, iceServers });
+  });
+
   // =========================================================================
   // PLAYER PROFILES & GAME HISTORY REST API (Guest-first + Recovery Codes)
   // =========================================================================
@@ -481,7 +527,7 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 });
   runtime.attach(wss);
 
   const renderHtmlWithOpenGraph = (baseHtml: string, req: express.Request): string => {

@@ -43,9 +43,17 @@ import { TrickOutcomeNotification } from '../components/TrickOutcomeNotification
 import {
   CALM_FACIAL_STATE,
   derivePlayerExpressionStates,
+  getRangVapasReactionForOutcome,
   getReliefEligiblePlayerIds,
   type PlayerFacialState,
 } from '../lib/facialExpressions';
+import {
+  EmojiReactionBubble,
+  TableEmojiPickerButton,
+} from '../components/TableEmojiBar';
+import { VoiceChatControls } from '../components/VoiceChatControls';
+import type { TableEmojiId } from '../lib/tableEmojis';
+import type { VoiceClientSnapshot, VoiceInputMode } from '../lib/voiceChatClient';
 import {
   buildFailedTrickEventKey,
   buildSuccessTrickEventKey,
@@ -72,7 +80,13 @@ import {
 } from '../lib/turnTimer';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
 import type { AppSettings } from '../lib/settings';
-import type { ClientGameStateView, ClientPlayerView, ClientRoomState } from '../server/roomTypes';
+import type {
+  ClientGameStateView,
+  ClientPlayerView,
+  ClientRoomState,
+  TableEmojiEvent,
+  VoiceParticipantState,
+} from '../server/roomTypes';
 
 type UnifiedGameState = GameState | ClientGameStateView;
 
@@ -128,6 +142,20 @@ interface CardTableScreenProps {
   onFinishPracticeEarly?: () => void;
   onOnlineFinishGame?: () => void;
   onOnlineRespondHostTransfer?: (accept: boolean) => void;
+  tableEmojis?: TableEmojiEvent[];
+  emojiCooldownUntilMs?: number;
+  onSendEmoji?: (emojiId: TableEmojiId, targetPlayerId: string | 'all') => void;
+  voiceEnabled?: boolean;
+  voiceSnapshot?: VoiceClientSnapshot | null;
+  voiceRoster?: VoiceParticipantState[];
+  onJoinVoice?: () => void;
+  onLeaveVoice?: () => void;
+  onToggleVoiceMic?: () => void;
+  onToggleVoiceSpeaker?: () => void;
+  onSetVoiceMode?: (mode: VoiceInputMode) => void;
+  onVoicePttChange?: (pressed: boolean) => void;
+  onToggleVoicePeerMuted?: (peerId: string) => void;
+  onDismissVoiceError?: () => void;
 }
 
 export const CardTableScreen: React.FC<CardTableScreenProps> = ({
@@ -153,6 +181,20 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   onFinishPracticeEarly,
   onOnlineFinishGame,
   onOnlineRespondHostTransfer,
+  tableEmojis = [],
+  emojiCooldownUntilMs = 0,
+  onSendEmoji,
+  voiceEnabled = false,
+  voiceSnapshot = null,
+  voiceRoster = [],
+  onJoinVoice,
+  onLeaveVoice,
+  onToggleVoiceMic,
+  onToggleVoiceSpeaker,
+  onSetVoiceMode,
+  onVoicePttChange,
+  onToggleVoicePeerMuted,
+  onDismissVoiceError,
 }) => {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [revealedPlayerId, setRevealedPlayerId] = useState<string | null>(null);
@@ -877,6 +919,44 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     ? players.find((p) => p.id === failedOutcome.collectorId)?.name ?? 'Player'
     : '';
 
+  // Synchronized Rang Vapas cutter facial animation (identical across all multiplayer clients)
+  const activeRangVapasReaction = useMemo(() => {
+    if (!failedOutcome) return null;
+    if (animationsActive && failedAnimStage === 'idle') return null;
+    return getRangVapasReactionForOutcome(failedOutcome, gameState.trickHistory);
+  }, [failedOutcome, animationsActive, failedAnimStage, gameState.trickHistory]);
+
+  // Live voice speaking player IDs (private rooms only)
+  const speakingPlayerIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!voiceEnabled) return ids;
+    for (const p of voiceRoster) {
+      if (p.enabled && p.speaking) {
+        ids.add(p.playerId);
+      }
+    }
+    if (voiceSnapshot?.joined && voiceSnapshot.speaking && onlineRoom?.yourPlayerId) {
+      ids.add(onlineRoom.yourPlayerId);
+    }
+    return ids;
+  }, [voiceEnabled, voiceRoster, voiceSnapshot?.joined, voiceSnapshot?.speaking, onlineRoom?.yourPlayerId]);
+
+  // Map each active emoji reaction to its avatar anchor (recipient for targeted reactions, sender for Everyone)
+  const activeEmojiBySeatId = useMemo(() => {
+    const map = new Map<string, TableEmojiEvent>();
+    for (const reaction of tableEmojis) {
+      const anchorId =
+        reaction.targetPlayerId !== 'all' ? reaction.targetPlayerId : reaction.senderId;
+      map.set(anchorId, reaction);
+    }
+    return map;
+  }, [tableEmojis]);
+
+  const emojiTargetOptions = useMemo(
+    () => opponents.map((opp) => ({ id: opp.id, name: opp.name })),
+    [opponents]
+  );
+
   return (
     <div
       data-testid="card-table-viewport"
@@ -971,6 +1051,41 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               )}
             </button>
           )}
+
+          {onSendEmoji && (
+            <TableEmojiPickerButton
+              targets={emojiTargetOptions}
+              onSendEmoji={onSendEmoji}
+              cooldownUntilMs={emojiCooldownUntilMs}
+              disabled={isOnline && connectionInfo.status !== 'connected'}
+            />
+          )}
+
+          {voiceEnabled &&
+            voiceSnapshot &&
+            onlineRoom &&
+            onJoinVoice &&
+            onLeaveVoice &&
+            onToggleVoiceMic &&
+            onToggleVoiceSpeaker &&
+            onSetVoiceMode &&
+            onVoicePttChange &&
+            onToggleVoicePeerMuted &&
+            onDismissVoiceError && (
+              <VoiceChatControls
+                snapshot={voiceSnapshot}
+                roster={voiceRoster}
+                myPlayerId={onlineRoom.yourPlayerId}
+                onJoinVoice={onJoinVoice}
+                onLeaveVoice={onLeaveVoice}
+                onToggleMic={onToggleVoiceMic}
+                onToggleSpeaker={onToggleVoiceSpeaker}
+                onSetMode={onSetVoiceMode}
+                onPttChange={onVoicePttChange}
+                onTogglePeerMuted={onToggleVoicePeerMuted}
+                onDismissError={onDismissVoiceError}
+              />
+            )}
 
           <button
             type="button"
@@ -1071,6 +1186,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 animationsActive &&
                 failedOutcome?.collectorId === opp.id &&
                 failedAnimStage !== 'idle';
+              const isCutterTaunt = activeRangVapasReaction?.cutterId === opp.id;
+              const oppEmojiReaction = activeEmojiBySeatId.get(opp.id) ?? null;
 
               const compactMobilePadding = mobileLayout.isDenseMobileOpponents
                 ? 'px-1 py-1 sm:px-3.5 sm:py-2.5'
@@ -1084,15 +1201,28 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   className={`relative rounded-xl sm:rounded-2xl ${compactMobilePadding} flex flex-col items-center text-center transition-all border ${mobileLayout.opponentCardClass} ${
                     isPenalizedHighlight
                       ? 'bg-[#451717]/95 border-[#F87171] shadow-[0_0_20px_rgba(248,113,113,0.42)]'
-                      : isTurn
-                        ? 'bg-[#1A4E2C]/96 border-[#F5C954] shadow-[0_0_18px_rgba(245,201,84,0.34)]'
-                        : opp.finished
-                          ? 'bg-[#123820]/75 border-[#86EFAC]/30 opacity-85'
-                          : opp.removed
-                            ? 'bg-[#2C1A1A]/75 border-[#F87171]/25 opacity-65'
-                            : 'bg-[#154124]/92 border-white/14'
+                      : isCutterTaunt
+                        ? 'bg-[#3A280A]/95 border-[#F5C954] shadow-[0_0_20px_rgba(245,201,84,0.46)]'
+                        : isTurn
+                          ? 'bg-[#1A4E2C]/96 border-[#F5C954] shadow-[0_0_18px_rgba(245,201,84,0.34)]'
+                          : opp.finished
+                            ? 'bg-[#123820]/75 border-[#86EFAC]/30 opacity-85'
+                            : opp.removed
+                              ? 'bg-[#2C1A1A]/75 border-[#F87171]/25 opacity-65'
+                              : 'bg-[#154124]/92 border-white/14'
                   }`}
                 >
+                  <AnimatePresence>
+                    {oppEmojiReaction && (
+                      <EmojiReactionBubble
+                        key={oppEmojiReaction.id}
+                        reaction={oppEmojiReaction}
+                        placement="bottom"
+                        animated={animationsActive}
+                      />
+                    )}
+                  </AnimatePresence>
+
                   <PlayerAvatar
                     name={opp.name}
                     type={opp.type}
@@ -1105,6 +1235,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     expressionIntensity={facialState.intensity}
                     failStreak={facialState.consecutiveFailStreak}
                     reliefFrame={getPlayerReliefFrame(opp)}
+                    tauntVariant={isCutterTaunt ? activeRangVapasReaction?.variant ?? null : null}
+                    tauntCaption={isCutterTaunt ? activeRangVapasReaction?.caption ?? null : null}
+                    isSpeaking={speakingPlayerIds.has(opp.id)}
                     showHumanFace
                     activeTurn={isTurn}
                     disconnected={!opp.connected && opp.type === 'human' && !opp.finished}
@@ -1488,28 +1621,51 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 className="mt-1 flex items-center justify-between gap-2 sm:gap-4 px-1"
               >
                 <div className="min-w-0 flex-1 flex items-center gap-2 sm:gap-2.5">
-                  {/* Local player avatar showing real facial expressions & consecutive-failure streaks */}
-                  <div data-testid="local-player-avatar" className="shrink-0">
+                  {/* Local player avatar showing real facial expressions, Rang Vapas taunts & emoji bubbles */}
+                  <div data-testid="local-player-avatar" className="relative shrink-0">
                     {(() => {
                       const localFacial = getPlayerFacialState(perspectivePlayer);
+                      const isLocalCutterTaunt =
+                        activeRangVapasReaction?.cutterId === perspectivePlayer.id;
+                      const localEmojiReaction =
+                        activeEmojiBySeatId.get(perspectivePlayer.id) ?? null;
                       return (
-                        <PlayerAvatar
-                          name={perspectivePlayer.name}
-                          type={perspectivePlayer.type}
-                          avatarColor={perspectivePlayer.avatarColor}
-                          avatarId={perspectivePlayer.avatarId ?? perspectivePlayer.botAvatarId}
-                          botAvatarId={perspectivePlayer.botAvatarId}
-                          playerId={perspectivePlayer.id}
-                          size="sm"
-                          expression={localFacial.expression}
-                          expressionIntensity={localFacial.intensity}
-                          failStreak={localFacial.consecutiveFailStreak}
-                          reliefFrame={getPlayerReliefFrame(perspectivePlayer)}
-                          showHumanFace
-                          activeTurn={turnState.canActNow}
-                          penaltyDelta={getPlayerPenaltyDelta(perspectivePlayer.id)}
-                          animated={animationsActive}
-                        />
+                        <>
+                          <AnimatePresence>
+                            {localEmojiReaction && (
+                              <EmojiReactionBubble
+                                key={localEmojiReaction.id}
+                                reaction={localEmojiReaction}
+                                placement="top"
+                                animated={animationsActive}
+                              />
+                            )}
+                          </AnimatePresence>
+                          <PlayerAvatar
+                            name={perspectivePlayer.name}
+                            type={perspectivePlayer.type}
+                            avatarColor={perspectivePlayer.avatarColor}
+                            avatarId={perspectivePlayer.avatarId ?? perspectivePlayer.botAvatarId}
+                            botAvatarId={perspectivePlayer.botAvatarId}
+                            playerId={perspectivePlayer.id}
+                            size="sm"
+                            expression={localFacial.expression}
+                            expressionIntensity={localFacial.intensity}
+                            failStreak={localFacial.consecutiveFailStreak}
+                            reliefFrame={getPlayerReliefFrame(perspectivePlayer)}
+                            tauntVariant={
+                              isLocalCutterTaunt ? activeRangVapasReaction?.variant ?? null : null
+                            }
+                            tauntCaption={
+                              isLocalCutterTaunt ? activeRangVapasReaction?.caption ?? null : null
+                            }
+                            isSpeaking={speakingPlayerIds.has(perspectivePlayer.id)}
+                            showHumanFace
+                            activeTurn={turnState.canActNow}
+                            penaltyDelta={getPlayerPenaltyDelta(perspectivePlayer.id)}
+                            animated={animationsActive}
+                          />
+                        </>
                       );
                     })()}
                   </div>

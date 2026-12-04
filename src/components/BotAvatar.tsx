@@ -21,11 +21,13 @@ import { resolveCharacterAvatar, type BotAvatarProfile } from '../lib/botAvatars
 import {
   getBotReliefMotionStyle,
   HUMAN_PERSONA_META,
+  RANG_VAPAS_TAUNT_META,
   resolveHumanAvatarPersona,
   type ExpressionIntensity,
   type FacialExpression,
   type HumanAvatarPersona,
   type PenaltyExpression,
+  type RangVapasTauntVariant,
   type ReliefMotionStyle,
 } from '../lib/facialExpressions';
 import type { ReliefAnimationFrame } from '../lib/gameAnimations';
@@ -902,18 +904,173 @@ const CharacterPenaltyFaceOverlay: React.FC<{
   );
 };
 
+const CLASSIC_TAUNT_ANCHORS: Readonly<Record<string, CharacterFaceAnchor>> = {
+  ...CHARACTER_FACE_ANCHORS,
+  'babloo-uncle': {
+    skin: '#EEAA7E',
+    browColor: '#231814',
+    browY: 34,
+    eyeY: 43,
+    lx: 40,
+    rx: 59,
+    mx: 50,
+    my: 61,
+    mouthRx: 11,
+    mouthRy: 6.5,
+    hasMustache: true,
+  },
+};
+
+/**
+ * Calibrated Rang Vapas cutter taunt overlay for all 12 classic characters.
+ * Preserves each character's identity, sunglasses, mustache, and palette while
+ * animating brows, eyes, and grins across all 4 randomized taunt variants.
+ */
+const CharacterTauntFaceOverlay: React.FC<{
+  characterId: string;
+  variant: RangVapasTauntVariant;
+}> = ({ characterId, variant }) => {
+  const uid = useId();
+  const anchor = CLASSIC_TAUNT_ANCHORS[characterId];
+  if (!anchor) return null;
+
+  const {
+    skin,
+    mouthPatchColor = skin,
+    browColor,
+    browY,
+    eyeY,
+    lx,
+    rx,
+    mx,
+    my,
+    mouthRx,
+    mouthRy,
+    hasShades = false,
+  } = anchor;
+
+  const eyeSpan = Math.max(12, rx - lx);
+  const eyeRadius = Math.max(4.4, Math.min(6.4, eyeSpan * 0.3));
+  const skinGradId = `taunt-skin-${uid}`;
+  const mouthGradId = `taunt-mouth-${uid}`;
+
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      aria-hidden="true"
+      data-character-taunt-overlay={variant}
+      data-character-taunt-id={characterId}
+      className="pointer-events-none absolute inset-0 w-full h-full select-none z-10"
+    >
+      <defs>
+        <radialGradient id={skinGradId} cx="50%" cy="50%" r="50%">
+          <stop offset="68%" stopColor={skin} stopOpacity="0.98" />
+          <stop offset="100%" stopColor={skin} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={mouthGradId} cx="50%" cy="50%" r="50%">
+          <stop offset="68%" stopColor={mouthPatchColor} stopOpacity="0.98" />
+          <stop offset="100%" stopColor={mouthPatchColor} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      {/* Blend over neutral mouth */}
+      <ellipse
+        cx={mx}
+        cy={my}
+        rx={mouthRx * 1.28}
+        ry={mouthRy * 1.25}
+        fill={`url(#${mouthGradId})`}
+      />
+
+      {/* Blend over neutral eyes/brows */}
+      {!hasShades && (
+        <>
+          <ellipse cx={lx} cy={eyeY} rx={eyeRadius * 1.45} ry={eyeRadius * 1.3} fill={`url(#${skinGradId})`} />
+          <ellipse cx={rx} cy={eyeY} rx={eyeRadius * 1.45} ry={eyeRadius * 1.3} fill={`url(#${skinGradId})`} />
+        </>
+      )}
+      <ellipse cx={lx} cy={browY} rx={eyeRadius * 1.4} ry={4.6} fill={`url(#${skinGradId})`} />
+      <ellipse cx={rx} cy={browY} rx={eyeRadius * 1.4} ry={4.6} fill={`url(#${skinGradId})`} />
+
+      {variant === 'smirk_tease' && (
+        <>
+          <path d={`M${lx - 6.2} ${browY - 0.4} Q${lx} ${browY - 7.5} ${lx + 5.6} ${browY - 1.5}`} fill="none" stroke={browColor} strokeWidth="3.3" strokeLinecap="round" />
+          <path d={`M${rx - 5.5} ${browY + 1.8} L${rx + 6.4} ${browY - 1.2}`} fill="none" stroke={browColor} strokeWidth="3.3" strokeLinecap="round" />
+          {!hasShades && (
+            <>
+              <ellipse cx={lx} cy={eyeY} rx={eyeRadius * 0.95} ry={eyeRadius * 0.72} fill="#FFFFFF" stroke="#261E18" strokeWidth="2.1" />
+              <circle cx={lx + 2.2} cy={eyeY} r="2.2" fill="#261E18" />
+              <path d={`M${rx - eyeRadius * 0.85} ${eyeY + 1} Q${rx} ${eyeY - 4.2} ${rx + eyeRadius * 0.85} ${eyeY + 0.8}`} fill="none" stroke="#261E18" strokeWidth="3.2" strokeLinecap="round" />
+            </>
+          )}
+          <path d={`M${mx - mouthRx * 0.72} ${my + 1.5} Q${mx + mouthRx * 0.15} ${my + 4.5} ${mx + mouthRx * 0.96} ${my - 4.2}`} fill="none" stroke="#261E18" strokeWidth="3.3" strokeLinecap="round" />
+        </>
+      )}
+
+      {variant === 'victory_boast' && (
+        <>
+          <path d={`M${lx - 6} ${browY - 1.5} Q${lx} ${browY - 7} ${lx + 5.5} ${browY - 2}`} fill="none" stroke={browColor} strokeWidth="3.2" strokeLinecap="round" />
+          <path d={`M${rx - 5.5} ${browY - 2} Q${rx} ${browY - 7} ${rx + 6} ${browY - 1.5}`} fill="none" stroke={browColor} strokeWidth="3.2" strokeLinecap="round" />
+          {!hasShades && (
+            <>
+              <path d={`M${lx - eyeRadius * 0.9} ${eyeY + 1.5} Q${lx} ${eyeY - 5.2} ${lx + eyeRadius * 0.9} ${eyeY + 1.5}`} fill="none" stroke="#261E18" strokeWidth="3.3" strokeLinecap="round" />
+              <path d={`M${rx - eyeRadius * 0.9} ${eyeY + 1.5} Q${rx} ${eyeY - 5.2} ${rx + eyeRadius * 0.9} ${eyeY + 1.5}`} fill="none" stroke="#261E18" strokeWidth="3.3" strokeLinecap="round" />
+            </>
+          )}
+          <path d={`M${mx - mouthRx * 0.92} ${my - 2.2} Q${mx} ${my + mouthRy * 1.95} ${mx + mouthRx * 0.92} ${my - 2.2} Z`} fill="#FFFFFF" stroke="#261E18" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d={`M${rx + 8.5} ${browY - 4} L${rx + 9.6} ${browY - 1.5} L${rx + 12} ${browY - 0.5} L${rx + 9.6} ${browY + 0.5} L${rx + 8.5} ${browY + 3} L${rx + 7.4} ${browY + 0.5} L${rx + 5} ${browY - 0.5} L${rx + 7.4} ${browY - 1.5} Z`} fill="#FDE047" stroke="#A16207" strokeWidth="0.6" />
+        </>
+      )}
+
+      {variant === 'revenge_grin' && (
+        <>
+          <path d={`M${lx - 6.8} ${browY - 3.6} L${lx + 5.8} ${browY + 3.0}`} fill="none" stroke={browColor} strokeWidth="3.8" strokeLinecap="round" />
+          <path d={`M${rx + 6.8} ${browY - 3.6} L${rx - 5.8} ${browY + 3.0}`} fill="none" stroke={browColor} strokeWidth="3.8" strokeLinecap="round" />
+          {!hasShades && (
+            <>
+              <ellipse cx={lx} cy={eyeY + 0.4} rx={eyeRadius * 0.95} ry={eyeRadius * 0.58} fill="#FFFFFF" stroke="#261E18" strokeWidth="2.2" />
+              <ellipse cx={rx} cy={eyeY + 0.4} rx={eyeRadius * 0.95} ry={eyeRadius * 0.58} fill="#FFFFFF" stroke="#261E18" strokeWidth="2.2" />
+              <circle cx={lx + 1.1} cy={eyeY + 0.6} r="2.1" fill="#261E18" />
+              <circle cx={rx - 1.1} cy={eyeY + 0.6} r="2.1" fill="#261E18" />
+            </>
+          )}
+          <path d={`M${mx - mouthRx * 0.98} ${my - 2.4} Q${mx} ${my + mouthRy * 1.85} ${mx + mouthRx * 0.98} ${my - 2.4} Q${mx} ${my + 1.4} ${mx - mouthRx * 0.98} ${my - 2.4} Z`} fill="#FFFFFF" stroke="#261E18" strokeWidth="2.6" strokeLinejoin="round" />
+          <line x1={mx} y1={my - 0.2} x2={mx} y2={my + mouthRy * 1.05} stroke="#261E18" strokeWidth="1.4" />
+        </>
+      )}
+
+      {variant === 'evil_laugh' && (
+        <>
+          <path d={`M${lx - 6.5} ${browY - 3.2} Q${lx} ${browY - 5.5} ${lx + 5.5} ${browY + 1.8}`} fill="none" stroke={browColor} strokeWidth="3.5" strokeLinecap="round" />
+          <path d={`M${rx + 6.5} ${browY - 3.2} Q${rx} ${browY - 5.5} ${rx - 5.5} ${browY + 1.8}`} fill="none" stroke={browColor} strokeWidth="3.5" strokeLinecap="round" />
+          {!hasShades && (
+            <>
+              <path d={`M${lx - eyeRadius * 0.88} ${eyeY + 1.8} Q${lx} ${eyeY - 4.8} ${lx + eyeRadius * 0.88} ${eyeY + 2.0}`} fill="none" stroke="#261E18" strokeWidth="3.4" strokeLinecap="round" />
+              <path d={`M${rx - eyeRadius * 0.88} ${eyeY + 2.0} Q${rx} ${eyeY - 4.8} ${rx + eyeRadius * 0.88} ${eyeY + 1.8}`} fill="none" stroke="#261E18" strokeWidth="3.4" strokeLinecap="round" />
+            </>
+          )}
+          <path d={`M${mx - mouthRx * 0.95} ${my - 2.8} Q${mx} ${my - 0.4} ${mx + mouthRx * 0.95} ${my - 2.8} Q${mx} ${my + mouthRy * 2.15} ${mx - mouthRx * 0.95} ${my - 2.8} Z`} fill="#6B1D1D" stroke="#261E18" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d={`M${mx - mouthRx * 0.7} ${my - 2.0} Q${mx} ${my + 0.8} ${mx + mouthRx * 0.7} ${my - 2.0}`} fill="none" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
+          <ellipse cx={mx} cy={my + mouthRy * 0.95} rx={mouthRx * 0.48} ry="2.4" fill="#FB7185" />
+        </>
+      )}
+    </svg>
+  );
+};
+
 /**
  * Illustrated caricature facial expression for human player avatars.
  * Directly animates eyes, eyelids, eyebrows, cheeks, shades (for Cool persona),
- * mouth, and breath puff across both failed-trick penalty tiers AND personalised
- * 4-frame Sigh of Relief sequences (hold -> exhale -> smile -> settle).
+ * mouth, and breath puff across failed-trick penalty tiers, personalised
+ * 4-frame Sigh of Relief sequences, and Rang Vapas cutter taunts.
  */
 const HumanExpressionFace: React.FC<{
   expression: AvatarExpression;
   intensity: ExpressionIntensity;
   reliefFrame: ReliefAnimationFrame;
+  tauntVariant?: RangVapasTauntVariant | null;
   persona: HumanAvatarPersona;
-}> = ({ expression, intensity, reliefFrame, persona }) => {
+}> = ({ expression, intensity, reliefFrame, tauntVariant = null, persona }) => {
   const intense = intensity >= 2;
   const meltdown = intensity >= 3;
   const normalizedExpr: FacialExpression =
@@ -1019,8 +1176,52 @@ const HumanExpressionFace: React.FC<{
         </>
       )}
 
-      {/* PERSONALISED 4-FRAME SIGH OF RELIEF ANIMATION */}
-      {isReliefActive ? (
+      {/* RANG VAPAS CUTTER TAUNT FACES */}
+      {tauntVariant && !isReliefActive && normalizedExpr !== 'donkey' ? (
+        <>
+          {tauntVariant === 'smirk_tease' && (
+            <>
+              <path d="M29 38 Q37 30 45 36" fill="none" stroke="#261E18" strokeWidth="3.3" strokeLinecap="round" />
+              <path d="M55 41 L70 37" fill="none" stroke="#261E18" strokeWidth="3.3" strokeLinecap="round" />
+              <ellipse cx="38" cy="49" rx="5.2" ry="4.4" fill="#FFFFFF" stroke="#261E18" strokeWidth="2.3" />
+              <circle cx="40" cy="49" r="2.3" fill="#261E18" />
+              <path d="M56 50 Q62 44 68 50" fill="none" stroke="#261E18" strokeWidth="3.4" strokeLinecap="round" />
+              <path d="M40 66 Q53 71 64 60" fill="none" stroke="#261E18" strokeWidth="3.5" strokeLinecap="round" />
+            </>
+          )}
+          {tauntVariant === 'victory_boast' && (
+            <>
+              <path d="M29 36 Q37 29 45 35" fill="none" stroke="#261E18" strokeWidth="3.2" strokeLinecap="round" />
+              <path d="M55 35 Q63 29 71 36" fill="none" stroke="#261E18" strokeWidth="3.2" strokeLinecap="round" />
+              <path d="M31 50 Q38 42 45 50" fill="none" stroke="#261E18" strokeWidth="3.5" strokeLinecap="round" />
+              <path d="M55 50 Q62 42 69 50" fill="none" stroke="#261E18" strokeWidth="3.5" strokeLinecap="round" />
+              <path d="M36 60 Q50 77 64 60 Z" fill="#FFFFFF" stroke="#261E18" strokeWidth="2.8" strokeLinejoin="round" />
+            </>
+          )}
+          {tauntVariant === 'revenge_grin' && (
+            <>
+              <path d="M29 35 L45 43" fill="none" stroke="#261E18" strokeWidth="3.8" strokeLinecap="round" />
+              <path d="M71 35 L55 43" fill="none" stroke="#261E18" strokeWidth="3.8" strokeLinecap="round" />
+              <ellipse cx="38" cy="49" rx="5.2" ry="3.4" fill="#FFFFFF" stroke="#261E18" strokeWidth="2.3" />
+              <ellipse cx="62" cy="49" rx="5.2" ry="3.4" fill="#FFFFFF" stroke="#261E18" strokeWidth="2.3" />
+              <circle cx="39" cy="49.5" r="2.2" fill="#261E18" />
+              <circle cx="61" cy="49.5" r="2.2" fill="#261E18" />
+              <path d="M35 61 Q50 76 65 61 Q50 66 35 61 Z" fill="#FFFFFF" stroke="#261E18" strokeWidth="2.8" strokeLinejoin="round" />
+            </>
+          )}
+          {tauntVariant === 'evil_laugh' && (
+            <>
+              <path d="M29 35 Q38 31 45 41" fill="none" stroke="#261E18" strokeWidth="3.6" strokeLinecap="round" />
+              <path d="M71 35 Q62 31 55 41" fill="none" stroke="#261E18" strokeWidth="3.6" strokeLinecap="round" />
+              <path d="M31 51 Q38 43 45 51" fill="none" stroke="#261E18" strokeWidth="3.5" strokeLinecap="round" />
+              <path d="M55 51 Q62 43 69 51" fill="none" stroke="#261E18" strokeWidth="3.5" strokeLinecap="round" />
+              <path d="M35 59 Q50 62 65 59 Q50 80 35 59 Z" fill="#6B1D1D" stroke="#261E18" strokeWidth="2.8" strokeLinejoin="round" />
+              <path d="M39 60 Q50 63 61 60" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
+              <ellipse cx="50" cy="70" rx="6" ry="2.8" fill="#FB7185" />
+            </>
+          )}
+        </>
+      ) : isReliefActive ? (
         <>
           {/* FRAME 1: HOLD / ANTICIPATION */}
           {reliefFrame === 'hold' && (
@@ -1360,6 +1561,12 @@ export interface PlayerAvatarProps {
   failStreak?: number;
   /** Active 4-frame Sigh of Relief sequence when a trick succeeds */
   reliefFrame?: ReliefAnimationFrame;
+  /** Playful Rang Vapas cutter taunt expression shown when this player cuts a round */
+  tauntVariant?: RangVapasTauntVariant | null;
+  /** Short playful caption shown above/below avatar during a Rang Vapas cut */
+  tauntCaption?: string | null;
+  /** Live voice chat speaking indicator ring & pulse */
+  isSpeaking?: boolean;
   /** Explicit human avatar persona (defaults deterministically from avatarColor / playerId) */
   humanPersona?: HumanAvatarPersona;
   /** Render the expressive cartoon human face even in calm state (used on table & expression demo) */
@@ -1373,8 +1580,8 @@ export interface PlayerAvatarProps {
 
 /**
  * Renders the circular avatar for bots and human players with real facial-expression updates
- * for both failed-trick penalty levels/streaks AND personalised 4-frame Sigh of Relief animations
- * on successful tricks, while preserving fixed avatar dimensions and clean framing.
+ * for failed-trick penalty levels/streaks, personalised 4-frame Sigh of Relief animations,
+ * and playful Rang Vapas cutter taunts, while preserving fixed avatar dimensions and clean framing.
  */
 export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   name,
@@ -1388,6 +1595,9 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   expressionIntensity = 0,
   failStreak = 0,
   reliefFrame = 'idle',
+  tauntVariant = null,
+  tauntCaption = null,
+  isSpeaking = false,
   humanPersona,
   showHumanFace = false,
   activeTurn = false,
@@ -1430,6 +1640,10 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   const useIntenseSheet =
     expressionIntensity >= 2 || expression === 'donkey';
 
+  const isTauntActive = Boolean(
+    tauntVariant && expression !== 'donkey' && !isReliefActive
+  );
+
   const isStandalonePortrait = Boolean(botProfile?.imageUrl);
   const comicExpressionRender: ResolvedComicExpressionRender | null =
     botProfile && isStandalonePortrait
@@ -1438,6 +1652,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           expression,
           expressionIntensity,
           reliefFrame,
+          tauntVariant: isTauntActive ? tauntVariant : null,
         })
       : null;
 
@@ -1450,14 +1665,23 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     | 'base'
     | 'bot-penalty'
     | 'character-penalty'
+    | 'character-taunt'
     | 'bot-relief'
     | 'comic-penalty'
     | 'comic-relief'
     | 'comic-happy'
+    | 'comic-taunt'
     | 'human-face' = 'base';
 
   if (comicExpressionRender && comicExpressionRender.artworkMode !== 'base') {
     artworkMode = comicExpressionRender.artworkMode;
+  } else if (
+    botProfile &&
+    !isStandalonePortrait &&
+    isTauntActive &&
+    CLASSIC_TAUNT_ANCHORS[botProfile.id]
+  ) {
+    artworkMode = 'character-taunt';
   } else if (botProfile && !isStandalonePortrait && isReliefActive && reliefSheetUrl) {
     const rq = RELIEF_QUADRANT[reliefFrame as Exclude<ReliefAnimationFrame, 'idle'>];
     portraitSrc = reliefSheetUrl;
@@ -1480,10 +1704,11 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   }
 
   const useCharacterPenaltyOverlay = artworkMode === 'character-penalty' && Boolean(effectivePenaltyExpr);
+  const useCharacterTauntOverlay = artworkMode === 'character-taunt' && Boolean(tauntVariant);
 
   // Subtle portrait mood grading for character-penalty & standalone comic portraits
   const portraitMoodFilter =
-    useCharacterPenaltyOverlay || (isStandalonePortrait && Boolean(effectivePenaltyExpr))
+    !isTauntActive && (useCharacterPenaltyOverlay || (isStandalonePortrait && Boolean(effectivePenaltyExpr)))
       ? effectivePenaltyExpr === 'crying'
         ? expressionIntensity >= 2
           ? 'saturate(0.8) contrast(1.06) brightness(0.92)'
@@ -1500,33 +1725,41 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     : HUMAN_PERSONA_META[resolvedPersona].motion;
 
   // Clean, non-conflicting frame border so the actual facial expression remains the visual focus
-  const ringClass = isReliefActive
-    ? 'ring-2 ring-[#6EE7B7]/85 shadow-[0_0_12px_rgba(110,231,183,0.45)]'
-    : expression === 'donkey'
-      ? 'ring-2 ring-[#F5C954] shadow-[0_8px_20px_rgba(0,0,0,0.45)]'
-      : activeTurn
-        ? 'ring-2 ring-[#F5C954] shadow-[0_0_14px_rgba(245,201,84,0.62)]'
-        : effectivePenaltyExpr && expressionIntensity >= 2
-          ? 'ring-2 ring-[#F87171]/60 shadow-xs'
-          : 'ring-2 ring-white/25 shadow-xs';
+  const ringClass = isSpeaking
+    ? 'ring-2 ring-[#4ADE80] shadow-[0_0_16px_rgba(74,222,128,0.75)]'
+    : isTauntActive
+      ? 'ring-2 ring-[#FBBF24] shadow-[0_0_18px_rgba(251,191,36,0.7)]'
+      : isReliefActive
+        ? 'ring-2 ring-[#6EE7B7]/85 shadow-[0_0_12px_rgba(110,231,183,0.45)]'
+        : expression === 'donkey'
+          ? 'ring-2 ring-[#F5C954] shadow-[0_8px_20px_rgba(0,0,0,0.45)]'
+          : activeTurn
+            ? 'ring-2 ring-[#F5C954] shadow-[0_0_14px_rgba(245,201,84,0.62)]'
+            : effectivePenaltyExpr && expressionIntensity >= 2
+              ? 'ring-2 ring-[#F87171]/60 shadow-xs'
+              : 'ring-2 ring-white/25 shadow-xs';
 
   const motionAnimClass = !animated
     ? ''
-    : isReliefActive
-      ? RELIEF_MOTION_CLASS[reliefMotionStyle]
-      : effectivePenaltyExpr === 'shocked' ||
-          (effectivePenaltyExpr === 'annoyed' && expressionIntensity >= 2)
-        ? 'avatar-shock-bounce'
-        : effectivePenaltyExpr === 'crying' && expressionIntensity >= 2
-          ? 'avatar-dizzy-wobble'
-          : '';
+    : isTauntActive
+      ? 'avatar-shock-bounce'
+      : isReliefActive
+        ? RELIEF_MOTION_CLASS[reliefMotionStyle]
+        : effectivePenaltyExpr === 'shocked' ||
+            (effectivePenaltyExpr === 'annoyed' && expressionIntensity >= 2)
+          ? 'avatar-shock-bounce'
+          : effectivePenaltyExpr === 'crying' && expressionIntensity >= 2
+            ? 'avatar-dizzy-wobble'
+            : '';
 
   const renderHumanFace =
-    !botProfile && (showHumanFace || expression !== 'normal' || isReliefActive);
+    !botProfile && (showHumanFace || expression !== 'normal' || isReliefActive || isTauntActive);
 
   if (renderHumanFace) {
     artworkMode = 'human-face';
   }
+
+  const tauntMeta = isTauntActive && tauntVariant ? RANG_VAPAS_TAUNT_META[tauntVariant] : null;
 
   return (
     <div
@@ -1534,12 +1767,20 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
       data-avatar-id={botProfile?.id}
       data-bot-avatar-id={botProfile?.id}
       data-avatar-category={botProfile?.category}
-      data-avatar-expression={isReliefActive ? `relief-${reliefFrame}` : expression}
-      data-penalty-expression={isReliefActive ? 'none' : effectivePenaltyExpr ?? 'none'}
+      data-avatar-expression={
+        isTauntActive && tauntVariant
+          ? `taunt-${tauntVariant}`
+          : isReliefActive
+            ? `relief-${reliefFrame}`
+            : expression
+      }
+      data-taunt-variant={isTauntActive && tauntVariant ? tauntVariant : 'none'}
+      data-penalty-expression={isReliefActive || isTauntActive ? 'none' : effectivePenaltyExpr ?? 'none'}
       data-relief-frame={isReliefActive ? reliefFrame : 'idle'}
       data-expression-intensity={expressionIntensity}
       data-fail-streak={failStreak}
       data-expression-artwork={artworkMode}
+      data-voice-speaking={isSpeaking ? 'true' : 'false'}
     >
       {/* Playful Cartoon Donkey Ears Overlay (Results Screen Donkey badge) */}
       {expression === 'donkey' && (
@@ -1616,13 +1857,18 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
                   ...(portraitMoodFilter ? { filter: portraitMoodFilter } : {}),
                 }}
               />
-              {useCharacterPenaltyOverlay && effectivePenaltyExpr && (
+              {useCharacterTauntOverlay && tauntVariant ? (
+                <CharacterTauntFaceOverlay
+                  characterId={botProfile.id}
+                  variant={tauntVariant}
+                />
+              ) : useCharacterPenaltyOverlay && effectivePenaltyExpr ? (
                 <CharacterPenaltyFaceOverlay
                   characterId={botProfile.id}
                   expression={effectivePenaltyExpr}
                   intensity={useIntenseSheet ? (Math.max(2, expressionIntensity) as ExpressionIntensity) : expressionIntensity}
                 />
-              )}
+              ) : null}
             </>
           )
         ) : renderHumanFace ? (
@@ -1630,6 +1876,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
             expression={expression}
             intensity={expressionIntensity}
             reliefFrame={isReliefActive ? reliefFrame : 'idle'}
+            tauntVariant={isTauntActive ? tauntVariant : null}
             persona={resolvedPersona}
           />
         ) : (
@@ -1641,6 +1888,15 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           </span>
         )}
       </div>
+
+      {/* Live Voice Speaking Pulse Badge */}
+      {isSpeaking && (
+        <span
+          aria-label="Speaking"
+          data-testid="voice-speaking-badge"
+          className="pointer-events-none absolute -top-1 -left-1 z-30 w-3.5 h-3.5 rounded-full bg-[#22C55E] border border-white shadow-[0_0_10px_rgba(34,197,94,0.85)] animate-pulse"
+        />
+      )}
 
       {/* Happy Sparkle Accent */}
       {expression === 'happy' && (
@@ -1670,8 +1926,29 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           </span>
         )}
 
+      {/* Playful Rang Vapas Cutter Taunt Speech Tag */}
+      {isTauntActive && tauntMeta && (
+        <motion.div
+          role="status"
+          aria-live="polite"
+          data-testid="rang-vapas-taunt-badge"
+          initial={animated ? { opacity: 0, y: 6, scale: 0.72 } : false}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={animated ? { opacity: 0, y: -6, scale: 0.9 } : undefined}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          style={{
+            backgroundColor: tauntMeta.badgeBg,
+            borderColor: tauntMeta.badgeBorder,
+            color: tauntMeta.badgeText,
+          }}
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded-full border font-display font-extrabold shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${dims.badge}`}
+        >
+          {tauntCaption ?? tauntMeta.caption}
+        </motion.div>
+      )}
+
       {/* Preserved Stage 4 Floating "+N Cards" Penalty Badge */}
-      {!isReliefActive && penaltyDelta !== null && penaltyDelta > 0 && (
+      {!isReliefActive && !isTauntActive && penaltyDelta !== null && penaltyDelta > 0 && (
         <motion.div
           role="status"
           aria-live="polite"

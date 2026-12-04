@@ -6,6 +6,7 @@ import type {
   ExpressionIntensity,
   FacialExpression,
   PenaltyExpression,
+  RangVapasTauntVariant,
   ReliefMotionStyle,
 } from './facialExpressions.ts';
 import type { ReliefAnimationFrame } from './gameAnimations.ts';
@@ -590,7 +591,8 @@ export type ComicExpressionArtworkMode =
   | 'base'
   | 'comic-penalty'
   | 'comic-relief'
-  | 'comic-happy';
+  | 'comic-happy'
+  | 'comic-taunt';
 
 export interface ResolvedComicExpressionRender {
   anchor: ComicAvatarExpressionAnchor;
@@ -598,13 +600,14 @@ export interface ResolvedComicExpressionRender {
   activePenalty: PenaltyExpression | null;
   activeRelief: Exclude<ReliefAnimationFrame, 'idle'> | null;
   activeHappy: boolean;
+  activeTaunt: RangVapasTauntVariant | null;
   effectiveIntensity: ExpressionIntensity;
   reliefMotion: ReliefMotionStyle;
 }
 
 /**
  * Pure deterministic resolver mapping any of the 24 superhero/supervillain avatars +
- * gameplay expression/relief state to its exact facial-expression overlay mode.
+ * gameplay expression/relief/taunt state to its exact facial-expression overlay mode.
  * Used by both `BotAvatar.tsx` (local & remote players) and unit regression tests.
  */
 export function resolveComicAvatarExpression(params: {
@@ -612,6 +615,7 @@ export function resolveComicAvatarExpression(params: {
   expression: FacialExpression | 'dizzy';
   expressionIntensity?: ExpressionIntensity;
   reliefFrame?: ReliefAnimationFrame;
+  tauntVariant?: RangVapasTauntVariant | null;
 }): ResolvedComicExpressionRender | null {
   const anchor = COMIC_AVATAR_EXPRESSION_ANCHORS[params.avatarId];
   if (!anchor) return null;
@@ -620,12 +624,26 @@ export function resolveComicAvatarExpression(params: {
     expression,
     expressionIntensity = 0,
     reliefFrame = 'idle',
+    tauntVariant = null,
   } = params;
 
   const isReliefActive =
     reliefFrame !== 'idle' &&
     expression !== 'donkey' &&
     expression !== 'happy';
+
+  if (tauntVariant && expression !== 'donkey' && !isReliefActive) {
+    return {
+      anchor,
+      artworkMode: 'comic-taunt',
+      activePenalty: null,
+      activeRelief: null,
+      activeHappy: false,
+      activeTaunt: tauntVariant,
+      effectiveIntensity: 0,
+      reliefMotion: anchor.reliefMotion,
+    };
+  }
 
   if (isReliefActive) {
     return {
@@ -634,6 +652,7 @@ export function resolveComicAvatarExpression(params: {
       activePenalty: null,
       activeRelief: reliefFrame as Exclude<ReliefAnimationFrame, 'idle'>,
       activeHappy: false,
+      activeTaunt: null,
       effectiveIntensity: 0,
       reliefMotion: anchor.reliefMotion,
     };
@@ -646,6 +665,7 @@ export function resolveComicAvatarExpression(params: {
       activePenalty: null,
       activeRelief: null,
       activeHappy: true,
+      activeTaunt: null,
       effectiveIntensity: 0,
       reliefMotion: anchor.reliefMotion,
     };
@@ -675,6 +695,7 @@ export function resolveComicAvatarExpression(params: {
       activePenalty,
       activeRelief: null,
       activeHappy: false,
+      activeTaunt: null,
       effectiveIntensity,
       reliefMotion: anchor.reliefMotion,
     };
@@ -686,6 +707,7 @@ export function resolveComicAvatarExpression(params: {
     activePenalty: null,
     activeRelief: null,
     activeHappy: false,
+    activeTaunt: null,
     effectiveIntensity: 0,
     reliefMotion: anchor.reliefMotion,
   };

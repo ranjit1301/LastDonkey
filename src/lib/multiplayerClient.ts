@@ -9,6 +9,9 @@ import type {
   RoomStatus,
   RoomVisibility,
   ServerMessage,
+  TableEmojiEvent,
+  VoiceParticipantState,
+  VoiceSignalPayload,
 } from '../server/roomTypes';
 import { computeSessionFingerprint } from './multiTabSession';
 
@@ -45,6 +48,14 @@ const NON_QUEUEABLE_IN_ROOM_ACTIONS: ReadonlySet<ClientMessage['type']> = new Se
   'rematch_start',
   'voluntary_exit',
   'finish_game',
+  'send_emoji',
+  'voice_state',
+  'voice_signal',
+]);
+
+const SILENT_DROP_WHEN_DISCONNECTED: ReadonlySet<ClientMessage['type']> = new Set([
+  'voice_state',
+  'voice_signal',
 ]);
 
 export type ConnectionStatus =
@@ -100,6 +111,9 @@ export interface MultiplayerCallbacks {
     isHost: boolean;
     rematchActive: boolean;
   }) => void;
+  onEmojiReaction?: (reaction: TableEmojiEvent) => void;
+  onVoiceRoster?: (roomCode: string, participants: VoiceParticipantState[]) => void;
+  onVoiceSignal?: (roomCode: string, fromPlayerId: string, signal: VoiceSignalPayload) => void;
 }
 
 export interface MultiplayerClientOptions {
@@ -874,6 +888,15 @@ export class MultiplayerClient {
             rematchActive: msg.rematchActive,
           });
           break;
+        case 'emoji_reaction':
+          this.callbacks.onEmojiReaction?.(msg.reaction);
+          break;
+        case 'voice_roster':
+          this.callbacks.onVoiceRoster?.(msg.roomCode, msg.participants);
+          break;
+        case 'voice_signal':
+          this.callbacks.onVoiceSignal?.(msg.roomCode, msg.fromPlayerId, msg.signal);
+          break;
       }
     };
 
@@ -959,6 +982,9 @@ export class MultiplayerClient {
         this.callbacks.onError('Reconnecting to server — please play your card once connected.');
         return;
       }
+      if (SILENT_DROP_WHEN_DISCONNECTED.has(msg.type)) {
+        return;
+      }
       if (NON_QUEUEABLE_IN_ROOM_ACTIONS.has(msg.type)) {
         this.callbacks.onError('Reconnecting to server — please try again once connected.');
         return;
@@ -967,7 +993,11 @@ export class MultiplayerClient {
       return;
     }
     if (this.superseded) {
+      if (SILENT_DROP_WHEN_DISCONNECTED.has(msg.type)) return;
       this.callbacks.onError('This session is active in another tab. Switch back to play here.');
+      return;
+    }
+    if (SILENT_DROP_WHEN_DISCONNECTED.has(msg.type)) {
       return;
     }
     // Never buffer in-room mutations across a disconnected socket so reconnect cannot duplicate or apply stale actions

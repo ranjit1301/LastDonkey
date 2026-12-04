@@ -23,6 +23,7 @@ import {
 import type { TurnTimerSeconds } from '../lib/settings.ts';
 import { cloneTrickOutcome } from '../lib/trickHistory.ts';
 import { derivePlayerExpressionStates } from '../lib/facialExpressions.ts';
+import { EMOJI_COOLDOWN_MS, isValidTableEmojiId } from '../lib/tableEmojis.ts';
 import type {
   ClientGameStateView,
   ClientRoomState,
@@ -36,6 +37,9 @@ import type {
   RoomSeat,
   RoomStatus,
   RoomVisibility,
+  TableEmojiEvent,
+  VoiceParticipantState,
+  VoiceSignalPayload,
 } from './roomTypes.ts';
 
 const AVATAR_COLORS = ['#E59A00', '#2E6340', '#D95732', '#3A6B8A', '#8B5E83', '#B57435'];
@@ -90,6 +94,8 @@ export interface InternalRoom {
   removedPlayerIds: Set<string>;
   gameState: GameState | null;
   rematch: RematchState | null;
+  emojiCooldownByPlayer: Map<string, number>;
+  voiceStates: Map<string, { enabled: boolean; micMuted: boolean; speaking: boolean }>;
   closeReason: string | null;
   createdAt: number;
   lastActivityAt: number;
@@ -115,6 +121,14 @@ export interface RoomEventSink {
   onPlayerDepartedSafe?: (room: InternalRoom, playerId: string, finishOrder: number) => void;
   onMatchCompleted?: (room: InternalRoom) => void;
   onMatchAbandoned?: (room: InternalRoom, reason: string) => void;
+  onEmojiReaction?: (room: InternalRoom, reaction: TableEmojiEvent) => void;
+  onVoiceRosterUpdated?: (room: InternalRoom, participants: VoiceParticipantState[]) => void;
+  onVoiceSignal?: (
+    room: InternalRoom,
+    fromPlayerId: string,
+    targetPlayerId: string,
+    signal: VoiceSignalPayload
+  ) => void;
 }
 
 export interface RoomManagerOptions {
@@ -626,6 +640,8 @@ export class RoomManager {
       removedPlayerIds: new Set(),
       gameState: null,
       rematch: null,
+      emojiCooldownByPlayer: new Map(),
+      voiceStates: new Map(),
       closeReason: null,
       createdAt: now,
       lastActivityAt: now,
@@ -944,6 +960,7 @@ export class RoomManager {
 
     seat.connected = false;
     seat.presence = 'disconnected';
+    this.removeVoiceParticipant(room, playerId);
     this.touchRoom(room);
 
     // If player was already removed from ongoing game and was only spectating/waiting for rematch
@@ -1099,6 +1116,7 @@ export class RoomManager {
 
     seat.connected = false;
     seat.presence = 'away_home';
+    this.removeVoiceParticipant(room, playerId);
     this.touchRoom(room);
 
     if (room.gameState) {
@@ -1174,6 +1192,8 @@ export class RoomManager {
     if (idx === -1) return { ok: true };
 
     const [leaving] = room.seats.splice(idx, 1);
+    this.removeVoiceParticipant(room, playerId);
+    room.emojiCooldownByPlayer.delete(playerId);
 
     // Cancel pending transfer if leaving player was involved
     if (
@@ -1346,6 +1366,8 @@ export class RoomManager {
     if (idx === -1) return { ok: false, error: 'Player not found in room.' };
 
     const [removed] = room.seats.splice(idx, 1);
+    this.removeVoiceParticipant(room, targetPlayerId);
+    room.emojiCooldownByPlayer.delete(targetPlayerId);
     this.revokePlayerTokens(room, targetPlayerId);
     this.cancelAiStartTimer(room);
     this.touchRoom(room);
@@ -1790,6 +1812,8 @@ export class RoomManager {
       this.sink.onMatchAbandoned?.(room, reason);
     }
     const memberIds = room.seats.map((s) => s.playerId);
+    room.voiceStates.clear();
+    room.emojiCooldownByPlayer.clear();
     this.rooms.delete(room.roomCode);
     this.recordExpiredCode(room.roomCode);
     this.sink.onRoomClosed(room.roomCode, reason, memberIds);
@@ -1959,6 +1983,8 @@ export class RoomManager {
       if (seatIdx >= 0) {
         room.seats.splice(seatIdx, 1);
       }
+      this.removeVoiceParticipant(room, playerId);
+      room.emojiCooldownByPlayer.delete(playerId);
       this.revokePlayerTokens(room, playerId);
       this.touchRoom(room);
 
@@ -2039,6 +2065,8 @@ export class RoomManager {
     if (seatIdx >= 0) {
       room.seats.splice(seatIdx, 1);
     }
+    this.removeVoiceParticipant(room, playerId);
+    room.emojiCooldownByPlayer.delete(playerId);
 
     if (
       room.pendingHostTransfer &&
@@ -2689,5 +2717,215 @@ export class RoomManager {
       );
       this.sink.onRoomUpdated(room);
     }
+  }
+
+  // =========================================================================
+  // IN-GAME EMOJI COMMUNICATION (Authoritative validation + spam cooldown)
+  // =========================================================================
+
+  public sendTableEmoji(
+    roomCode: string,
+    senderId: string,
+    emojiId: string,
+    targetPlayerId: string | 'all',
+    now = Date.now()
+  ): { ok: true; reaction: TableEmojiEvent } | { ok: false; error: string; code?: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed') {
+      return { ok: false, error: 'Room not found.' };
+    }
+    const senderSeat = room.seats.find(
+      (s) => s.playerId === senderId && s.type === 'human' && s.connected
+    );
+    if (!senderSeat) {
+      return { ok: false, error: 'You must be connected in the room to send reactions.' };
+    }
+    if (!isValidTableEmojiId(emojiId)) {
+      return { ok: false, error: 'Unsupported emoji reaction.', code: 'INVALID_EMOJI' };
+    }
+
+    let resolvedTargetId: string | 'all' = 'all';
+    let targetName = 'Everyone';
+    if (targetPlayerId !== 'all') {
+      if (targetPlayerId === senderId) {
+        return { ok: false, error: 'Choose another player or Everyone as the target.' };
+      }
+      const targetSeat = room.seats.find((s) => s.playerId === targetPlayerId);
+      if (!targetSeat) {
+        return { ok: false, error: 'Target player is not in this room.', code: 'INVALID_TARGET' };
+      }
+      resolvedTargetId = targetSeat.playerId;
+      targetName = targetSeat.name;
+    }
+
+    const lastSentAt = room.emojiCooldownByPlayer.get(senderId) ?? 0;
+    const elapsed = now - lastSentAt;
+    if (lastSentAt > 0 && elapsed < EMOJI_COOLDOWN_MS) {
+      const waitSec = Math.max(1, Math.ceil((EMOJI_COOLDOWN_MS - elapsed) / 1000));
+      return {
+        ok: false,
+        error: `Please wait ${waitSec}s before sending another emoji.`,
+        code: 'EMOJI_COOLDOWN',
+      };
+    }
+
+    room.emojiCooldownByPlayer.set(senderId, now);
+    const reaction: TableEmojiEvent = {
+      id: `emj_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      roomCode: room.roomCode,
+      senderId: senderSeat.playerId,
+      senderName: senderSeat.name,
+      targetPlayerId: resolvedTargetId,
+      targetName,
+      emojiId,
+      timestamp: now,
+    };
+
+    this.sink.onEmojiReaction?.(room, reaction);
+    return { ok: true, reaction };
+  }
+
+  // =========================================================================
+  // LIVE MULTIPLAYER VOICE CHAT SIGNALING & ROSTER (Private Rooms Only)
+  // =========================================================================
+
+  private buildVoiceRoster(room: InternalRoom): VoiceParticipantState[] {
+    if (room.visibility !== 'private') return [];
+    const list: VoiceParticipantState[] = [];
+    for (const seat of room.seats) {
+      if (seat.type !== 'human' || !seat.connected) continue;
+      const state = room.voiceStates.get(seat.playerId);
+      if (!state || !state.enabled) continue;
+      list.push({
+        playerId: seat.playerId,
+        name: seat.name,
+        enabled: true,
+        micMuted: state.micMuted,
+        speaking: state.speaking && !state.micMuted,
+      });
+    }
+    return list;
+  }
+
+  private removeVoiceParticipant(room: InternalRoom, playerId: string): void {
+    if (!room.voiceStates.has(playerId)) return;
+    room.voiceStates.delete(playerId);
+    if (room.visibility === 'private') {
+      this.sink.onVoiceRosterUpdated?.(room, this.buildVoiceRoster(room));
+    }
+  }
+
+  public getVoiceRoster(roomCode: string): VoiceParticipantState[] {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed' || room.visibility !== 'private') {
+      return [];
+    }
+    return this.buildVoiceRoster(room);
+  }
+
+  public updateVoiceState(
+    roomCode: string,
+    playerId: string,
+    state: { enabled: boolean; micMuted: boolean; speaking: boolean }
+  ):
+    | { ok: true; participants: VoiceParticipantState[] }
+    | { ok: false; error: string; code?: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed') {
+      return { ok: false, error: 'Room not found.' };
+    }
+    if (room.visibility !== 'private') {
+      return {
+        ok: false,
+        error: 'Voice chat is currently available in private rooms only.',
+        code: 'VOICE_PRIVATE_ONLY',
+      };
+    }
+    const seat = room.seats.find(
+      (s) => s.playerId === playerId && s.type === 'human' && s.connected
+    );
+    if (!seat) {
+      return { ok: false, error: 'You must be connected in this room to use voice chat.' };
+    }
+
+    if (!state.enabled) {
+      room.voiceStates.delete(playerId);
+    } else {
+      const micMuted = Boolean(state.micMuted);
+      room.voiceStates.set(playerId, {
+        enabled: true,
+        micMuted,
+        speaking: Boolean(state.speaking && !micMuted),
+      });
+    }
+
+    const participants = this.buildVoiceRoster(room);
+    this.sink.onVoiceRosterUpdated?.(room, participants);
+    return { ok: true, participants };
+  }
+
+  public relayVoiceSignal(
+    roomCode: string,
+    fromPlayerId: string,
+    targetPlayerId: string,
+    signal: VoiceSignalPayload
+  ): { ok: true } | { ok: false; error: string; code?: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed') {
+      return { ok: false, error: 'Room not found.' };
+    }
+    if (room.visibility !== 'private') {
+      return {
+        ok: false,
+        error: 'Voice chat is currently available in private rooms only.',
+        code: 'VOICE_PRIVATE_ONLY',
+      };
+    }
+    if (!targetPlayerId || targetPlayerId === fromPlayerId) {
+      return { ok: false, error: 'Invalid voice peer target.' };
+    }
+
+    const fromSeat = room.seats.find(
+      (s) => s.playerId === fromPlayerId && s.type === 'human' && s.connected
+    );
+    const targetSeat = room.seats.find(
+      (s) => s.playerId === targetPlayerId && s.type === 'human' && s.connected
+    );
+    if (!fromSeat || !targetSeat) {
+      return { ok: false, error: 'Both voice peers must be connected in the same private room.' };
+    }
+    if (!room.voiceStates.get(fromPlayerId)?.enabled || !room.voiceStates.get(targetPlayerId)?.enabled) {
+      return { ok: false, error: 'Target peer does not have voice chat enabled.' };
+    }
+
+    // Strict signaling payload validation to prevent malformed or oversized SDP/ICE floods
+    let sanitized: VoiceSignalPayload;
+    if (signal && (signal.kind === 'offer' || signal.kind === 'answer')) {
+      if (typeof signal.sdp !== 'string' || signal.sdp.length === 0 || signal.sdp.length > 16_384) {
+        return { ok: false, error: 'Invalid WebRTC session description.' };
+      }
+      sanitized = { kind: signal.kind, sdp: signal.sdp };
+    } else if (signal && signal.kind === 'ice') {
+      if (typeof signal.candidate !== 'string' || signal.candidate.length > 2_048) {
+        return { ok: false, error: 'Invalid WebRTC ICE candidate.' };
+      }
+      sanitized = {
+        kind: 'ice',
+        candidate: signal.candidate,
+        sdpMid: typeof signal.sdpMid === 'string' ? signal.sdpMid.slice(0, 64) : null,
+        sdpMLineIndex:
+          typeof signal.sdpMLineIndex === 'number' &&
+          Number.isInteger(signal.sdpMLineIndex) &&
+          signal.sdpMLineIndex >= 0 &&
+          signal.sdpMLineIndex <= 32
+            ? signal.sdpMLineIndex
+            : null,
+      };
+    } else {
+      return { ok: false, error: 'Unsupported WebRTC signal payload.' };
+    }
+
+    this.sink.onVoiceSignal?.(room, fromPlayerId, targetPlayerId, sanitized);
+    return { ok: true };
   }
 }

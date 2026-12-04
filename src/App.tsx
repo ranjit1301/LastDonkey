@@ -56,7 +56,19 @@ import type {
   FinishedGameSnapshot,
   RejoinableRoomSummary,
   RoomNotification,
+  TableEmojiEvent,
+  VoiceParticipantState,
 } from './server/roomTypes';
+import {
+  EMOJI_COOLDOWN_MS,
+  EMOJI_DISPLAY_DURATION_MS,
+  type TableEmojiId,
+} from './lib/tableEmojis';
+import {
+  VoiceChatManager,
+  type VoiceClientSnapshot,
+  type VoiceInputMode,
+} from './lib/voiceChatClient';
 import { CardTableScreen } from './screens/CardTableScreen';
 import { CreateGameScreen, type CreateRoomMode } from './screens/CreateGameScreen';
 import { FoxyTutorialScreen } from './screens/FoxyTutorialScreen';
@@ -158,6 +170,15 @@ export default function App() {
   const [multiTabConflict, setMultiTabConflict] = useState<MultiTabConflictState | null>(null);
   const [toasts, setToasts] = useState<RoomNotification[]>([]);
   const [homeError, setHomeError] = useState<string | null>(null);
+  const [tableEmojis, setTableEmojis] = useState<TableEmojiEvent[]>([]);
+  const [emojiCooldownUntilMs, setEmojiCooldownUntilMs] = useState<number>(0);
+  const [voiceRoster, setVoiceRoster] = useState<VoiceParticipantState[]>([]);
+  const [voiceSnapshot, setVoiceSnapshot] = useState<VoiceClientSnapshot | null>(null);
+
+  const voiceManagerRef = useRef<VoiceChatManager | null>(null);
+  const voiceRosterRef = useRef<VoiceParticipantState[]>([]);
+  voiceRosterRef.current = voiceRoster;
+  const emojiTimersRef = useRef<Map<string, number>>(new Map());
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -201,6 +222,30 @@ export default function App() {
     },
     []
   );
+
+  const pushTableEmoji = useCallback((reaction: TableEmojiEvent) => {
+    setTableEmojis((prev) => {
+      const filtered = prev.filter((item) => item.id !== reaction.id);
+      return [...filtered.slice(-7), reaction];
+    });
+    const existingTimer = emojiTimersRef.current.get(reaction.id);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
+    const timer = window.setTimeout(() => {
+      emojiTimersRef.current.delete(reaction.id);
+      setTableEmojis((prev) => prev.filter((item) => item.id !== reaction.id));
+    }, EMOJI_DISPLAY_DURATION_MS);
+    emojiTimersRef.current.set(reaction.id, timer);
+  }, []);
+
+  const clearTableEmojis = useCallback(() => {
+    for (const timer of emojiTimersRef.current.values()) {
+      window.clearTimeout(timer);
+    }
+    emojiTimersRef.current.clear();
+    setTableEmojis([]);
+  }, []);
 
   // Persistent WebSocket client & cross-tab session coordinator
   const mpClientRef = useRef<MultiplayerClient | null>(null);
@@ -303,7 +348,24 @@ export default function App() {
         }
       },
       onReconnected: () => {
+        voiceManagerRef.current?.handleSocketReconnected();
         pushToast('success', 'Reconnected! Your seat and game state are synced.');
+      },
+      onEmojiReaction: (reaction) => {
+        pushTableEmoji(reaction);
+      },
+      onVoiceRoster: (roomCode, participants) => {
+        if (onlineRoomRef.current && onlineRoomRef.current.roomCode !== roomCode) {
+          return;
+        }
+        setVoiceRoster(participants);
+        voiceManagerRef.current?.syncRoster(participants);
+      },
+      onVoiceSignal: (roomCode, fromPlayerId, signal) => {
+        if (onlineRoomRef.current && onlineRoomRef.current.roomCode !== roomCode) {
+          return;
+        }
+        void voiceManagerRef.current?.handleSignal(fromPlayerId, signal);
       },
       onNotification: (note) => {
         pushToast(note.kind, note.message);
@@ -479,11 +541,111 @@ export default function App() {
       cancelled = true;
       window.removeEventListener('beforeunload', handleBeforeUnload);
       clearLeaveFallback();
+      clearTableEmojis();
       coordinator.dispose();
       // Preserve stored session on unmount/reload and detach foreground lifecycle listeners cleanly
       client.dispose({ preserveStoredSession: true });
     };
-  }, [pushToast]);
+  }, [pushToast, pushTableEmoji, clearTableEmojis]);
+
+  // Lifecycle-bound WebRTC voice chat manager: strictly active ONLY inside private online rooms
+  const privateVoiceRoomKey =
+    onlineRoom &&
+    onlineRoom.visibility === 'private' &&
+    onlineRoom.status !== 'closed'
+      ? `${onlineRoom.roomCode}:${onlineRoom.yourPlayerId}`
+      : null;
+
+  useEffect(() => {
+    if (!privateVoiceRoomKey) {
+      voiceManagerRef.current?.dispose();
+      voiceManagerRef.current = null;
+      setVoiceSnapshot(null);
+      setVoiceRoster([]);
+      return;
+    }
+
+    const myPlayerId = privateVoiceRoomKey.split(':').slice(1).join(':');
+    const manager = new VoiceChatManager({
+      myPlayerId,
+      sendVoiceState: (state) => {
+        mpClientRef.current?.send({
+          type: 'voice_state',
+          enabled: state.enabled,
+          micMuted: state.micMuted,
+          speaking: state.speaking,
+        });
+      },
+      sendVoiceSignal: (targetPlayerId, signal) => {
+        mpClientRef.current?.send({
+          type: 'voice_signal',
+          targetPlayerId,
+          signal,
+        });
+      },
+      onSnapshotChange: (snapshot) => {
+        setVoiceSnapshot(snapshot);
+      },
+    });
+    voiceManagerRef.current = manager;
+    if (voiceRosterRef.current.length > 0) {
+      manager.syncRoster(voiceRosterRef.current);
+    }
+
+    return () => {
+      manager.dispose();
+      if (voiceManagerRef.current === manager) {
+        voiceManagerRef.current = null;
+      }
+      setVoiceSnapshot(null);
+      setVoiceRoster([]);
+    };
+  }, [privateVoiceRoomKey]);
+
+  const handleSendTableEmoji = useCallback(
+    (emojiId: TableEmojiId, targetPlayerId: string | 'all') => {
+      const now = Date.now();
+      if (now < emojiCooldownUntilMs) return;
+      setEmojiCooldownUntilMs(now + EMOJI_COOLDOWN_MS);
+
+      const room = onlineRoomRef.current;
+      if (room) {
+        mpClientRef.current?.send({
+          type: 'send_emoji',
+          emojiId,
+          targetPlayerId,
+        });
+        return;
+      }
+
+      const local = localGameRef.current;
+      if (!local) return;
+      const humanPlayers = local.players.filter((p) => p.type === 'human');
+      const sender =
+        (humanPlayers.length > 1
+          ? local.players.find((p) => p.id === local.currentTurnPlayerId && p.type === 'human')
+          : humanPlayers[0]) ??
+        humanPlayers[0] ??
+        local.players[0];
+      if (!sender) return;
+      const targetPlayer =
+        targetPlayerId === 'all'
+          ? null
+          : local.players.find((p) => p.id === targetPlayerId) ?? null;
+
+      pushTableEmoji({
+        id: `local-emoji-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        roomCode: localLobby.roomCode,
+        senderId: sender.id,
+        senderName: sender.name,
+        targetPlayerId: targetPlayer ? targetPlayer.id : 'all',
+        targetName: targetPlayer ? targetPlayer.name : 'Everyone',
+        emojiId,
+        timestamp: now,
+      });
+    },
+    [emojiCooldownUntilMs, localLobby.roomCode, pushTableEmoji]
+  );
 
   const updateSettings = useCallback((next: AppSettings) => {
     setSettings(next);
@@ -1499,6 +1661,22 @@ export default function App() {
               onOnlineRespondHostTransfer={(accept) =>
                 mpClientRef.current?.send({ type: 'transfer_host_respond', accept })
               }
+              tableEmojis={tableEmojis}
+              emojiCooldownUntilMs={emojiCooldownUntilMs}
+              onSendEmoji={handleSendTableEmoji}
+              voiceEnabled={Boolean(onlineRoom && onlineRoom.visibility === 'private')}
+              voiceSnapshot={voiceSnapshot}
+              voiceRoster={voiceRoster}
+              onJoinVoice={() => {
+                void voiceManagerRef.current?.join();
+              }}
+              onLeaveVoice={() => voiceManagerRef.current?.leave()}
+              onToggleVoiceMic={() => voiceManagerRef.current?.toggleMicMuted()}
+              onToggleVoiceSpeaker={() => voiceManagerRef.current?.toggleSpeakerMuted()}
+              onSetVoiceMode={(mode: VoiceInputMode) => voiceManagerRef.current?.setMode(mode)}
+              onVoicePttChange={(pressed) => voiceManagerRef.current?.setPttPressed(pressed)}
+              onToggleVoicePeerMuted={(peerId) => voiceManagerRef.current?.togglePeerMuted(peerId)}
+              onDismissVoiceError={() => voiceManagerRef.current?.clearError()}
             />
 
             {/* Rules / Settings Overlay above active CardTableScreen so timers never unmount or reset */}

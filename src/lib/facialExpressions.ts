@@ -32,6 +32,74 @@ export type HumanAvatarPersona = 'classic' | 'dramatic' | 'cool' | 'zen';
 
 export type ReliefMotionStyle = 'dramatic' | 'graceful' | 'swagger' | 'calm';
 
+/**
+ * Playful Rang Vapas facial animation variants shown on the player (human or bot)
+ * who cuts a round with an off-suit card, synchronized deterministically across
+ * all multiplayer clients from the authoritative FailedTrickOutcome.
+ */
+export type RangVapasTauntVariant =
+  | 'smirk_tease'
+  | 'victory_boast'
+  | 'revenge_grin'
+  | 'evil_laugh';
+
+export const ALL_RANG_VAPAS_TAUNT_VARIANTS: readonly RangVapasTauntVariant[] = [
+  'smirk_tease',
+  'victory_boast',
+  'revenge_grin',
+  'evil_laugh',
+];
+
+export const RANG_VAPAS_TAUNT_META: Readonly<
+  Record<
+    RangVapasTauntVariant,
+    {
+      caption: string;
+      label: string;
+      badgeBg: string;
+      badgeBorder: string;
+      badgeText: string;
+    }
+  >
+> = {
+  smirk_tease: {
+    caption: 'How was that?',
+    label: 'Cheeky Tease',
+    badgeBg: '#F59E0B',
+    badgeBorder: '#FEF3C7',
+    badgeText: '#1A1205',
+  },
+  victory_boast: {
+    caption: 'I did it!',
+    label: 'Victorious Boast',
+    badgeBg: '#10B981',
+    badgeBorder: '#D1FAE5',
+    badgeText: '#052E16',
+  },
+  revenge_grin: {
+    caption: 'Revenge da!',
+    label: 'Revenge Grin',
+    badgeBg: '#EF4444',
+    badgeBorder: '#FECACA',
+    badgeText: '#FFFFFF',
+  },
+  evil_laugh: {
+    caption: 'Mwahahaha!',
+    label: 'Playful Evil Laugh',
+    badgeBg: '#8B5CF6',
+    badgeBorder: '#EDE9FE',
+    badgeText: '#FFFFFF',
+  },
+};
+
+export interface RangVapasReaction {
+  cutterId: string;
+  collectorId: string;
+  variant: RangVapasTauntVariant;
+  caption: string;
+  label: string;
+}
+
 export interface PlayerFacialState {
   expression: FacialExpression;
   /** Unescalated expression matching the latest penalty-card count */
@@ -393,3 +461,71 @@ export function derivePlayerExpressionStates(
 
   return result;
 }
+
+/**
+ * Deterministically picks one of the 4 playful Rang Vapas taunt expressions from a seed string.
+ * When `avoidVariant` is provided (e.g., the previous failed trick's variant), guarantees
+ * consecutive Rang Vapas cuts do not repeat the exact same expression back-to-back.
+ */
+export function pickRangVapasTauntVariant(
+  seedKey: string,
+  avoidVariant?: RangVapasTauntVariant | null
+): RangVapasTauntVariant {
+  // FNV-1a 32-bit hash for crisp uniform distribution across trick numbers, players, and cards
+  let hash = 2166136261;
+  for (let i = 0; i < seedKey.length; i++) {
+    hash ^= seedKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  let idx = hash % ALL_RANG_VAPAS_TAUNT_VARIANTS.length;
+  let picked = ALL_RANG_VAPAS_TAUNT_VARIANTS[idx];
+  if (avoidVariant && picked === avoidVariant) {
+    idx = (idx + 1) % ALL_RANG_VAPAS_TAUNT_VARIANTS.length;
+    picked = ALL_RANG_VAPAS_TAUNT_VARIANTS[idx];
+  }
+  return picked;
+}
+
+/**
+ * Derives the synchronized Rang Vapas cutter reaction for a server-authoritative failed trick.
+ * Because every client receives the identical `FailedTrickOutcome` (and trickHistory), every
+ * multiplayer device displays the exact same mischievous/victorious expression on the cutter
+ * simultaneously while the collector shows their shock/frustration/sad/crying reaction.
+ */
+export function getRangVapasReactionForOutcome(
+  outcome: TrickOutcome | null | undefined,
+  trickHistory?: readonly TrickOutcome[]
+): RangVapasReaction | null {
+  if (!outcome || outcome.type !== 'failed') {
+    return null;
+  }
+  const cutterId = outcome.offSuitPlay?.playerId;
+  const collectorId = outcome.collectorId;
+  if (!cutterId || !collectorId || cutterId === collectorId) {
+    return null;
+  }
+
+  // Avoid repeating the exact same expression on back-to-back Rang Vapas cuts
+  let previousVariant: RangVapasTauntVariant | null = null;
+  if (trickHistory && trickHistory.length > 0) {
+    for (const hist of trickHistory) {
+      if (hist.type !== 'failed') continue;
+      if (hist.trickNumber >= outcome.trickNumber) break;
+      const histSeed = `${hist.trickNumber}:${hist.offSuitPlay.playerId}:${hist.offSuitPlay.card.id}:${hist.collectorId}`;
+      previousVariant = pickRangVapasTauntVariant(histSeed, previousVariant);
+    }
+  }
+
+  const seed = `${outcome.trickNumber}:${cutterId}:${outcome.offSuitPlay.card.id}:${collectorId}`;
+  const variant = pickRangVapasTauntVariant(seed, previousVariant);
+  const meta = RANG_VAPAS_TAUNT_META[variant];
+
+  return {
+    cutterId,
+    collectorId,
+    variant,
+    caption: meta.caption,
+    label: meta.label,
+  };
+}
+

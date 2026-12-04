@@ -13,14 +13,19 @@ import {
   resolveComicAvatarExpression,
 } from './comicAvatarExpressions.ts';
 import {
+  ALL_RANG_VAPAS_TAUNT_VARIANTS,
   computePenaltyExpression,
   derivePlayerExpressionStates,
   getBasePenaltyExpression,
   getBotReliefMotionStyle,
+  getRangVapasReactionForOutcome,
   getReliefEligiblePlayerIds,
+  pickRangVapasTauntVariant,
+  RANG_VAPAS_TAUNT_META,
   resolveHumanAvatarPersona,
   type ExpressionIntensity,
   type PenaltyExpression,
+  type RangVapasTauntVariant,
 } from './facialExpressions.ts';
 import {
   getReliefFrameForElapsed,
@@ -554,5 +559,104 @@ test('classic 12 avatars remain isolated from comic avatar overlay mappings and 
     'BotAvatar.tsx must render ComicAvatarExpressionOverlay for standalone comic portraits'
   );
 });
+
+test('Rang Vapas facial animations pick deterministic non-repeating taunt variants and trigger simultaneously with collector penalty expressions across all 36 avatars', () => {
+  // 1. All 4 expected playful variants exist with non-empty captions
+  assert.deepEqual(ALL_RANG_VAPAS_TAUNT_VARIANTS, [
+    'smirk_tease',
+    'victory_boast',
+    'revenge_grin',
+    'evil_laugh',
+  ]);
+  for (const variant of ALL_RANG_VAPAS_TAUNT_VARIANTS) {
+    assert.ok(RANG_VAPAS_TAUNT_META[variant].caption.length > 0);
+  }
+
+  // 2. Deterministic cross-device sync + strict anti-repetition on consecutive cuts
+  const history: TrickOutcome[] = [];
+  const seenVariants = new Set<RangVapasTauntVariant>();
+  let prevVariant: RangVapasTauntVariant | null = null;
+
+  for (let trickNum = 1; trickNum <= 16; trickNum++) {
+    const failed = makeFailedOutcome(trickNum, 'p-collector', 2 + (trickNum % 3));
+    const reactionA = getRangVapasReactionForOutcome(failed, history);
+    const reactionB = getRangVapasReactionForOutcome(failed, history);
+    assert.ok(reactionA && reactionB);
+    // Identical outcome produces identical variant across all multiplayer clients
+    assert.deepEqual(reactionA, reactionB);
+    assert.equal(reactionA.cutterId, failed.offSuitPlay.playerId);
+    assert.equal(reactionA.collectorId, 'p-collector');
+    if (prevVariant) {
+      assert.notEqual(
+        reactionA.variant,
+        prevVariant,
+        `Consecutive Rang Vapas cut #${trickNum} must not repeat previous variant`
+      );
+    }
+    prevVariant = reactionA.variant;
+    seenVariants.add(reactionA.variant);
+    history.push(failed);
+  }
+  // Multiple distinct randomized expressions appear across gameplay
+  assert.equal(seenVariants.size, 4);
+
+  // Explicit avoidVariant always avoids repeating the same taunt
+  for (const variant of ALL_RANG_VAPAS_TAUNT_VARIANTS) {
+    const next = pickRangVapasTauntVariant('fixed-seed-key', variant);
+    assert.notEqual(next, variant);
+  }
+
+  // Successful tricks return null (no Rang Vapas taunt)
+  const success = makeSuccessOutcome(17, 'p1');
+  assert.equal(getRangVapasReactionForOutcome(success, history), null);
+
+  // 3. Simultaneous cutter taunt + collector shock/frustration/disappointment on the same trick
+  const cutOutcome = makeFailedOutcome(1, 'collector-human', 2);
+  const exprMap = derivePlayerExpressionStates({
+    playerIds: ['collector-human', 'other-1'],
+    trickHistory: [cutOutcome],
+    lastOutcome: cutOutcome,
+    phase: 'trick_result',
+  });
+  const taunt = getRangVapasReactionForOutcome(cutOutcome, [cutOutcome]);
+  assert.ok(taunt);
+  assert.equal(taunt.cutterId, 'other-1');
+  assert.equal(taunt.collectorId, 'collector-human');
+  assert.equal(exprMap['collector-human'].expression, 'shocked');
+
+  // 4. All 24 superhero & supervillain avatars resolve every taunt variant cleanly
+  for (const avatarId of ALL_COMIC_AVATAR_IDS) {
+    for (const variant of ALL_RANG_VAPAS_TAUNT_VARIANTS) {
+      const resolved = resolveComicAvatarExpression({
+        avatarId,
+        expression: 'normal',
+        tauntVariant: variant,
+      });
+      assert.ok(resolved);
+      assert.equal(resolved.artworkMode, 'comic-taunt', `${avatarId} taunt ${variant}`);
+      assert.equal(resolved.activeTaunt, variant);
+    }
+  }
+
+  // 5. Classic 12 avatars have taunt overlay support wired in BotAvatar.tsx
+  const botAvatarSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../components/BotAvatar.tsx'),
+    'utf8'
+  );
+  assert.ok(
+    botAvatarSource.includes('CLASSIC_TAUNT_ANCHORS'),
+    'BotAvatar.tsx must define CLASSIC_TAUNT_ANCHORS for all 12 classic avatars'
+  );
+  for (const classic of BOT_AVATAR_PROFILES) {
+    const hasKey =
+      botAvatarSource.includes(`'${classic.id}':`) ||
+      botAvatarSource.includes(`${classic.id}:`);
+    assert.ok(
+      hasKey,
+      `Classic avatar ${classic.id} must have a taunt anchor in BotAvatar.tsx`
+    );
+  }
+});
+
 
 

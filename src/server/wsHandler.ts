@@ -203,6 +203,39 @@ export function createMultiplayerRuntime(
             );
           });
       },
+      onEmojiReaction(room, reaction) {
+        for (const seat of room.seats) {
+          const meta = socketsByPlayer.get(seat.playerId);
+          if (meta && meta.roomCode === room.roomCode) {
+            sendMsg(meta.ws, { type: 'emoji_reaction', reaction });
+          }
+        }
+      },
+      onVoiceRosterUpdated(room, participants) {
+        if (room.visibility !== 'private') return;
+        for (const seat of room.seats) {
+          const meta = socketsByPlayer.get(seat.playerId);
+          if (meta && meta.roomCode === room.roomCode) {
+            sendMsg(meta.ws, {
+              type: 'voice_roster',
+              roomCode: room.roomCode,
+              participants,
+            });
+          }
+        }
+      },
+      onVoiceSignal(room, fromPlayerId, targetPlayerId, signal) {
+        if (room.visibility !== 'private') return;
+        const target = socketsByPlayer.get(targetPlayerId);
+        if (target && target.roomCode === room.roomCode) {
+          sendMsg(target.ws, {
+            type: 'voice_signal',
+            roomCode: room.roomCode,
+            fromPlayerId,
+            signal,
+          });
+        }
+      },
     },
     options.roomManagerOptions
   );
@@ -266,7 +299,7 @@ export function createMultiplayerRuntime(
         let msg: ClientMessage;
         try {
           const text = typeof raw === 'string' ? raw : raw.toString('utf8');
-          if (text.length > 8192) {
+          if (text.length > 24_576) {
             sendMsg(ws, { type: 'error', message: 'Message too large.' });
             return;
           }
@@ -419,6 +452,13 @@ export function createMultiplayerRuntime(
               type: 'room_state',
               room: roomManager.buildClientView(res.room, res.playerId),
             });
+            if (res.room.visibility === 'private') {
+              sendMsg(ws, {
+                type: 'voice_roster',
+                roomCode: res.room.roomCode,
+                participants: roomManager.getVoiceRoster(res.room.roomCode),
+              });
+            }
             break;
           }
 
@@ -477,6 +517,13 @@ export function createMultiplayerRuntime(
               type: 'room_state',
               room: roomManager.buildClientView(res.room, res.playerId),
             });
+            if (res.room.visibility === 'private') {
+              sendMsg(ws, {
+                type: 'voice_roster',
+                roomCode: res.room.roomCode,
+                participants: roomManager.getVoiceRoster(res.room.roomCode),
+              });
+            }
             if (res.removedFromOngoingGame) {
               sendMsg(ws, {
                 type: 'notification',
@@ -737,6 +784,41 @@ export function createMultiplayerRuntime(
             if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
             const res = roomManager.startAcceptedRematch(meta.roomCode, meta.playerId);
             if (!res.ok) return fail(res.error);
+            break;
+          }
+
+          case 'send_emoji': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.sendTableEmoji(
+              meta.roomCode,
+              meta.playerId,
+              String(msg.emojiId ?? ''),
+              String(msg.targetPlayerId ?? 'all')
+            );
+            if (!res.ok) return fail(res.error, res.code);
+            break;
+          }
+
+          case 'voice_state': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.updateVoiceState(meta.roomCode, meta.playerId, {
+              enabled: Boolean(msg.enabled),
+              micMuted: Boolean(msg.micMuted),
+              speaking: Boolean(msg.speaking),
+            });
+            if (!res.ok) return fail(res.error, res.code);
+            break;
+          }
+
+          case 'voice_signal': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.relayVoiceSignal(
+              meta.roomCode,
+              meta.playerId,
+              String(msg.targetPlayerId ?? ''),
+              msg.signal
+            );
+            if (!res.ok) return fail(res.error, res.code);
             break;
           }
 

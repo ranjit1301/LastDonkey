@@ -4465,6 +4465,274 @@ describe('Rematch Seat Preservation, Home Navigation & Rejoin (2–6 Players)', 
   });
 });
 
+describe('In-Game Table Emoji Communication & Anti-Spam Cooldown', () => {
+  it('delivers targeted and broadcast emojis with sender/recipient metadata, enforces cooldown, and rejects invalid inputs', () => {
+    const reactions: Array<{ roomCode: string; senderId: string; targetPlayerId: string; targetName: string; emojiId: string }> = [];
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+        onEmojiReaction: (room, reaction) => {
+          reactions.push({
+            roomCode: room.roomCode,
+            senderId: reaction.senderId,
+            targetPlayerId: reaction.targetPlayerId,
+            targetName: reaction.targetName,
+            emojiId: reaction.emojiId,
+          });
+        },
+      },
+      { cleanupIntervalMs: 0 }
+    );
+
+    try {
+      const host = manager.createRoom({ playerName: 'Aarav', capacity: 3, visibility: 'private' });
+      assert.equal(host.ok, true);
+      if (!host.ok) return;
+      const guest = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'Meera' });
+      assert.equal(guest.ok, true);
+      if (!guest.ok) return;
+
+      // 1. Targeted emoji succeeds and records exact sender -> recipient identity
+      const res1 = manager.sendTableEmoji(host.room.roomCode, host.playerId, 'revenge', guest.playerId);
+      assert.equal(res1.ok, true);
+      assert.equal(reactions.length, 1);
+      assert.equal(reactions[0].senderId, host.playerId);
+      assert.equal(reactions[0].targetPlayerId, guest.playerId);
+      assert.equal(reactions[0].targetName, 'Meera');
+      assert.equal(reactions[0].emojiId, 'revenge');
+
+      // 2. Immediate spam from same player is rejected by cooldown
+      const spam = manager.sendTableEmoji(host.room.roomCode, host.playerId, 'laugh', 'all');
+      assert.equal(spam.ok, false);
+      assert.equal(spam.code, 'EMOJI_COOLDOWN');
+      assert.equal(reactions.length, 1);
+
+      // 3. Another player can still send independently to Everyone ('all')
+      const res2 = manager.sendTableEmoji(host.room.roomCode, guest.playerId, 'donkey', 'all');
+      assert.equal(res2.ok, true);
+      assert.equal(reactions.length, 2);
+      assert.equal(reactions[1].targetPlayerId, 'all');
+      assert.equal(reactions[1].targetName, 'Everyone');
+
+      // 4. Invalid emoji ID and nonexistent target seat are rejected cleanly
+      const badEmoji = manager.sendTableEmoji(host.room.roomCode, guest.playerId, 'unknown-emoji', 'all');
+      assert.equal(badEmoji.ok, false);
+      const room = manager.getRoom(host.room.roomCode)!;
+      room.emojiCooldownByPlayer.clear();
+      const badTarget = manager.sendTableEmoji(host.room.roomCode, host.playerId, 'laugh', 'no-such-seat');
+      assert.equal(badTarget.ok, false);
+    } finally {
+      manager.disposeAll();
+    }
+  });
+});
+
+describe('Live Multiplayer Voice Chat (Private Rooms Only, Isolated Signaling)', () => {
+  it('strictly restricts voice chat to private rooms, relays WebRTC signals only between voice-enabled peers, and cleans up on disconnect/leave without affecting timers or gameplay', () => {
+    const rosters: Array<{ roomCode: string; count: number; speakingIds: string[] }> = [];
+    const relayed: Array<{ roomCode: string; from: string; to: string; kind: string }> = [];
+
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+        onVoiceRosterUpdated: (room, participants) => {
+          rosters.push({
+            roomCode: room.roomCode,
+            count: participants.length,
+            speakingIds: participants.filter((p) => p.speaking).map((p) => p.playerId),
+          });
+        },
+        onVoiceSignal: (room, fromPlayerId, targetPlayerId, signal) => {
+          relayed.push({ roomCode: room.roomCode, from: fromPlayerId, to: targetPlayerId, kind: signal.kind });
+        },
+      },
+      { cleanupIntervalMs: 0, botDelayMs: 5000 }
+    );
+
+    try {
+      // 1. Public rooms must reject voice chat state and WebRTC signaling
+      const pub = manager.createRoom({ playerName: 'PubHost', capacity: 2, visibility: 'public' });
+      assert.equal(pub.ok, true);
+      if (!pub.ok) return;
+      const pubVoice = manager.updateVoiceState(pub.room.roomCode, pub.playerId, {
+        enabled: true,
+        micMuted: false,
+        speaking: false,
+      });
+      assert.equal(pubVoice.ok, false);
+      assert.equal(pubVoice.code, 'VOICE_PRIVATE_ONLY');
+
+      // 2. Private rooms support voice join, mic/speaking updates, and peer signaling
+      const priv = manager.createRoom({
+        playerName: 'PrivHost',
+        capacity: 3,
+        visibility: 'private',
+        turnTimerSeconds: 20,
+      });
+      assert.equal(priv.ok, true);
+      if (!priv.ok) return;
+      const p2 = manager.joinRoom({ roomCode: priv.room.roomCode, playerName: 'Guest2' });
+      const p3 = manager.joinRoom({ roomCode: priv.room.roomCode, playerName: 'Guest3' });
+      assert.equal(p2.ok && p3.ok, true);
+      if (!p2.ok || !p3.ok) return;
+
+      assert.equal(manager.startGame(priv.room.roomCode, priv.playerId).ok, true);
+      const room = manager.getRoom(priv.room.roomCode)!;
+      const turnDeadlineBeforeVoice = room.turnDeadlineAt;
+      const currentTurnBeforeVoice = room.gameState!.currentTurnPlayerId;
+
+      // Host joins voice (speaking = true)
+      assert.equal(
+        manager.updateVoiceState(priv.room.roomCode, priv.playerId, {
+          enabled: true,
+          micMuted: false,
+          speaking: true,
+        }).ok,
+        true
+      );
+      assert.equal(manager.getVoiceRoster(priv.room.roomCode).length, 1);
+      assert.equal(manager.getVoiceRoster(priv.room.roomCode)[0].speaking, true);
+
+      // Signaling to a peer who hasn't joined voice yet must be rejected
+      const sigBeforeJoin = manager.relayVoiceSignal(priv.room.roomCode, priv.playerId, p2.playerId, {
+        kind: 'offer',
+        sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n',
+      });
+      assert.equal(sigBeforeJoin.ok, false);
+
+      // Guest2 joins voice -> SDP offer + ICE relay succeed
+      assert.equal(
+        manager.updateVoiceState(priv.room.roomCode, p2.playerId, {
+          enabled: true,
+          micMuted: false,
+          speaking: false,
+        }).ok,
+        true
+      );
+      assert.equal(manager.getVoiceRoster(priv.room.roomCode).length, 2);
+
+      const sigOffer = manager.relayVoiceSignal(priv.room.roomCode, priv.playerId, p2.playerId, {
+        kind: 'offer',
+        sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n',
+      });
+      assert.equal(sigOffer.ok, true);
+      const sigIce = manager.relayVoiceSignal(priv.room.roomCode, p2.playerId, priv.playerId, {
+        kind: 'ice',
+        candidate: 'candidate:1 1 UDP 2122252543 192.0.2.1 54400 typ host',
+        sdpMid: '0',
+        sdpMLineIndex: 0,
+      });
+      assert.equal(sigIce.ok, true);
+      assert.equal(relayed.length, 2);
+      assert.equal(relayed[0].kind, 'offer');
+      assert.equal(relayed[1].kind, 'ice');
+
+      // Oversized SDP payload is rejected safely
+      const hugeSdp = manager.relayVoiceSignal(priv.room.roomCode, priv.playerId, p2.playerId, {
+        kind: 'offer',
+        sdp: 'x'.repeat(20_000),
+      });
+      assert.equal(hugeSdp.ok, false);
+
+      // Voice activity must NEVER disturb active turn timers or current turn
+      assert.equal(room.turnDeadlineAt, turnDeadlineBeforeVoice);
+      assert.equal(room.gameState!.currentTurnPlayerId, currentTurnBeforeVoice);
+
+      // Disconnecting Guest2 automatically removes them from the voice roster
+      manager.handleDisconnect(priv.room.roomCode, p2.playerId);
+      assert.equal(manager.getVoiceRoster(priv.room.roomCode).length, 1);
+      assert.equal(manager.getVoiceRoster(priv.room.roomCode)[0].playerId, priv.playerId);
+
+      // Reconnecting Guest2 restores their seat cleanly while voice remains opt-in
+      assert.equal(manager.reconnectPlayer(priv.room.roomCode, p2.sessionToken).ok, true);
+      assert.equal(room.seats.find((s) => s.playerId === p2.playerId)?.connected, true);
+
+      // Muting mic forces speaking = false in roster
+      assert.equal(
+        manager.updateVoiceState(priv.room.roomCode, priv.playerId, {
+          enabled: true,
+          micMuted: true,
+          speaking: true,
+        }).ok,
+        true
+      );
+      assert.equal(manager.getVoiceRoster(priv.room.roomCode)[0].micMuted, true);
+      assert.equal(manager.getVoiceRoster(priv.room.roomCode)[0].speaking, false);
+      assert.ok(rosters.length > 0);
+    } finally {
+      manager.disposeAll();
+    }
+  });
+
+  it('routes send_emoji and private-room voice_state/voice_signal over WebSocket end-to-end', async () => {
+    const runtime = createMultiplayerRuntime({
+      roomManagerOptions: { cleanupIntervalMs: 0, botDelayMs: 5000 },
+      heartbeatIntervalMs: 0,
+    });
+    const server = http.createServer();
+    const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 32 * 1024 });
+    runtime.attach(wss);
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+    const c1 = await openWsClient(wsUrl);
+    const c2 = await openWsClient(wsUrl);
+
+    try {
+      c1.send({
+        type: 'create_room',
+        playerName: 'HostOne',
+        capacity: 2,
+        visibility: 'private',
+        turnTimerSeconds: 0,
+      });
+      const s1 = await c1.waitFor('session_established');
+      await c1.waitFor('room_state');
+
+      c2.send({ type: 'join_room', roomCode: s1.roomCode, playerName: 'GuestTwo' });
+      const s2 = await c2.waitFor('session_established');
+      await c2.waitFor('room_state');
+
+      // 1. Send targeted emoji from HostOne -> GuestTwo
+      c1.send({ type: 'send_emoji', emojiId: 'laugh', targetPlayerId: s2.playerId });
+      const emojiOnC2 = await c2.waitFor('emoji_reaction');
+      assert.equal(emojiOnC2.reaction.senderId, s1.playerId);
+      assert.equal(emojiOnC2.reaction.targetPlayerId, s2.playerId);
+      assert.equal(emojiOnC2.reaction.emojiId, 'laugh');
+
+      // 2. Both join private-room voice and relay an SDP offer
+      c1.send({ type: 'voice_state', enabled: true, micMuted: false, speaking: false });
+      await c2.waitFor('voice_roster', (m) => m.participants.length === 1);
+
+      c2.send({ type: 'voice_state', enabled: true, micMuted: false, speaking: false });
+      await c1.waitFor('voice_roster', (m) => m.participants.length === 2);
+
+      c1.send({
+        type: 'voice_signal',
+        targetPlayerId: s2.playerId,
+        signal: { kind: 'offer', sdp: 'v=0\r\no=- 42 2 IN IP4 127.0.0.1\r\n' },
+      });
+      const sigOnC2 = await c2.waitFor('voice_signal');
+      assert.equal(sigOnC2.fromPlayerId, s1.playerId);
+      assert.equal(sigOnC2.signal.kind, 'offer');
+    } finally {
+      await c1.close();
+      await c2.close();
+      runtime.dispose();
+      wss.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+
 
 
 
