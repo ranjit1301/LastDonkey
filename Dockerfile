@@ -27,20 +27,21 @@ RUN npm ci --omit=dev --no-audit --no-fund \
   && npm cache clean --force
 
 # Copy built frontend and server runtime modules with non-root ownership
+# (.dockerignore already excludes **/*.test.ts so src/lib stays lean and never misses shared server helpers)
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/server.ts ./server.ts
 COPY --from=builder --chown=node:node /app/src/server ./src/server
 COPY --from=builder --chown=node:node /app/src/engine ./src/engine
-COPY --from=builder --chown=node:node /app/src/lib/settings.ts ./src/lib/settings.ts
-COPY --from=builder --chown=node:node /app/src/lib/trickHistory.ts ./src/lib/trickHistory.ts
-COPY --from=builder --chown=node:node /app/src/lib/botAvatars.ts ./src/lib/botAvatars.ts
-COPY --from=builder --chown=node:node /app/src/lib/facialExpressions.ts ./src/lib/facialExpressions.ts
+COPY --from=builder --chown=node:node /app/src/lib ./src/lib
 
 # Ensure non-root runtime user can read all app files, node_modules, and write local SQLite fallback DB
 RUN mkdir -p /app/data && chown -R node:node /app
 USER node
 
-# Documentation hint only: explicitly configure Northflank public HTTP(S) ingress target port as 3000
+# Fail Docker builds immediately if any server-side module or transitive import is missing under Node 22
+RUN node --input-type=module -e "await Promise.all(['./src/engine/index.ts','./src/lib/tableEmojis.ts','./src/server/db.ts','./src/server/profileStore.ts','./src/server/wsHandler.ts','./src/server/assetLinks.ts','./src/server/inviteMetadata.ts'].map((m) => import(m)))"
+
+# Documentation hint only: explicitly configure Northflank/Render public HTTP(S) ingress target port as 3000
 EXPOSE 3000
 
 # Exec form ensures node is PID 1 and receives SIGTERM directly for graceful shutdown
