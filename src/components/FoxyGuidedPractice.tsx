@@ -9,9 +9,17 @@ import {
   playTrickSuccessSound,
 } from '../lib/audio';
 import {
+  CALM_FACIAL_STATE,
+  derivePlayerExpressionStates,
+  getRangVapasReactionForOutcome,
+  getReliefEligiblePlayerIds,
+} from '../lib/facialExpressions';
+import {
   advanceGuidedPracticeRound,
   createGuidedPracticeState,
+  createPracticeNarrationGuard,
   getGuidedPracticeCoaching,
+  getGuidedPracticeWelcomeCoaching,
   getIllegalCardExplanation,
   playGuidedPracticeHumanCard,
   PRACTICE_BOT_CHOTU_ID,
@@ -26,6 +34,10 @@ import {
   tText,
   type FoxyTutorialLanguage,
 } from '../lib/foxyTutorial';
+import {
+  RELIEF_ANIMATION_TIMING_MS,
+  type ReliefAnimationFrame,
+} from '../lib/gameAnimations';
 import { PlayerAvatar } from './BotAvatar';
 import { FoxyMascot } from './FoxyMascot';
 import { PlayingCard } from './PlayingCard';
@@ -37,7 +49,11 @@ interface FoxyGuidedPracticeProps {
   subtitlesEnabled: boolean;
   animationsEnabled: boolean;
   isSpeaking: boolean;
-  onPlayVoice: (clipId: string) => void;
+  onPlayVoice: (
+    clipId: string,
+    options?: { forceRetry?: boolean; onEnded?: () => void }
+  ) => Promise<boolean>;
+  onStopVoice: () => void;
   onCompletePractice: () => void;
   onBackToSelection: () => void;
   onExitHome: () => void;
@@ -49,6 +65,8 @@ interface FoxyGuidedPracticeProps {
  * - Runs directly on the unmodified Last Donkey game engine.
  * - Zero turn timers — relaxed beginner pacing.
  * - Never submits results to actual player profile statistics or match history.
+ * - Only Foxy narrates; welcome plays once per practice match; Chotu & Surili
+ *   express gameplay reactions visually without repetitive dialogue.
  */
 export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
   playerAvatarId,
@@ -58,25 +76,53 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
   animationsEnabled,
   isSpeaking,
   onPlayVoice,
+  onStopVoice,
   onCompletePractice,
   onBackToSelection,
   onExitHome,
 }) => {
   const [dealMode, setDealMode] = useState<GuidedPracticeDealMode>('deterministic');
+  const [matchSessionId, setMatchSessionId] = useState(1);
+  const [introPhase, setIntroPhase] = useState<'welcome' | 'ready'>('welcome');
   const [gameState, setGameState] = useState<GameState>(() =>
     createGuidedPracticeState(playerAvatarId, 'deterministic')
   );
   const [illegalFeedback, setIllegalFeedback] = useState<string | null>(null);
   const [shakenCardId, setShakenCardId] = useState<string | null>(null);
   const [reactionKey, setReactionKey] = useState(0);
+  const [reliefFrame, setReliefFrame] = useState<ReliefAnimationFrame>('idle');
 
   const shakeTimerRef = useRef<number | null>(null);
-  const lastSpokenKeyRef = useRef<string>('');
+  const welcomeTimerRef = useRef<number | null>(null);
+  const reliefTimersRef = useRef<number[]>([]);
+  const narrationGuardRef = useRef(createPracticeNarrationGuard(1));
+  const matchSessionIdRef = useRef(matchSessionId);
+  matchSessionIdRef.current = matchSessionId;
   const completedNotifiedRef = useRef(false);
+  const prevMutedRef = useRef(muted);
+  const onStopVoiceRef = useRef(onStopVoice);
+  onStopVoiceRef.current = onStopVoice;
+
+  const clearWelcomeTimer = () => {
+    if (welcomeTimerRef.current !== null) {
+      window.clearTimeout(welcomeTimerRef.current);
+      welcomeTimerRef.current = null;
+    }
+  };
+
+  const clearReliefTimers = () => {
+    for (const id of reliefTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    reliefTimersRef.current = [];
+  };
 
   const coaching = useMemo(
-    () => getGuidedPracticeCoaching(gameState, language),
-    [gameState, language]
+    () =>
+      introPhase === 'welcome'
+        ? getGuidedPracticeWelcomeCoaching(language)
+        : getGuidedPracticeCoaching(gameState, language),
+    [introPhase, gameState, language]
   );
 
   const legalCards = useMemo(
@@ -85,23 +131,141 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
   );
   const legalCardIdSet = useMemo(() => new Set(legalCards.map((c) => c.id)), [legalCards]);
 
-  // Speak contextual coaching when phase/turn/language changes
-  useEffect(() => {
-    const key = `${gameState.phase}:${gameState.currentTurnPlayerId}:${gameState.currentTrick.trickNumber}:${gameState.currentTrick.plays.length}:${language}:${coaching.clipId}`;
-    if (lastSpokenKeyRef.current !== key) {
-      lastSpokenKeyRef.current = key;
-      setReactionKey((k) => k + 1);
-      onPlayVoice(coaching.clipId);
+  // Derive authentic facial expressions & gameplay reactions for Chotu, Surili, and Human (no dialogue)
+  const playerExpressions = useMemo(
+    () =>
+      derivePlayerExpressionStates({
+        playerIds: gameState.players.map((p) => p.id),
+        trickHistory: gameState.trickHistory,
+        lastOutcome: gameState.lastOutcome,
+        phase: gameState.phase,
+        donkeyPlayerId: gameState.donkeyPlayerId,
+        finishedPlayerIds: gameState.players.filter((p) => p.finished).map((p) => p.id),
+      }),
+    [gameState]
+  );
+
+  const rangVapasReaction = useMemo(
+    () =>
+      gameState.phase === 'trick_result'
+        ? getRangVapasReactionForOutcome(gameState.lastOutcome, gameState.trickHistory)
+        : null,
+    [gameState.phase, gameState.lastOutcome, gameState.trickHistory]
+  );
+
+  const reliefEligibleIdSet = useMemo(() => {
+    if (gameState.phase !== 'trick_result' || gameState.lastOutcome?.type !== 'success') {
+      return new Set<string>();
     }
+    return new Set(getReliefEligiblePlayerIds(gameState.players, gameState.lastOutcome));
+  }, [gameState.phase, gameState.players, gameState.lastOutcome]);
+
+  // Run 4-frame Sigh of Relief facial animation on successful rounds
+  useEffect(() => {
+    clearReliefTimers();
+    if (
+      !animationsEnabled ||
+      gameState.phase !== 'trick_result' ||
+      gameState.lastOutcome?.type !== 'success' ||
+      reliefEligibleIdSet.size === 0
+    ) {
+      setReliefFrame('idle');
+      return;
+    }
+
+    setReliefFrame('hold');
+    reliefTimersRef.current = [
+      window.setTimeout(() => setReliefFrame('exhale'), RELIEF_ANIMATION_TIMING_MS.frame1ExhaleMs),
+      window.setTimeout(() => setReliefFrame('smile'), RELIEF_ANIMATION_TIMING_MS.frame2SmileMs),
+      window.setTimeout(() => setReliefFrame('settle'), RELIEF_ANIMATION_TIMING_MS.frame3SettleMs),
+      window.setTimeout(() => setReliefFrame('idle'), RELIEF_ANIMATION_TIMING_MS.totalDurationMs),
+    ];
+
+    return clearReliefTimers;
   }, [
+    animationsEnabled,
     gameState.phase,
-    gameState.currentTurnPlayerId,
-    gameState.currentTrick.trickNumber,
-    gameState.currentTrick.plays.length,
-    language,
+    gameState.lastOutcome?.trickNumber,
+    gameState.lastOutcome?.type,
+    reliefEligibleIdSet.size,
+  ]);
+
+  // Speak contextual Foxy coaching strictly once per semantic narration event (never on re-renders or bot turns)
+  useEffect(() => {
+    const clipId = coaching.clipId;
+    const isWelcome = introPhase === 'welcome';
+    const shouldPlay = narrationGuardRef.current.consume({
+      matchId: matchSessionId,
+      eventKey: coaching.eventKey,
+      clipId,
+      language,
+      isWelcomePhase: isWelcome,
+    });
+
+    if (!shouldPlay || !clipId) {
+      return;
+    }
+
+    if (coaching.animateReaction) {
+      setReactionKey((k) => k + 1);
+    }
+
+    const sessionAtTrigger = matchSessionId;
+
+    if (isWelcome) {
+      clearWelcomeTimer();
+      let settled = false;
+      const finishWelcome = () => {
+        if (settled || matchSessionIdRef.current !== sessionAtTrigger) return;
+        settled = true;
+        clearWelcomeTimer();
+        setIntroPhase((prev) => (prev === 'welcome' ? 'ready' : prev));
+      };
+
+      void onPlayVoice(clipId, { onEnded: finishWelcome }).then((started) => {
+        if (settled || matchSessionIdRef.current !== sessionAtTrigger) return;
+        clearWelcomeTimer();
+        // When audio plays, wait for onEnded (with a generous safety fallback); when muted or missing, show briefly then coach turn 1
+        welcomeTimerRef.current = window.setTimeout(finishWelcome, started ? 12000 : 2400);
+      });
+      return;
+    }
+
+    void onPlayVoice(clipId);
+  }, [
+    matchSessionId,
+    introPhase,
+    coaching.eventKey,
     coaching.clipId,
+    coaching.animateReaction,
+    language,
     onPlayVoice,
   ]);
+
+  // When user unmutes mid-match, speak the current active Foxy clip once (never replay welcome after intro or during silent bot turns)
+  useEffect(() => {
+    const wasMuted = prevMutedRef.current;
+    prevMutedRef.current = muted;
+    if (!wasMuted || muted) return;
+    if (!coaching.clipId) return;
+    if (coaching.clipId === 's3_practice_start' && introPhase !== 'welcome') return;
+
+    if (introPhase === 'welcome') {
+      const sessionAtTrigger = matchSessionId;
+      clearWelcomeTimer();
+      void onPlayVoice(coaching.clipId, {
+        forceRetry: true,
+        onEnded: () => {
+          if (matchSessionIdRef.current !== sessionAtTrigger) return;
+          clearWelcomeTimer();
+          setIntroPhase((prev) => (prev === 'welcome' ? 'ready' : prev));
+        },
+      });
+      return;
+    }
+
+    void onPlayVoice(coaching.clipId, { forceRetry: true });
+  }, [muted, coaching.clipId, introPhase, matchSessionId, onPlayVoice]);
 
   // Mark Stage 3 completed once the practice match reaches finished phase (never touches real player stats)
   useEffect(() => {
@@ -111,17 +275,22 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
     }
   }, [gameState.phase, onCompletePractice]);
 
-  // Clean up shake timer on unmount
+  // Clean up timers and stop active narration on unmount (also resets guard for StrictMode dev remount)
   useEffect(() => {
     return () => {
       if (shakeTimerRef.current !== null) {
         window.clearTimeout(shakeTimerRef.current);
       }
+      clearWelcomeTimer();
+      clearReliefTimers();
+      onStopVoiceRef.current();
+      narrationGuardRef.current.reset(matchSessionIdRef.current);
     };
   }, []);
 
   // Gentle beginner-friendly AI bot pacing (1050ms so players can clearly see each bot's move)
   useEffect(() => {
+    if (introPhase === 'welcome') return;
     if (gameState.phase !== 'playing' || !gameState.currentTurnPlayerId) return;
     const active = gameState.players.find((p) => p.id === gameState.currentTurnPlayerId);
     if (!active || active.type !== 'bot') return;
@@ -145,14 +314,21 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
     }, 1050);
 
     return () => window.clearTimeout(timer);
-  }, [gameState, muted]);
+  }, [introPhase, gameState, muted]);
 
   const handleRestart = (nextMode: GuidedPracticeDealMode) => {
+    const nextSessionId = matchSessionId + 1;
     completedNotifiedRef.current = false;
-    lastSpokenKeyRef.current = '';
+    clearWelcomeTimer();
+    clearReliefTimers();
+    onStopVoice();
+    narrationGuardRef.current.reset(nextSessionId);
+    setMatchSessionId(nextSessionId);
+    setIntroPhase('welcome');
     setDealMode(nextMode);
     setIllegalFeedback(null);
     setShakenCardId(null);
+    setReliefFrame('idle');
     setGameState(createGuidedPracticeState(playerAvatarId, nextMode));
     setReactionKey((k) => k + 1);
   };
@@ -160,13 +336,35 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
   const handleCardTap = (card: Card) => {
     if (gameState.phase !== 'playing') return;
 
-    // Not human turn or illegal card: explain why clearly without playing the card
-    if (gameState.currentTurnPlayerId !== PRACTICE_HUMAN_ID || !legalCardIdSet.has(card.id)) {
+    // Tapping during a bot turn shakes the card gently without triggering repetitive dialogue or audio
+    if (gameState.currentTurnPlayerId !== PRACTICE_HUMAN_ID) {
+      setShakenCardId(card.id);
+      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = window.setTimeout(() => setShakenCardId(null), 460);
+      return;
+    }
+
+    // Illegal card on human turn: explain why clearly without playing the card
+    if (!legalCardIdSet.has(card.id)) {
+      if (introPhase === 'welcome') {
+        clearWelcomeTimer();
+        const turnCoaching = getGuidedPracticeCoaching(gameState, language);
+        narrationGuardRef.current.consume({
+          matchId: matchSessionId,
+          eventKey: turnCoaching.eventKey,
+          clipId: turnCoaching.clipId,
+          language,
+          isWelcomePhase: false,
+        });
+        setIntroPhase('ready');
+      }
       const explanation = getIllegalCardExplanation(gameState, card, language);
       setIllegalFeedback(explanation.speech);
       setShakenCardId(card.id);
       setReactionKey((k) => k + 1);
-      onPlayVoice(explanation.clipId);
+      if (explanation.clipId) {
+        void onPlayVoice(explanation.clipId);
+      }
       if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
       shakeTimerRef.current = window.setTimeout(() => setShakenCardId(null), 460);
       return;
@@ -175,6 +373,10 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
     const res = playGuidedPracticeHumanCard(gameState, card.id);
     if (!res.ok) return;
 
+    if (introPhase === 'welcome') {
+      clearWelcomeTimer();
+      setIntroPhase('ready');
+    }
     setIllegalFeedback(null);
     setShakenCardId(null);
     setGameState(res.state);
@@ -192,6 +394,7 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
 
   const handleNextRound = () => {
     setIllegalFeedback(null);
+    setReliefFrame('idle');
     setGameState((prev) => advanceGuidedPracticeRound(prev));
   };
 
@@ -232,6 +435,21 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
   const cutCardId =
     gameState.phase === 'trick_result' && gameState.lastOutcome?.type === 'failed'
       ? gameState.lastOutcome.offSuitPlay.card.id
+      : null;
+
+  const humanFacial = playerExpressions[PRACTICE_HUMAN_ID] ?? CALM_FACIAL_STATE;
+  const humanTaunt =
+    rangVapasReaction && rangVapasReaction.cutterId === PRACTICE_HUMAN_ID
+      ? rangVapasReaction.variant
+      : null;
+  const humanReliefFrame: ReliefAnimationFrame = reliefEligibleIdSet.has(PRACTICE_HUMAN_ID)
+    ? reliefFrame
+    : 'idle';
+  const humanPenaltyDelta =
+    gameState.phase === 'trick_result' &&
+    gameState.lastOutcome?.type === 'failed' &&
+    gameState.lastOutcome.collectorId === PRACTICE_HUMAN_ID
+      ? gameState.lastOutcome.collectedCards.length
       : null;
 
   return (
@@ -290,6 +508,14 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
         {botSeats.map((bot) => {
           const isTurn = gameState.phase === 'playing' && gameState.currentTurnPlayerId === bot.id;
           const isDonkey = gameState.donkeyPlayerId === bot.id;
+          const facial = playerExpressions[bot.id] ?? CALM_FACIAL_STATE;
+          const botTaunt =
+            rangVapasReaction && rangVapasReaction.cutterId === bot.id
+              ? rangVapasReaction.variant
+              : null;
+          const botReliefFrame: ReliefAnimationFrame = reliefEligibleIdSet.has(bot.id)
+            ? reliefFrame
+            : 'idle';
           const penalty =
             gameState.phase === 'trick_result' &&
             gameState.lastOutcome?.type === 'failed' &&
@@ -315,10 +541,16 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
               <PlayerAvatar
                 name={seatDisplayName(bot.id)}
                 type="bot"
+                playerId={bot.id}
                 avatarColor={bot.avatarColor}
                 avatarId={bot.avatarId}
                 size="sm"
-                expression={isDonkey ? 'donkey' : bot.finished ? 'happy' : 'normal'}
+                expression={facial.expression}
+                expressionIntensity={facial.intensity}
+                failStreak={facial.consecutiveFailStreak}
+                reliefFrame={botReliefFrame}
+                tauntVariant={botTaunt}
+                hideTauntCaption={true}
                 activeTurn={isTurn}
                 penaltyDelta={penalty}
                 animated={animationsEnabled}
@@ -504,17 +736,18 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
               <PlayerAvatar
                 name={seatDisplayName(PRACTICE_HUMAN_ID)}
                 type="human"
+                playerId={PRACTICE_HUMAN_ID}
                 avatarColor="#D98E1F"
                 avatarId={humanSeat.avatarId}
                 size="xs"
-                expression={
-                  gameState.donkeyPlayerId === PRACTICE_HUMAN_ID
-                    ? 'donkey'
-                    : humanSeat.finished
-                      ? 'happy'
-                      : 'normal'
-                }
+                expression={humanFacial.expression}
+                expressionIntensity={humanFacial.intensity}
+                failStreak={humanFacial.consecutiveFailStreak}
+                reliefFrame={humanReliefFrame}
+                tauntVariant={humanTaunt}
+                hideTauntCaption={true}
                 activeTurn={isHumanTurn}
+                penaltyDelta={humanPenaltyDelta}
                 animated={animationsEnabled}
               />
             )}

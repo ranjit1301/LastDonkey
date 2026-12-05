@@ -7,12 +7,20 @@ import {
   advanceGuidedPracticeRound,
   buildDeterministicPracticeHands,
   createGuidedPracticeState,
+  createPracticeNarrationGuard,
   getGuidedPracticeCoaching,
+  getGuidedPracticeWelcomeCoaching,
   getIllegalCardExplanation,
   playGuidedPracticeHumanCard,
+  PRACTICE_BOT_CHOTU_ID,
+  PRACTICE_BOT_SURILI_ID,
   PRACTICE_HUMAN_ID,
   stepGuidedPracticeBotTurn,
 } from './foxyPractice.ts';
+import {
+  derivePlayerExpressionStates,
+  getRangVapasReactionForOutcome,
+} from './facialExpressions.ts';
 import {
   ALL_ASCENDING_RANKS,
   clearFoxyTutorialProgress,
@@ -690,6 +698,227 @@ describe('Foxy Redesigned 3-Stage Tutorial', () => {
       (globalThis as { Audio?: unknown }).Audio = prevAudio;
     }
   });
+
+  it('plays Stage 3 welcome strictly once per match, silences bot turns, prevents duplicate narration on re-renders, and preserves EN/TE contextual coaching + Chotu/Surili facial reactions', async () => {
+    for (const lang of ['en', 'te'] as const) {
+      const guard = createPracticeNarrationGuard(1);
+      const playedClips: string[] = [];
+
+      // 1. Practice match starts: welcome plays exactly once and matches V2 manifest
+      const welcome = getGuidedPracticeWelcomeCoaching(lang);
+      assert.equal(welcome.clipId, 's3_practice_start');
+      assert.equal(welcome.speech, getFoxyVoiceClipV2('s3_practice_start', lang)?.dialogue);
+
+      assert.equal(
+        guard.consume({
+          matchId: 1,
+          eventKey: welcome.eventKey,
+          clipId: welcome.clipId,
+          language: lang,
+          isWelcomePhase: true,
+        }),
+        true
+      );
+      playedClips.push(welcome.clipId!);
+
+      // Repeated re-renders during welcome must NOT re-trigger welcome audio
+      assert.equal(
+        guard.consume({
+          matchId: 1,
+          eventKey: welcome.eventKey,
+          clipId: welcome.clipId,
+          language: lang,
+          isWelcomePhase: true,
+        }),
+        false
+      );
+
+      // Once match leaves welcome phase, s3_practice_start can NEVER fire again in the same match
+      assert.equal(
+        guard.consume({
+          matchId: 1,
+          eventKey: 'any_later_event',
+          clipId: 's3_practice_start',
+          language: lang,
+          isWelcomePhase: false,
+        }),
+        false
+      );
+
+      // 2. Play through a complete deterministic Stage 3 practice match and verify every narration event
+      let state = createGuidedPracticeState('solar-knight', 'deterministic');
+      let sawRoundVanished = false;
+      let sawRangVapasCollected = false;
+      let sawBotTurn = false;
+      let sawRangVapasExpression = false;
+
+      const recordCoachingForState = (s: typeof state) => {
+        const coaching = getGuidedPracticeCoaching(s, lang);
+        const isBotTurn = s.phase === 'playing' && s.currentTurnPlayerId !== PRACTICE_HUMAN_ID;
+
+        if (isBotTurn) {
+          sawBotTurn = true;
+          // Bot turns must NEVER trigger welcome, game-over, or any audio clip
+          assert.equal(coaching.clipId, null, `Bot turn must be silent (${lang})`);
+          assert.equal(coaching.animateReaction, false);
+          assert.doesNotMatch(coaching.speech, /welcome|got it|playing a card now|స్వాగతం/i);
+        }
+
+        // Verify duplicate React re-renders with identical state never double-fire audio
+        const firstTrigger = guard.consume({
+          matchId: 1,
+          eventKey: coaching.eventKey,
+          clipId: coaching.clipId,
+          language: lang,
+          isWelcomePhase: false,
+        });
+        const duplicateRenderTrigger = guard.consume({
+          matchId: 1,
+          eventKey: coaching.eventKey,
+          clipId: coaching.clipId,
+          language: lang,
+          isWelcomePhase: false,
+        });
+        assert.equal(duplicateRenderTrigger, false, 'Re-render must never duplicate audio');
+
+        if (firstTrigger && coaching.clipId) {
+          playedClips.push(coaching.clipId);
+        }
+
+        if (s.phase === 'trick_result' && s.lastOutcome) {
+          if (s.lastOutcome.type === 'success') {
+            sawRoundVanished = true;
+            assert.equal(coaching.clipId, 's3_round_vanished');
+          } else {
+            sawRangVapasCollected = true;
+            assert.equal(coaching.clipId, 's3_round_collected');
+            const expressions = derivePlayerExpressionStates({
+              playerIds: s.players.map((p) => p.id),
+              trickHistory: s.trickHistory,
+              lastOutcome: s.lastOutcome,
+              phase: s.phase,
+              donkeyPlayerId: s.donkeyPlayerId,
+              finishedPlayerIds: s.players.filter((p) => p.finished).map((p) => p.id),
+            });
+            const collectorExpr = expressions[s.lastOutcome.collectorId];
+            assert.notEqual(
+              collectorExpr.expression,
+              'normal',
+              'Collector must retain penalty facial expression on Rang Vapas'
+            );
+            const rv = getRangVapasReactionForOutcome(s.lastOutcome, s.trickHistory);
+            if (rv) {
+              sawRangVapasExpression = true;
+              assert.ok(rv.variant.length > 0);
+            }
+          }
+        }
+      };
+
+      recordCoachingForState(state);
+
+      // Tapping a card during a bot turn must never play s3_practice_start or illegal suit audio
+      let checkedBotTap = false;
+      let safety = 0;
+      while (state.phase !== 'finished' && safety < 100) {
+        safety++;
+        if (state.phase === 'trick_result') {
+          state = advanceGuidedPracticeRound(state);
+        } else if (state.currentTurnPlayerId === PRACTICE_HUMAN_ID) {
+          const legal = getLegalCards(state, PRACTICE_HUMAN_ID);
+          const res = playGuidedPracticeHumanCard(state, legal[0].id);
+          assert.equal(res.ok, true);
+          if (res.ok) state = res.state;
+        } else {
+          if (!checkedBotTap) {
+            checkedBotTap = true;
+            const humanCard = state.players.find((p) => p.id === PRACTICE_HUMAN_ID)?.hand[0];
+            if (humanCard) {
+              const nonTurnExplain = getIllegalCardExplanation(state, humanCard, lang);
+              assert.equal(
+                nonTurnExplain.clipId,
+                null,
+                'Tapping a card on a bot turn must never trigger welcome or audio'
+              );
+            }
+          }
+          state = stepGuidedPracticeBotTurn(state);
+        }
+        recordCoachingForState(state);
+      }
+
+      assert.equal(state.phase, 'finished');
+      assert.equal(sawBotTurn, true);
+      assert.equal(sawRoundVanished, true);
+      assert.equal(sawRangVapasCollected, true);
+      assert.equal(sawRangVapasExpression, true);
+
+      // Welcome must have played STRICTLY ONCE across the entire match
+      const welcomeCount = playedClips.filter((c) => c === 's3_practice_start').length;
+      assert.equal(welcomeCount, 1, `Expected s3_practice_start once in ${lang}, got ${welcomeCount}`);
+
+      // Game-over clip must have played STRICTLY ONCE at match end (never during earlier bot turns)
+      const gameOverClips = playedClips.filter(
+        (c) => c === 's3_game_over_safe' || c === 's3_game_over_donkey'
+      );
+      assert.equal(
+        gameOverClips.length,
+        1,
+        `Expected exactly 1 game-over clip in ${lang}, got ${gameOverClips.length}`
+      );
+
+      // Opening Ace guidance played once on turn 1
+      assert.equal(playedClips.filter((c) => c === 's3_turn_open_ace').length, 1);
+
+      // Starting a brand-new practice match (matchId: 2) resets welcome cleanly once
+      guard.reset(2);
+      assert.equal(
+        guard.consume({
+          matchId: 2,
+          eventKey: welcome.eventKey,
+          clipId: welcome.clipId,
+          language: lang,
+          isWelcomePhase: true,
+        }),
+        true
+      );
+      assert.equal(
+        guard.consume({
+          matchId: 2,
+          eventKey: welcome.eventKey,
+          clipId: welcome.clipId,
+          language: lang,
+          isWelcomePhase: true,
+        }),
+        false
+      );
+    }
+
+    // 3. Static UI regressions: Stage 3 suppresses avatar speech captions (only Foxy narrates)
+    //    and FoxyTutorialScreen passes stable callbacks without double-playing on language switch.
+    const practiceUiSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'components', 'FoxyGuidedPractice.tsx'),
+      'utf8'
+    );
+    const screenSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'screens', 'FoxyTutorialScreen.tsx'),
+      'utf8'
+    );
+    assert.match(practiceUiSrc, /hideTauntCaption=\{true\}/);
+    assert.match(practiceUiSrc, /derivePlayerExpressionStates/);
+    assert.match(practiceUiSrc, /getRangVapasReactionForOutcome/);
+    assert.doesNotMatch(screenSrc, /onPlayVoice=\{\(clipId\)\s*=>\s*playVoiceClip\(clipId\)\}/);
+    assert.match(screenSrc, /onPlayVoice=\{playVoiceClip\}/);
+    assert.match(screenSrc, /onStopVoice=\{stopVoiceClip\}/);
+
+    // Verify Chotu and Surili IDs remain preserved in Stage 3
+    const init = createGuidedPracticeState('solar-knight', 'deterministic');
+    assert.deepEqual(
+      init.players.map((p) => p.id),
+      [PRACTICE_HUMAN_ID, PRACTICE_BOT_CHOTU_ID, PRACTICE_BOT_SURILI_ID]
+    );
+  });
 });
+
 
 

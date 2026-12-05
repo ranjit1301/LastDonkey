@@ -1565,6 +1565,8 @@ export interface PlayerAvatarProps {
   tauntVariant?: RangVapasTauntVariant | null;
   /** Short playful caption shown above/below avatar during a Rang Vapas cut */
   tauntCaption?: string | null;
+  /** Keep the Rang Vapas facial expression & bounce animation while suppressing the text speech tag (used in Stage 3 tutorial so only Foxy narrates) */
+  hideTauntCaption?: boolean;
   /** Live voice chat speaking indicator ring & pulse */
   isSpeaking?: boolean;
   /** Explicit human avatar persona (defaults deterministically from avatarColor / playerId) */
@@ -1597,6 +1599,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   reliefFrame = 'idle',
   tauntVariant = null,
   tauntCaption = null,
+  hideTauntCaption = false,
   isSpeaking = false,
   humanPersona,
   showHumanFace = false,
@@ -1927,7 +1930,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         )}
 
       {/* Playful Rang Vapas Cutter Taunt Speech Tag */}
-      {isTauntActive && tauntMeta && (
+      {isTauntActive && tauntMeta && !hideTauntCaption && (
         <motion.div
           role="status"
           aria-live="polite"

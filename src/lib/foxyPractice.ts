@@ -122,12 +122,108 @@ export function createGuidedPracticeState(
 }
 
 export interface PracticeFoxyCoaching {
-  readonly clipId: string;
+  /** Logical V2 Foxy audio clip ID, or null when Foxy should remain silent (e.g. during bot turns). */
+  readonly clipId: string | null;
+  /** Stable semantic narration key so React re-renders never trigger duplicate audio or bubble bounces. */
+  readonly eventKey: string;
+  /** Whether Foxy's mascot/bubble should play a reaction bounce for this state. */
+  readonly animateReaction: boolean;
   readonly expression: FoxyExpression;
   readonly gesture: FoxyGesture;
   readonly tone: 'neutral' | 'correct' | 'wrong';
   readonly title: string;
   readonly speech: string;
+}
+
+export interface PracticeIllegalExplanation {
+  readonly clipId: string | null;
+  readonly speech: string;
+}
+
+export interface PracticeNarrationRequest {
+  readonly matchId: number;
+  readonly eventKey: string;
+  readonly clipId: string | null;
+  readonly language: FoxyTutorialLanguage;
+  readonly isWelcomePhase?: boolean;
+}
+
+export interface PracticeNarrationGuard {
+  /**
+   * Returns true iff this narration should actually play audio right now.
+   * Guarantees:
+   * - Silent states (`clipId === null`) never play audio.
+   * - `s3_practice_start` plays at most once per practice match (except an explicit language switch while still in the opening welcome phase).
+   * - Identical `(matchId, eventKey, language)` renders never re-trigger audio.
+   */
+  consume(request: PracticeNarrationRequest): boolean;
+  hasPlayedWelcome(): boolean;
+  reset(nextMatchId: number): void;
+}
+
+export function createPracticeNarrationGuard(initialMatchId = 1): PracticeNarrationGuard {
+  let activeMatchId = initialMatchId;
+  let welcomeSpoken = false;
+  let lastSpokenKey = '';
+
+  return {
+    consume(request: PracticeNarrationRequest): boolean {
+      if (request.matchId !== activeMatchId) {
+        activeMatchId = request.matchId;
+        welcomeSpoken = false;
+        lastSpokenKey = '';
+      }
+
+      if (!request.clipId) {
+        return false;
+      }
+
+      const fullKey = `${request.matchId}:${request.eventKey}:${request.language}`;
+      if (lastSpokenKey === fullKey) {
+        return false;
+      }
+
+      if (request.clipId === 's3_practice_start') {
+        if (welcomeSpoken && !request.isWelcomePhase) {
+          return false;
+        }
+        welcomeSpoken = true;
+      }
+
+      lastSpokenKey = fullKey;
+      return true;
+    },
+    hasPlayedWelcome(): boolean {
+      return welcomeSpoken;
+    },
+    reset(nextMatchId: number): void {
+      activeMatchId = nextMatchId;
+      welcomeSpoken = false;
+      lastSpokenKey = '';
+    },
+  };
+}
+
+/**
+ * One-time welcome narration played strictly once when a Stage 3 practice match begins.
+ * Text matches `s3_practice_start` in `foxyVoice.ts` / `manifest.json` in both EN and TE.
+ */
+export function getGuidedPracticeWelcomeCoaching(
+  lang: FoxyTutorialLanguage
+): PracticeFoxyCoaching {
+  return {
+    clipId: 's3_practice_start',
+    eventKey: 'practice_welcome',
+    animateReaction: true,
+    expression: 'happy',
+    gesture: 'wave',
+    tone: 'neutral',
+    title: lang === 'te' ? 'గైడెడ్ ప్రాక్టీస్‌కు స్వాగతం!' : 'Welcome to Guided Practice!',
+    speech:
+      lang === 'te'
+        ? 'గైడెడ్ ప్రాక్టీస్‌కు స్వాగతం! ఇక్కడ టైమర్ టెన్షన్ లేదు, ప్రతి టర్న్‌లో నేను గైడ్ చేస్తాను.'
+        : "Welcome to Guided Practice! Take your time—there's no timer here, and I'll coach every turn.",
+  };
 }
 
 function localizedPlayerName(
@@ -146,14 +242,17 @@ function localizedPlayerName(
 }
 
 /**
- * Generates contextual Foxy coaching before the human player's turn, while bots play,
- * during round resolution, or at match completion.
+ * Generates contextual Foxy coaching for the human player's turn, round resolution,
+ * or match completion. During bot turns, Foxy stays silent (`clipId: null`) so
+ * welcome or generic dialogue never repeats while Chotu and Surili play.
  */
 export function getGuidedPracticeCoaching(
   state: GameState,
   lang: FoxyTutorialLanguage
 ): PracticeFoxyCoaching {
   const human = state.players.find((p) => p.id === PRACTICE_HUMAN_ID);
+  const trickNumber = state.currentTrick.trickNumber;
+  const playsCount = state.currentTrick.plays.length;
 
   // Match finished
   if (state.phase === 'finished') {
@@ -164,6 +263,8 @@ export function getGuidedPracticeCoaching(
     if (humanIsDonkey) {
       return {
         clipId: 's3_game_over_donkey',
+        eventKey: `finished:donkey:${state.donkeyPlayerId ?? 'none'}`,
+        animateReaction: true,
         expression: 'encouraging',
         gesture: 'tilt',
         tone: 'neutral',
@@ -176,6 +277,8 @@ export function getGuidedPracticeCoaching(
     }
     return {
       clipId: 's3_game_over_safe',
+      eventKey: `finished:safe:${state.donkeyPlayerId ?? 'none'}`,
+      animateReaction: true,
       expression: 'laughing',
       gesture: 'cheer',
       tone: 'correct',
@@ -187,7 +290,7 @@ export function getGuidedPracticeCoaching(
     };
   }
 
-  // Round resolved (explain clearly why cards disappeared OR who collected them)
+  // Round resolved (explain clearly why cards disappeared OR who collected them via Rang Vapas)
   if (state.phase === 'trick_result' && state.lastOutcome) {
     const outcome = state.lastOutcome;
     const suitInfo = SUIT_LABELS[outcome.ledSuit];
@@ -200,6 +303,8 @@ export function getGuidedPracticeCoaching(
       const highCard = formatCard(outcome.highestPlay.card);
       return {
         clipId: 's3_round_vanished',
+        eventKey: `result:${outcome.trickNumber}:success`,
+        animateReaction: true,
         expression: 'happy',
         gesture: 'cheer',
         tone: 'correct',
@@ -218,6 +323,8 @@ export function getGuidedPracticeCoaching(
     const count = outcome.collectedCards.length;
     return {
       clipId: 's3_round_collected',
+      eventKey: `result:${outcome.trickNumber}:failed`,
+      animateReaction: true,
       expression: outcome.collectorId === PRACTICE_HUMAN_ID ? 'encouraging' : 'laughing',
       gesture: outcome.collectorId === PRACTICE_HUMAN_ID ? 'tilt' : 'cheer',
       tone: 'wrong',
@@ -232,33 +339,58 @@ export function getGuidedPracticeCoaching(
     };
   }
 
-  // Playing phase: check whose turn it is
+  // Playing phase: during bot turns, Foxy stays silent (clipId: null) with calm, non-repetitive context
   const turnId = state.currentTurnPlayerId;
   if (turnId !== PRACTICE_HUMAN_ID) {
-    const activeName = turnId ? localizedPlayerName(turnId, state, lang) : '';
     if (human?.finished) {
       return {
-        clipId: 's3_game_over_safe',
+        clipId: null,
+        eventKey: `bots:human_safe:${trickNumber}`,
+        animateReaction: false,
         expression: 'happy',
         gesture: 'cheer',
         tone: 'correct',
         title: lang === 'te' ? 'మీరు సేఫ్!' : 'You Are Safe!',
         speech:
           lang === 'te'
-            ? `మీ కార్డ్స్ అన్నీ అయిపోయాయి! ఇప్పుడు ${activeName} ఆడుతున్నారు.`
-            : `Your hand is empty—you're Safe! Watching ${activeName} play the remaining rounds.`,
+            ? 'మీ కార్డ్స్ అన్నీ అయిపోయాయి! చివరి రౌండ్ ఫలితం కోసం చూద్దాం.'
+            : "Your hand is empty—you're Safe! Watching the remaining cards finish the match.",
       };
     }
+
+    const ledSuit = state.currentTrick.ledSuit;
+    if (ledSuit) {
+      const suitInfo = SUIT_LABELS[ledSuit];
+      return {
+        clipId: null,
+        eventKey: `bots:trick:${trickNumber}:${ledSuit}`,
+        animateReaction: false,
+        expression: 'teaching',
+        gesture: 'point',
+        tone: 'neutral',
+        title:
+          lang === 'te'
+            ? `రౌండ్ ${trickNumber} · ${suitInfo.te} (${suitInfo.symbol})`
+            : `Round ${trickNumber} · ${suitInfo.en} (${suitInfo.symbol})`,
+        speech:
+          lang === 'te'
+            ? `మొదటి సూట్ ${suitInfo.te} (${suitInfo.symbol}) పై రౌండ్ కొనసాగుతోంది.`
+            : `Round in progress for ${suitInfo.en} (${suitInfo.symbol}).`,
+      };
+    }
+
     return {
-      clipId: 's3_practice_start',
+      clipId: null,
+      eventKey: `bots:trick:${trickNumber}:lead`,
+      animateReaction: false,
       expression: 'teaching',
       gesture: 'point',
       tone: 'neutral',
-      title: lang === 'te' ? `${activeName} వంతు` : `${activeName}'s Turn`,
+      title: lang === 'te' ? `రౌండ్ ${trickNumber}` : `Round ${trickNumber}`,
       speech:
         lang === 'te'
-          ? `ఇప్పుడు ${activeName} కార్డ్ వేస్తున్నారు. వాళ్ళు ఏ సూట్ వేస్తారో చూడండి!`
-          : `${activeName} is playing a card now. Watch which suit hits the table!`,
+          ? 'కొత్త రౌండ్ కోసం మొదటి కార్డ్ పడుతోంది.'
+          : 'Starting the new round on the table.',
     };
   }
 
@@ -268,6 +400,8 @@ export function getGuidedPracticeCoaching(
   if (state.isFirstTurnOfGame && legal.some((c) => c.id === 'spades-14')) {
     return {
       clipId: 's3_turn_open_ace',
+      eventKey: `turn:${trickNumber}:${playsCount}:s3_turn_open_ace`,
+      animateReaction: true,
       expression: 'teaching',
       gesture: 'point',
       tone: 'neutral',
@@ -282,6 +416,8 @@ export function getGuidedPracticeCoaching(
   if (human && human.hand.length === 1) {
     return {
       clipId: 's3_turn_last_card',
+      eventKey: `turn:${trickNumber}:${playsCount}:s3_turn_last_card`,
+      animateReaction: true,
       expression: 'happy',
       gesture: 'wave',
       tone: 'neutral',
@@ -297,6 +433,8 @@ export function getGuidedPracticeCoaching(
   if (!ledSuit) {
     return {
       clipId: 's3_turn_lead_free',
+      eventKey: `turn:${trickNumber}:${playsCount}:s3_turn_lead_free`,
+      animateReaction: true,
       expression: 'happy',
       gesture: 'point',
       tone: 'neutral',
@@ -314,6 +452,8 @@ export function getGuidedPracticeCoaching(
   if (hasLedSuit) {
     return {
       clipId: 's3_turn_follow_suit',
+      eventKey: `turn:${trickNumber}:${playsCount}:s3_turn_follow_suit:${ledSuit}`,
+      animateReaction: true,
       expression: 'teaching',
       gesture: 'point',
       tone: 'neutral',
@@ -330,6 +470,8 @@ export function getGuidedPracticeCoaching(
 
   return {
     clipId: 's3_turn_can_cut',
+    eventKey: `turn:${trickNumber}:${playsCount}:s3_turn_can_cut:${ledSuit}`,
+    animateReaction: true,
     expression: 'laughing',
     gesture: 'cheer',
     tone: 'neutral',
@@ -346,12 +488,23 @@ export function getGuidedPracticeCoaching(
 
 /**
  * Explains in plain everyday language why a dimmed/illegal card cannot be played right now.
+ * Never reuses `s3_practice_start` welcome audio.
  */
 export function getIllegalCardExplanation(
   state: GameState,
   card: Card,
   lang: FoxyTutorialLanguage
-): { readonly clipId: string; readonly speech: string } {
+): PracticeIllegalExplanation {
+  if (state.currentTurnPlayerId !== PRACTICE_HUMAN_ID) {
+    return {
+      clipId: null,
+      speech:
+        lang === 'te'
+          ? 'ఒక్క క్షణం ఆగండి—ఇప్పుడు మీ వంతు కాదు!'
+          : "Hang on—wait for your turn to play!",
+    };
+  }
+
   if (state.isFirstTurnOfGame) {
     return {
       clipId: 's3_illegal_open_ace',
@@ -375,7 +528,7 @@ export function getIllegalCardExplanation(
   }
 
   return {
-    clipId: 's3_practice_start',
+    clipId: null,
     speech:
       lang === 'te'
         ? 'ఒక్క క్షణం ఆగండి—ఇప్పుడు మీ వంతు కాదు!'

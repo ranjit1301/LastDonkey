@@ -149,19 +149,32 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
   const playVoiceClip = useCallback(
     (
       clipId: string,
-      overrides?: { muted?: boolean; language?: FoxyTutorialLanguage; forceRetry?: boolean }
-    ) => {
+      overrides?: {
+        muted?: boolean;
+        language?: FoxyTutorialLanguage;
+        forceRetry?: boolean;
+        onEnded?: () => void;
+      }
+    ): Promise<boolean> => {
       activeClipRef.current = clipId;
       const muted = overrides?.muted ?? prefsRef.current.muted;
       const language = overrides?.language ?? prefsRef.current.language;
-      void voiceRef.current?.play(clipId, {
+      if (!voiceRef.current) {
+        return Promise.resolve(false);
+      }
+      return voiceRef.current.play(clipId, {
         muted,
         language,
         forceRetry: overrides?.forceRetry,
+        onEnded: overrides?.onEnded,
       });
     },
     []
   );
+
+  const stopVoiceClip = useCallback(() => {
+    voiceRef.current?.stop();
+  }, []);
 
   useEffect(() => {
     const controller = createFoxyVoiceController({
@@ -247,6 +260,8 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
       return;
     }
     if (stage === 'stage3') {
+      voiceRef.current?.stop();
+      activeClipRef.current = '';
       persistProgress('stage3', 0, completedStages);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -275,11 +290,18 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
     setS1Feedback(null);
     setS2WrongFeedback(null);
     setReactionKey((k) => k + 1);
-    playVoiceClip(activeClipRef.current, {
-      language: nextLang,
-      muted: nextPrefs.muted,
-      forceRetry: true,
-    });
+    if (stage === 'stage3') {
+      // Stage 3 owns its own contextual narration so language switching never fires duplicate/overlapping clips
+      voiceRef.current?.stop();
+      return;
+    }
+    if (activeClipRef.current) {
+      void playVoiceClip(activeClipRef.current, {
+        language: nextLang,
+        muted: nextPrefs.muted,
+        forceRetry: true,
+      });
+    }
   };
 
   const handleToggleMute = () => {
@@ -287,8 +309,8 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
     updatePrefs({ ...prefs, muted: nextMuted });
     if (nextMuted) {
       voiceRef.current?.stop();
-    } else {
-      playVoiceClip(activeClipRef.current, { muted: false, forceRetry: true });
+    } else if (stage !== 'stage3' && activeClipRef.current) {
+      void playVoiceClip(activeClipRef.current, { muted: false, forceRetry: true });
     }
   };
 
@@ -296,11 +318,20 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
     updatePrefs({ ...prefs, subtitlesEnabled: !prefs.subtitlesEnabled });
   };
 
-  const handleExitToHome = () => {
+  const handleExitToHome = useCallback(() => {
     voiceRef.current?.stop();
     recordTutorialPromptChoice('completed');
     onExit();
-  };
+  }, [onExit]);
+
+  const handleCompletePractice = useCallback(() => {
+    markStageCompleted('stage3');
+  }, [markStageCompleted]);
+
+  const handleBackToSelection = useCallback(() => {
+    voiceRef.current?.stop();
+    setStage('select');
+  }, []);
 
   const handleSelectStage = (nextStage: Exclude<FoxyTutorialStageId, 'select'>, startIdx = 0) => {
     setStage(nextStage);
@@ -1727,9 +1758,10 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             subtitlesEnabled={prefs.subtitlesEnabled}
             animationsEnabled={animationsEnabled}
             isSpeaking={isSpeaking}
-            onPlayVoice={(clipId) => playVoiceClip(clipId)}
-            onCompletePractice={() => markStageCompleted('stage3')}
-            onBackToSelection={() => setStage('select')}
+            onPlayVoice={playVoiceClip}
+            onStopVoice={stopVoiceClip}
+            onCompletePractice={handleCompletePractice}
+            onBackToSelection={handleBackToSelection}
             onExitHome={handleExitToHome}
           />
         )}

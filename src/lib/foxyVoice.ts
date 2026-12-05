@@ -526,6 +526,8 @@ export interface FoxyVoicePlayOptions {
   muted?: boolean;
   /** When true (e.g. explicit Replay/Unmute/Language Switch), clears any cached miss for this clip. */
   forceRetry?: boolean;
+  /** Invoked when this specific playback finishes naturally (never fired if superseded or stopped). */
+  onEnded?: () => void;
 }
 
 export interface FoxyVoiceController {
@@ -637,6 +639,7 @@ export function createFoxyVoiceController(callbacks?: {
         instance.onended = () => {
           if (!isCurrent()) return;
           callbacks?.onSpeakingChange?.(false);
+          options.onEnded?.();
         };
         instance.onerror = () => {
           if (!isCurrent()) {

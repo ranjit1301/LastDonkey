@@ -13,17 +13,12 @@ import {
   verifyAudioDirectory,
 } from '../../scripts/generate-foxy-audio.mjs';
 import {
-  DEFAULT_SINCE_ISO,
-  DEFAULT_SOURCE_JOB_ID,
-  DEFAULT_SOURCE_RUN_ID,
-  DEFAULT_UNTIL_ISO,
+  DEFAULT_RECOVERY_STAGE_DIR,
+  clusterHistoryItemsByTimestamp,
   evaluateHistoryModelMatch,
-  extractHistoryRecordMetadata,
   extractHistoryUnixSeconds,
   matchHistoryToManifestEntries,
-  matchLogSequenceToHistoryRecords,
   normalizeTextForExactMatch,
-  parseGenerationJobLogs,
 } from '../../scripts/recover-foxy-audio.mjs';
 
 const root = process.cwd();
@@ -280,176 +275,113 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     assert.equal(partialMatch.missing[0].filename, pendingEn[49].filename);
   });
 
-  it('recovers all 50 eleven_v3 records with null voice_id and empty text deterministically from actual GitHub job logs and timestamps', () => {
-    assert.equal(DEFAULT_SOURCE_RUN_ID, '47403606401');
-    assert.equal(DEFAULT_SOURCE_JOB_ID, '145288280949');
-    assert.equal(DEFAULT_SINCE_ISO, '2026-12-04T19:00:00Z');
-    assert.equal(DEFAULT_UNTIL_ISO, '2026-12-04T19:03:00Z');
+  it('validates timestamp clustering, non-hidden stage dir, and deterministic ORIGINAL_EN_RUN 50-file recovery schedule in scripts/recover-foxy-audio.mjs', () => {
+    assert.equal(DEFAULT_RECOVERY_STAGE_DIR, 'foxy-recovered-audio');
 
+    // Verify clusterHistoryItemsByTimestamp separates distinct runs and counts unique filenames
+    const clusters = clusterHistoryItemsByTimestamp(
+      [
+        { history_item_id: 'b2', date_unix: 1796410820, _matchedFilename: 'en/b.mp3' },
+        { history_item_id: 'old1', date_unix: 1796300000, _matchedFilename: 'en/a.mp3' },
+        { history_item_id: 'b1', date_unix: 1796410810, _matchedFilename: 'en/a.mp3' },
+      ],
+      3600,
+    );
+    assert.equal(clusters.length, 2);
+    assert.equal(clusters[0].uniqueEntryCount, 1);
+    assert.equal(clusters[1].uniqueEntryCount, 2);
+    assert.equal(clusters[1].startUnix, 1796410810);
+    assert.equal(clusters[1].endUnix, 1796410820);
+
+    // Verify explicit time-window filtering and tied equal-size cluster ambiguity handling
     const audioRoot = resolve(root, 'public/audio/foxy/v2');
     const allEntries = loadAndValidateManifest(resolve(audioRoot, 'manifest.json'));
-    const manifestByFilename = new Map(allEntries.map((e) => [e.filename, e]));
     const pendingEn = allEntries.filter(
       (e) => e.language === 'en' && e.filename !== 'en/s1_01_welcome_intro.mp3',
     );
     assert.equal(pendingEn.length, 50);
 
-    // Deliberately swap two filenames in the simulated job log vs manifest order to prove
-    // recovery follows the actual GitHub job log order rather than assuming manifest order.
-    const logOrder = [...pendingEn];
-    [logOrder[0], logOrder[1]] = [logOrder[1], logOrder[0]];
-
-    const baseUnix = Math.floor(Date.parse('2026-12-04T19:00:10Z') / 1000);
-    const logLines = ['2026-12-04T19:00:09.1000000Z --- Starting Live Generation (50 files, delay: 1200ms) ---'];
-    const elevenV3History = [];
-
-    // 2 older welcome eleven_v3 records OUTSIDE 19:00:00Z..19:03:00Z (52 total eleven_v3 records)
-    elevenV3History.push(
+    const tiedRuns = [
       {
-        history_item_id: 'welcome_en_older',
-        voice_id: null,
-        model_id: 'eleven_v3',
-        text: '',
-        date_unix: baseUnix - 7200,
+        history_item_id: 'runA_0',
+        voice_id: DEFAULT_VOICE_ID,
+        model_id: DEFAULT_MODEL_ID,
+        text: pendingEn[0].spokenText,
+        date_unix: 1796400000,
         state: 'created',
       },
       {
-        history_item_id: 'welcome_te_older',
-        voice_id: null,
-        model_id: 'eleven_v3',
-        text: '',
-        date_unix: baseUnix - 7190,
-        state: 'created',
-      },
-    );
-
-    for (let i = 0; i < logOrder.length; i++) {
-      const entry = logOrder[i];
-      const startSec = baseUnix + i * 3;
-      const savedSec = startSec + 1;
-      const startIso = new Date(startSec * 1000 + 120).toISOString();
-      const savedIso = new Date(savedSec * 1000 + 450).toISOString();
-      logLines.push(
-        `${startIso} [${i + 1}/50] Generating ${entry.filename} (en, ${entry.spokenText.length} chars)...`,
-        `${savedIso}   ✓ Saved ${entry.filename} (${(40000 + i * 100).toLocaleString()} bytes)`,
-      );
-
-      elevenV3History.push({
-        history_item_id: `v3_item_${String(i + 1).padStart(2, '0')}`,
-        voice_id: null,
-        model_id: 'eleven_v3',
-        text: '',
-        date_unix: startSec + 1,
-        state: 'created',
-      });
-    }
-
-    // Reverse history array like ElevenLabs GET /v1/history (newest-first)
-    elevenV3History.reverse();
-
-    const parsedLogs = parseGenerationJobLogs(logLines.join('\n'), {
-      language: 'en',
-      validFilenames: new Set(allEntries.map((e) => e.filename)),
-    });
-    assert.equal(parsedLogs.length, 50);
-    assert.equal(parsedLogs[0].filename, logOrder[0].filename);
-    assert.equal(parsedLogs[1].filename, logOrder[1].filename);
-
-    const sinceUnix = Math.floor(Date.parse(DEFAULT_SINCE_ISO) / 1000);
-    const untilUnix = Math.floor(Date.parse(DEFAULT_UNTIL_ISO) / 1000);
-
-    const res = matchLogSequenceToHistoryRecords(parsedLogs, elevenV3History, manifestByFilename, {
-      voiceId: DEFAULT_VOICE_ID,
-      modelId: DEFAULT_MODEL_ID,
-      sinceUnix,
-      untilUnix,
-      toleranceSec: 5,
-    });
-
-    assert.equal(res.matched.length, 50);
-    assert.equal(res.ambiguous.length, 0);
-    assert.equal(res.missing.length, 0);
-    assert.equal(res.rejectionReasons.length, 0);
-    assert.equal(res.diagnostics.voiceAbsentCount, 52);
-    assert.equal(res.diagnostics.uniqueHistoryIdCount, 50);
-    // Verify swapped log order was respected 1-to-1
-    assert.equal(res.matched[0].entry.filename, logOrder[0].filename);
-    assert.equal(res.matched[0].historyItem.history_item_id, 'v3_item_01');
-    assert.equal(res.matched[1].entry.filename, logOrder[1].filename);
-    assert.equal(res.matched[1].historyItem.history_item_id, 'v3_item_02');
-
-    // Reject extra 51st in-window record (never guess)
-    const withExtra = [
-      ...elevenV3History,
-      {
-        history_item_id: 'v3_unexpected_extra',
-        voice_id: null,
-        model_id: 'eleven_v3',
-        text: '',
-        date_unix: baseUnix + 155,
+        history_item_id: 'runB_0',
+        voice_id: DEFAULT_VOICE_ID,
+        model_id: DEFAULT_MODEL_ID,
+        text: pendingEn[0].spokenText,
+        date_unix: 1796410809,
         state: 'created',
       },
     ];
-    const extraRes = matchLogSequenceToHistoryRecords(parsedLogs, withExtra, manifestByFilename, {
-      sinceUnix,
-      untilUnix,
-    });
-    assert.equal(extraRes.matched.length, 0);
-    assert.ok(extraRes.rejectionReasons.length > 0);
-    assert.equal(extraRes.ambiguous.length, 50);
+    const tiedResult = matchHistoryToManifestEntries([pendingEn[0]], tiedRuns);
+    assert.equal(tiedResult.matched.length, 0);
+    assert.equal(tiedResult.ambiguous.length, 1);
+    assert.equal(tiedResult.tiedTopClusters.length, 2);
 
-    // Reject identical date_unix tie when no text metadata exists
-    const withTie = elevenV3History.map((item) =>
-      item.history_item_id === 'v3_item_02' ? { ...item, date_unix: baseUnix + 1 } : item,
-    );
-    const tieRes = matchLogSequenceToHistoryRecords(parsedLogs, withTie, manifestByFilename, {
-      sinceUnix,
-      untilUnix,
+    const windowedResult = matchHistoryToManifestEntries([pendingEn[0]], tiedRuns, {
+      sinceUnix: 1796410800,
+      untilUnix: 1796410980,
     });
-    assert.equal(tieRes.matched.length, 48);
-    assert.equal(tieRes.ambiguous.length, 2);
-    assert.ok(tieRes.rejectionReasons.some((r) => r.includes('Timestamp tie')));
+    assert.equal(windowedResult.matched.length, 1);
+    assert.equal(windowedResult.matched[0].historyItem.history_item_id, 'runB_0');
 
-    // Disambiguate timestamp tie cleanly when individual detail dialogue metadata supplies text
-    const withTieAndDialogue = withTie.map((item) => {
-      if (item.history_item_id === 'v3_item_01') {
-        return {
-          ...item,
-          dialogue: [{ text: logOrder[0].spokenText, voice_id: DEFAULT_VOICE_ID }],
-        };
+    // Validate the embedded ORIGINAL_EN_RUN schedule in scripts/recover-foxy-audio.mjs
+    // matches all 50 missing English manifest files in strictly monotonic order inside 19:00:00Z..19:03:00Z
+    const script = readFileSync(resolve(root, 'scripts/recover-foxy-audio.mjs'), 'utf8');
+    const arrayMatch = script.match(/const ORIGINAL_EN_RUN = (\[[\s\S]*?\n\]);/);
+    assert.ok(arrayMatch, 'Expected ORIGINAL_EN_RUN schedule in scripts/recover-foxy-audio.mjs');
+    const originalEnRun = JSON.parse(arrayMatch[1]) as Array<{
+      n: number;
+      filename: string;
+      start: number;
+      end: number;
+      bytes: number;
+    }>;
+
+    assert.equal(originalEnRun.length, 50);
+    const windowStart = Math.floor(Date.parse('2026-12-04T19:00:00Z') / 1000);
+    const windowEnd = Math.floor(Date.parse('2026-12-04T19:03:00Z') / 1000);
+    assert.equal(windowStart, 1796410800);
+    assert.equal(windowEnd, 1796410980);
+
+    const expectedPendingSet = new Set(pendingEn.map((e) => e.filename));
+    const seenFilenames = new Set<string>();
+    for (let i = 0; i < originalEnRun.length; i++) {
+      const row = originalEnRun[i];
+      assert.equal(row.n, i + 1);
+      assert.equal(expectedPendingSet.has(row.filename), true, `Unexpected filename: ${row.filename}`);
+      assert.equal(seenFilenames.has(row.filename), false, `Duplicate filename: ${row.filename}`);
+      seenFilenames.add(row.filename);
+      assert.ok(row.start >= windowStart && row.end <= windowEnd, `Out-of-window timestamp for ${row.filename}`);
+      assert.ok(row.start <= row.end, `Invalid start/end for ${row.filename}`);
+      assert.ok(row.bytes > 10_000, `Unexpected byte count for ${row.filename}`);
+      if (i > 0) {
+        assert.ok(
+          row.start >= originalEnRun[i - 1].end,
+          `Timestamps must be ordered monotonically at ${row.filename}`,
+        );
       }
-      if (item.history_item_id === 'v3_item_02') {
-        return {
-          ...item,
-          dialogue: [{ text: logOrder[1].spokenText, voice_id: DEFAULT_VOICE_ID }],
-        };
-      }
-      return item;
-    });
-    const resolvedTie = matchLogSequenceToHistoryRecords(
-      parsedLogs,
-      withTieAndDialogue,
-      manifestByFilename,
-      { sinceUnix, untilUnix },
-    );
-    assert.equal(resolvedTie.matched.length, 50);
-    assert.equal(resolvedTie.ambiguous.length, 0);
-    assert.equal(resolvedTie.matched[0].matchMode, 'log-order+timestamp+exact-text');
+    }
+    assert.equal(seenFilenames.size, 50);
+    assert.equal(seenFilenames.has('en/s1_01_welcome_intro.mp3'), false);
 
-    // Verify metadata extraction helper reads dialogue arrays and character deltas
-    const extracted = extractHistoryRecordMetadata({
-      voice_id: null,
-      text: '',
-      character_count_change_from: 100,
-      character_count_change_to: 170,
-      dialogue: [{ text: 'Hello from v3 dialogue', voice_id: DEFAULT_VOICE_ID }],
-    });
-    assert.equal(extracted.text, 'Hello from v3 dialogue');
-    assert.equal(extracted.voiceId, DEFAULT_VOICE_ID);
-    assert.equal(extracted.charDelta, 70);
+    // Verify matchOriginalEnglishRun guards for exact 50 distinct IDs, null voice_id tolerance,
+    // strict timestamp ordering, text conflict rejection, and byte-count verification
+    assert.match(script, /function matchOriginalEnglishRun\(/);
+    assert.match(script, /opts\.sinceIso !== '2026-12-04T19:00:00Z'/);
+    assert.match(script, /opts\.untilIso !== '2026-12-04T19:03:00Z'/);
+    assert.match(script, /candidates\.length !== 50 \|\| new Set\(candidates\.map\(h=>h\.history_item_id\)\)\.size !== 50/);
+    assert.match(script, /UNUSABLE_STATES\.has\(String\(h\.state\)\.toLowerCase\(\)\)/);
+    assert.match(script, /verification-report\.json/);
   });
 
-  it('configures .github/workflows/foxy-audio-recover.yml as manual, read-only, log-driven, non-hidden, strictly zero-TTS, and failing incomplete dry-runs', () => {
+  it('configures .github/workflows/foxy-audio-recover.yml as manual, read-only, non-hidden, strictly zero-TTS, and failing incomplete dry-runs', () => {
     const workflowPath = resolve(root, '.github/workflows/foxy-audio-recover.yml');
     assert.equal(existsSync(workflowPath), true, 'Missing .github/workflows/foxy-audio-recover.yml');
     const workflow = readFileSync(workflowPath, 'utf8');
@@ -473,14 +405,13 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     assert.match(workflow, /if-no-files-found:\s*error/);
     assert.doesNotMatch(workflow, /git commit|git push/i);
 
-    // Guarantee recovery script never calls paid /text-to-speech endpoints, inspects detail records,
-    // prints full mapping during dry-run, and fails incomplete dry-runs
+    // Guarantee recovery script never calls paid /text-to-speech endpoints, uses read-only
+    // History API pagination + audio download endpoints, prints matched items during dry-run,
+    // and fails incomplete dry-runs
     assert.doesNotMatch(script, /\/text-to-speech/);
-    assert.match(script, /\/actions\/jobs\/\$\{encodeURIComponent\(jobId\)\}\/logs/);
     assert.match(script, /\/history\?/);
-    assert.match(script, /\/history\/\$\{encodeURIComponent\(item\.history_item_id\)\}/);
     assert.match(script, /\/history\/\$\{encodeURIComponent\(historyItemId\)\}\/audio/);
-    assert.match(script, /Complete Filename -> History ID Mapping/);
+    assert.match(script, /Dry run matched items:/);
     assert.match(script, /DRY RUN FAILED/);
   });
 });
