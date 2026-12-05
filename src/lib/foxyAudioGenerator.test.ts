@@ -71,19 +71,20 @@ describe('Foxy Tutorial Audio Generator & GitHub Actions Workflow', () => {
     );
   });
 
-  it('validates the two existing welcome MP3 recordings and rejects invalid payloads', () => {
+  it('validates all 51 English MP3s plus the Telugu welcome recording and rejects invalid payloads', () => {
     const audioRoot = resolve(root, 'public/audio/foxy/v2');
     const entries = loadAndValidateManifest(resolve(audioRoot, 'manifest.json'));
     const report = verifyAudioDirectory(entries, audioRoot);
 
     assert.equal(report.invalid.length, 0);
-    assert.equal(report.valid.length, 2);
-    assert.deepEqual(
-      report.valid.map((v) => v.filename).sort(),
-      ['en/s1_01_welcome_intro.mp3', 'te/s1_01_welcome_intro.mp3'],
-    );
-    assert.equal(report.missing.length, 100);
-    assert.equal(report.missing.filter((m) => m.language === 'en').length, 50);
+    assert.equal(report.valid.length, 52);
+    assert.equal(report.valid.filter((v) => v.language === 'en').length, 51);
+    assert.equal(report.valid.filter((v) => v.language === 'te').length, 1);
+    const validFiles = new Set(report.valid.map((v) => v.filename));
+    assert.equal(validFiles.has('en/s1_01_welcome_intro.mp3'), true);
+    assert.equal(validFiles.has('te/s1_01_welcome_intro.mp3'), true);
+    assert.equal(report.missing.length, 50);
+    assert.equal(report.missing.filter((m) => m.language === 'en').length, 0);
     assert.equal(report.missing.filter((m) => m.language === 'te').length, 50);
 
     // Reject JSON, HTML, empty, and tiny buffers

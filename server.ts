@@ -287,6 +287,9 @@ async function startServer() {
       return;
     }
     const leaveRes = roomManager.leaveRoom(check.roomCode, check.playerId);
+    if (leaveRes.ok) {
+      runtime.detachPlayer(check.roomCode, check.playerId, leaveRes.message ?? 'You left the room.');
+    }
     res.json(leaveRes);
   });
 

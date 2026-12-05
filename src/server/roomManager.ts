@@ -1194,6 +1194,7 @@ export class RoomManager {
     const [leaving] = room.seats.splice(idx, 1);
     this.removeVoiceParticipant(room, playerId);
     room.emojiCooldownByPlayer.delete(playerId);
+    room.seatProfileIds.delete(playerId);
 
     // Cancel pending transfer if leaving player was involved
     if (
@@ -1272,6 +1273,9 @@ export class RoomManager {
       'Waiting up to 2 minutes for a replacement player to join this public room.'
     );
     room.vacancyTimer = setTimeout(() => {
+      room.vacancyTimer = undefined;
+      room.vacancyExpiresAt = null;
+      if (this.rooms.get(room.roomCode) !== room) return;
       if (room.status === 'waiting' && room.seats.length < room.capacity) {
         this.closeRoom(
           room,
@@ -1368,6 +1372,7 @@ export class RoomManager {
     const [removed] = room.seats.splice(idx, 1);
     this.removeVoiceParticipant(room, targetPlayerId);
     room.emojiCooldownByPlayer.delete(targetPlayerId);
+    room.seatProfileIds.delete(targetPlayerId);
     this.revokePlayerTokens(room, targetPlayerId);
     this.cancelAiStartTimer(room);
     this.touchRoom(room);
@@ -1478,6 +1483,9 @@ export class RoomManager {
       joinedAt: Date.now(),
     };
 
+    this.removeVoiceParticipant(room, targetPlayerId);
+    room.emojiCooldownByPlayer.delete(targetPlayerId);
+    room.seatProfileIds.delete(targetPlayerId);
     this.revokePlayerTokens(room, targetPlayerId);
     this.cancelAiStartTimer(room);
     if (
@@ -1544,6 +1552,11 @@ export class RoomManager {
 
     room.capacity = newCapacity;
     this.cancelAiStartTimer(room);
+    if (room.vacancyTimer && room.seats.length >= room.capacity) {
+      clearTimeout(room.vacancyTimer);
+      room.vacancyTimer = undefined;
+      room.vacancyExpiresAt = null;
+    }
     if (room.status === 'finished' && room.rematch) {
       this.syncRematchVotesWithSeats(room);
     }
@@ -1985,6 +1998,7 @@ export class RoomManager {
       }
       this.removeVoiceParticipant(room, playerId);
       room.emojiCooldownByPlayer.delete(playerId);
+      room.seatProfileIds.delete(playerId);
       this.revokePlayerTokens(room, playerId);
       this.touchRoom(room);
 
@@ -2067,6 +2081,7 @@ export class RoomManager {
     }
     this.removeVoiceParticipant(room, playerId);
     room.emojiCooldownByPlayer.delete(playerId);
+    room.seatProfileIds.delete(playerId);
 
     if (
       room.pendingHostTransfer &&
@@ -2262,6 +2277,9 @@ export class RoomManager {
     if (seatIdx >= 0) {
       room.seats.splice(seatIdx, 1);
     }
+    this.removeVoiceParticipant(room, playerId);
+    room.emojiCooldownByPlayer.delete(playerId);
+    room.seatProfileIds.delete(playerId);
     this.revokePlayerTokens(room, playerId);
     this.touchRoom(room);
 
@@ -2446,7 +2464,18 @@ export class RoomManager {
     } else if (res.action === 'removed_and_redistributed') {
       room.removedPlayerIds.add(playerId);
       const seat = room.seats.find((s) => s.playerId === playerId);
-      if (seat) seat.connected = false;
+      if (seat) {
+        seat.connected = false;
+        seat.presence = 'disconnected';
+      }
+      this.removeVoiceParticipant(room, playerId);
+      if (
+        room.pendingHostTransfer &&
+        (room.pendingHostTransfer.fromPlayerId === playerId ||
+          room.pendingHostTransfer.toPlayerId === playerId)
+      ) {
+        room.pendingHostTransfer = null;
+      }
       // If removed player was the suspended/current host, AI Room Host permanently manages
       if (room.hostPlayerId === playerId || room.suspendedHostId === playerId) {
         room.hostPlayerId = null;

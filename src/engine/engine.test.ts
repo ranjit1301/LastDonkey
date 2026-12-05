@@ -1574,5 +1574,259 @@ describe('16. Consistent Final-Two-Player Voluntary Exit Rule (2P–6P, Human & 
   });
 });
 
+describe('17. P1 Audit — Hard Bot Cut-Risk, Returned-Card Deduction, Endgame & Rules Edge Cases', () => {
+  it('Hard bot ducks underneath currentHigh when following suit with a known-void opponent behind', () => {
+    const initial = createInitialGameState(makePlayers(3), {
+      difficulty: 'hard',
+      customHands: [
+        [makeCard('spades', 14), makeCard('diamonds', 10), makeCard('hearts', 10), makeCard('clubs', 5)],
+        [makeCard('spades', 10), makeCard('diamonds', 6), makeCard('hearts', 14), makeCard('hearts', 4)],
+        [makeCard('spades', 5), makeCard('clubs', 12), makeCard('clubs', 8), makeCard('diamonds', 3)],
+      ],
+    });
+
+    // T1: Spades succeed -> p1 leads T2
+    let s = (playCard(initial, 'p1', 'spades-14') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p2', 'spades-10') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p3', 'spades-5') as { ok: true; state: GameState }).state;
+    s = continueAfterTrick(s);
+
+    // T2: p1 leads 10♥, p2 follows 4♥, p3 (void in Hearts!) cuts with Q♣ -> p1 collects [10♥, 4♥, Q♣], p3 known void in Hearts
+    s = (playCard(s, 'p1', 'hearts-10') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p2', 'hearts-4') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p3', 'clubs-12') as { ok: true; state: GameState }).state;
+    s = continueAfterTrick(s);
+
+    // Give p2 both A♥ (overtakes 10♥ -> exposed to p3's guaranteed cut!) and 3♥ (ducks safely under 10♥!)
+    s.players[1].hand = [makeCard('hearts', 14), makeCard('hearts', 3), makeCard('diamonds', 6)];
+
+    // T3: p1 leads 10♥ again; now it is p2's turn with p3 (known void in Hearts!) acting behind
+    s = (playCard(s, 'p1', 'hearts-10') as { ok: true; state: GameState }).state;
+    const hardChoice = chooseBotCard(s, 'p2', 'hard', () => 0.5);
+    assert.equal(
+      hardChoice?.id,
+      'hearts-3',
+      'Hard bot must duck underneath 10♥ instead of overtaking with A♥ into a known-void cutter behind'
+    );
+  });
+
+  it('Hard bot exploits publicly known returned cards in 2-player endgame to lead a confirmed-safe suit', () => {
+    const initial = createInitialGameState(makePlayers(2), {
+      difficulty: 'hard',
+      customHands: [
+        [makeCard('spades', 14), makeCard('hearts', 9), makeCard('clubs', 13), makeCard('diamonds', 7), makeCard('clubs', 4)],
+        [makeCard('spades', 10), makeCard('hearts', 12), makeCard('clubs', 11), makeCard('hearts', 3), makeCard('spades', 2)],
+      ],
+    });
+
+    // T1: Spades succeed -> p1 leads
+    let s = (playCard(initial, 'p1', 'spades-14') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p2', 'spades-10') as { ok: true; state: GameState }).state;
+    s = continueAfterTrick(s);
+
+    // T2: p1 leads 9♥, p2 follows Q♥ -> succeeds, p2 leads T3
+    s = (playCard(s, 'p1', 'hearts-9') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p2', 'hearts-12') as { ok: true; state: GameState }).state;
+    s = continueAfterTrick(s);
+
+    // T3: p2 leads 3♥, p1 (void in Hearts) cuts with 4♣ -> p2 publicly collects [3♥, 4♣] and leads T4
+    s = (playCard(s, 'p2', 'hearts-3') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p1', 'clubs-4') as { ok: true; state: GameState }).state;
+    s = continueAfterTrick(s);
+
+    // T4: p2 leads 11♣, p1 plays 13♣ -> succeeds (p2 STILL publicly holds returned 4♣!), p1 leads T5!
+    s = (playCard(s, 'p2', 'clubs-11') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p1', 'clubs-13') as { ok: true; state: GameState }).state;
+    s = continueAfterTrick(s);
+
+    // Give p1 a Club (guaranteed safe because p2 still holds returned 4♣) and a Diamond (uncertain/risky)
+    s.players[0].hand = [makeCard('clubs', 12), makeCard('diamonds', 7)];
+    const mem = buildPublicMemory(buildBotObservation(s, 'p1'));
+    assert.equal(mem.knownReturnedSuits.get('p2')?.clubs, 1);
+
+    const hardLead = chooseBotCard(s, 'p1', 'hard', () => 0.5);
+    assert.equal(
+      hardLead?.suit,
+      'clubs',
+      'Hard bot in 2P endgame should lead Clubs when opponent is publicly known to still hold a returned Club'
+    );
+  });
+
+  it('Hard bot deduces an opponent is void when all unseen cards of a suit are accounted for in another opponent’s returned cards', () => {
+    const initial = createInitialGameState(makePlayers(3), {
+      difficulty: 'hard',
+      customHands: [
+        [makeCard('spades', 14), makeCard('hearts', 9), makeCard('hearts', 5), makeCard('clubs', 7), makeCard('clubs', 4)],
+        [makeCard('spades', 10), makeCard('hearts', 12), makeCard('clubs', 9), makeCard('diamonds', 6), makeCard('spades', 3)],
+        [makeCard('spades', 6), makeCard('diamonds', 11), makeCard('clubs', 8), makeCard('diamonds', 4), makeCard('spades', 2)],
+      ],
+    });
+
+    // Discard all remaining Hearts (2,3,4,6,7,8,10,11,13,14) so the ONLY Hearts in play are 9♥, 5♥ (p1) and Q♥ (p2)
+    for (const rank of [2, 3, 4, 6, 7, 8, 10, 11, 13, 14] as const) {
+      initial.removedCards.push(makeCard('hearts', rank));
+    }
+
+    // T1: Spades succeed -> p1 leads
+    let s = (playCard(initial, 'p1', 'spades-14') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p2', 'spades-10') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p3', 'spades-6') as { ok: true; state: GameState }).state;
+    s = continueAfterTrick(s);
+
+    // T2: p1 leads 9♥, p2 plays Q♥, p3 cuts with J♦ -> p2 collects [9♥, Q♥, J♦] (p3 known void in Hearts too).
+    // Now test pure returned-card deduction WITHOUT p3 ever cutting: reset trickHistory with a failed Diamonds trick where p2 collected Q♥ as a cut card!
+    const synthetic = createInitialGameState(makePlayers(3), {
+      difficulty: 'hard',
+      customHands: [
+        [makeCard('hearts', 5), makeCard('clubs', 7), makeCard('clubs', 4)],
+        [makeCard('hearts', 12), makeCard('diamonds', 10), makeCard('clubs', 9)],
+        [makeCard('diamonds', 4), makeCard('clubs', 8), makeCard('spades', 3)],
+      ],
+    });
+    synthetic.isFirstTurnOfGame = false;
+    // Remove all Hearts except 5♥ (p1) and Q♥ (p2)
+    for (const rank of [2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14] as const) {
+      synthetic.removedCards.push(makeCard('hearts', rank));
+    }
+    // Public history: p2 collected Q♥ (cut by p1 earlier) -> p2 is known to hold Q♥, leaving 0 unassigned Hearts for p3!
+    synthetic.trickHistory.push({
+      type: 'failed',
+      trickNumber: 1,
+      ledSuit: 'diamonds',
+      plays: [
+        { playerId: 'p2', card: makeCard('diamonds', 10), order: 0 },
+        { playerId: 'p1', card: makeCard('hearts', 12), order: 1 },
+      ],
+      offSuitPlay: { playerId: 'p1', card: makeCard('hearts', 12), order: 1 },
+      collectorId: 'p2',
+      collectedCards: [makeCard('diamonds', 10), makeCard('hearts', 12)],
+      nextLeaderId: 'p2',
+      newlyFinishedIds: [],
+    });
+    synthetic.currentTurnPlayerId = 'p1';
+    synthetic.currentTrick = {
+      trickNumber: 2,
+      ledSuit: null,
+      plays: [],
+      expectedPlayerIds: ['p1', 'p2', 'p3'],
+    };
+
+    // Because Q♥ is publicly in p2's returned cards and all other Hearts are accounted for, p3 MUST hold 0 Hearts!
+    // Hard bot p1 should avoid leading 5♥ and lead Clubs instead.
+    const hardLead = chooseBotCard(synthetic, 'p1', 'hard', () => 0.5);
+    assert.equal(
+      hardLead?.suit,
+      'clubs',
+      'Hard bot must deduce p3 has 0 Hearts when the only unseen Heart is known returned to p2'
+    );
+  });
+
+  it('Rules edge case: no last-card protection for collector while a non-collector playing last card finishes safely on a failed trick', () => {
+    const state = createInitialGameState(makePlayers(3), {
+      customHands: [
+        [makeCard('spades', 14)], // p1 leads final card A♠
+        [makeCard('spades', 5)], // p2 follows with final card 5♠ (NOT highest led suit!)
+        [makeCard('hearts', 2), makeCard('clubs', 9)], // p3 cuts with 2♥
+      ],
+    });
+
+    let s = (playCard(state, 'p1', 'spades-14') as { ok: true; state: GameState }).state;
+    assert.equal(s.players[0].finished, false, 'p1 must NOT finish mid-trick');
+
+    s = (playCard(s, 'p2', 'spades-5') as { ok: true; state: GameState }).state;
+    assert.equal(s.players[1].finished, false, 'p2 must NOT finish mid-trick');
+
+    s = (playCard(s, 'p3', 'hearts-2') as { ok: true; state: GameState }).state;
+    // Trick fails: p1 (highest led suit A♠) collects all 3 cards (no last-card protection!),
+    // while p2 (0 cards, non-collector) finishes safely #1!
+    assert.equal(s.phase, 'trick_result');
+    assert.equal(s.lastOutcome?.type, 'failed');
+    if (s.lastOutcome?.type === 'failed') {
+      assert.equal(s.lastOutcome.collectorId, 'p1');
+      assert.deepEqual(s.lastOutcome.newlyFinishedIds, ['p2']);
+    }
+    assert.equal(s.players[0].finished, false);
+    assert.equal(s.players[0].hand.length, 3);
+    assert.equal(s.players[1].finished, true);
+    assert.equal(s.players[1].finishOrder, 1);
+    assert.equal(s.players[2].finished, false);
+  });
+
+  it('Rules edge case: simultaneous final-card finish ends with donkeyPlayerId = null and shared finishOrder rank', () => {
+    const state = createInitialGameState(makePlayers(2), {
+      customHands: [[makeCard('spades', 14)], [makeCard('spades', 2)]],
+    });
+
+    let s = (playCard(state, 'p1', 'spades-14') as { ok: true; state: GameState }).state;
+    assert.equal(s.phase, 'playing', 'Game must not end mid-trick before p2 plays');
+
+    s = (playCard(s, 'p2', 'spades-2') as { ok: true; state: GameState }).state;
+    assert.equal(s.phase, 'finished');
+    assert.equal(s.donkeyPlayerId, null);
+    assert.equal(s.players[0].finished, true);
+    assert.equal(s.players[1].finished, true);
+    assert.equal(s.players[0].finishOrder, 1);
+    assert.equal(s.players[1].finishOrder, 1);
+    assert.deepEqual(s.finishGroups, [['p1', 'p2']]);
+  });
+
+  it('Rules edge case: Turn-1 removal of A♠ holder transfers A♠ opening requirement to the new A♠ holder', () => {
+    const state = createInitialGameState(makePlayers(4), {
+      rng: createSeededRng(404),
+    });
+    const originalStarterId = state.currentTurnPlayerId!;
+    assert.equal(state.isFirstTurnOfGame, true);
+
+    const res = removePlayerAndRedistribute(state, originalStarterId, 'voluntary_exit', createSeededRng(405));
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+
+    assert.equal(res.state.isFirstTurnOfGame, true);
+    const newStarter = res.state.players.find((p) => p.id === res.state.currentTurnPlayerId)!;
+    assert.ok(newStarter && newStarter.id !== originalStarterId);
+    assert.ok(newStarter.hand.some((c) => c.id === 'spades-14'));
+    assert.deepEqual(
+      getLegalCards(res.state, newStarter.id).map((c) => c.id),
+      ['spades-14']
+    );
+    const totalCards =
+      res.state.removedCards.length + res.state.players.reduce((sum, p) => sum + p.hand.length, 0);
+    assert.equal(totalCards, 52);
+  });
+
+  it('Rules edge case: mid-trick 3rd missed turn of the last expected player resolves the trick and conserves all 52 cards', () => {
+    const state = createInitialGameState(makePlayers(3), {
+      rng: createSeededRng(505),
+    });
+    // Play 2 on-suit cards (leader plays A♠, 2nd player follows if holding Spades)
+    const leaderId = state.currentTurnPlayerId!;
+    let s = (playCard(state, leaderId, 'spades-14') as { ok: true; state: GameState }).state;
+    const secondId = s.currentTurnPlayerId!;
+    const secondSpade = getLegalCards(s, secondId).find((c) => c.suit === 'spades');
+    assert.ok(secondSpade, 'Seeded 3P deal must give 2nd player a Spade for this scenario');
+    s = (playCard(s, secondId, secondSpade!.id) as { ok: true; state: GameState }).state;
+
+    // Now it is the 3rd (last expected) player's turn mid-trick; trigger 3rd consecutive missed turn
+    const thirdId = s.currentTurnPlayerId!;
+    s = {
+      ...s,
+      players: s.players.map((p) => (p.id === thirdId ? { ...p, consecutiveMissedTurns: 2 } : p)),
+    };
+    const missRes = handleMissedTurn(s, thirdId, createSeededRng(506));
+    assert.equal(missRes.ok, true);
+    if (!missRes.ok) return;
+
+    assert.equal(missRes.action, 'removed_and_redistributed');
+    assert.equal(missRes.state.phase, 'trick_result');
+    assert.equal(missRes.state.lastOutcome?.type, 'success');
+    assert.equal(missRes.state.removedCards.length, 2);
+    const totalCards =
+      missRes.state.removedCards.length +
+      missRes.state.players.reduce((sum, p) => sum + p.hand.length, 0);
+    assert.equal(totalCards, 52);
+  });
+});
+
+
 
 

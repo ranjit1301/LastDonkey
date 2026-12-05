@@ -4732,6 +4732,293 @@ describe('Live Multiplayer Voice Chat (Private Rooms Only, Isolated Signaling)',
   });
 });
 
+describe('P1 Audit — Room Cleanup, Stale Seats, Socket Resilience & Timer Validation', () => {
+  let activeManager: RoomManager | null = null;
+
+  afterEach(() => {
+    activeManager?.disposeAll();
+    activeManager = null;
+  });
+
+  it('clears public room vacancy timer and vacancyExpiresAt when host lowers capacity to match seated players', () => {
+    const { manager } = createTestManager({ publicVacancyTimeoutMs: 60_000 });
+    activeManager = manager;
+
+    const host = manager.createRoom({
+      playerName: 'Host',
+      capacity: 4,
+      visibility: 'public',
+      turnTimerSeconds: 15,
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    const p2 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'Guest2' });
+    const p3 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'Guest3' });
+    assert.equal(p2.ok, true);
+    assert.equal(p3.ok, true);
+    if (!p2.ok || !p3.ok) return;
+
+    // Guest3 leaves -> 2/4 seats -> public vacancy timer starts
+    const leave = manager.leaveRoom(host.room.roomCode, p3.playerId);
+    assert.equal(leave.ok, true);
+    assert.ok(host.room.vacancyTimer !== undefined);
+    assert.ok(host.room.vacancyExpiresAt !== null);
+
+    // Host lowers capacity from 4 -> 2 -> room is now full (2/2), so vacancy timer & expiry MUST clear
+    const resized = manager.updateRoomCapacity(host.room.roomCode, host.playerId, 2);
+    assert.equal(resized.ok, true);
+    assert.equal(host.room.vacancyTimer, undefined);
+    assert.equal(host.room.vacancyExpiresAt, null);
+  });
+
+  it('cleans up voice roster, emoji cooldown, and profile mapping when replacing a seat with a bot or safe-detaching', () => {
+    const rosterUpdates: Array<Array<{ playerId: string }>> = [];
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+        onVoiceRosterUpdated: (_room, participants) => {
+          rosterUpdates.push(participants.map((p) => ({ playerId: p.playerId })));
+        },
+      },
+      { cleanupIntervalMs: 0, botDelayMs: 60_000, trickSuccessDelayMs: 60_000, trickFailDelayMs: 60_000 }
+    );
+    activeManager = manager;
+
+    const host = manager.createRoom({
+      playerName: 'Host',
+      capacity: 3,
+      visibility: 'private',
+      turnTimerSeconds: 0,
+      profilePlayerId: 'prof_host',
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+
+    const p2 = manager.joinRoom({
+      roomCode: host.room.roomCode,
+      playerName: 'Guest2',
+      profilePlayerId: 'prof_p2',
+    });
+    const p3 = manager.joinRoom({
+      roomCode: host.room.roomCode,
+      playerName: 'Guest3',
+      profilePlayerId: 'prof_p3',
+    });
+    assert.equal(p2.ok, true);
+    assert.equal(p3.ok, true);
+    if (!p2.ok || !p3.ok) return;
+
+    // Enable voice & send an emoji for Guest2
+    assert.equal(
+      manager.updateVoiceState(host.room.roomCode, p2.playerId, {
+        enabled: true,
+        micMuted: false,
+        speaking: false,
+      }).ok,
+      true
+    );
+    assert.equal(manager.sendTableEmoji(host.room.roomCode, p2.playerId, 'laugh', 'all').ok, true);
+    assert.equal(host.room.voiceStates.has(p2.playerId), true);
+    assert.equal(host.room.emojiCooldownByPlayer.has(p2.playerId), true);
+    assert.equal(host.room.seatProfileIds.has(p2.playerId), true);
+
+    // Replace Guest2 with a bot -> voice state, emoji cooldown, and profile map MUST be cleaned up
+    const replaced = manager.replaceSeatWithBot(host.room.roomCode, host.playerId, p2.playerId);
+    assert.equal(replaced.ok, true);
+    assert.equal(host.room.voiceStates.has(p2.playerId), false);
+    assert.equal(host.room.emojiCooldownByPlayer.has(p2.playerId), false);
+    assert.equal(host.room.seatProfileIds.has(p2.playerId), false);
+    assert.deepEqual(manager.getVoiceRoster(host.room.roomCode), []);
+    assert.ok(rosterUpdates.length >= 2);
+    assert.deepEqual(rosterUpdates[rosterUpdates.length - 1], []);
+
+    // Start game, enable voice for Host & Guest3, mark Host safely finished, then detach Host via finishGameForSafePlayer
+    assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
+    assert.equal(
+      manager.updateVoiceState(host.room.roomCode, host.playerId, {
+        enabled: true,
+        micMuted: false,
+        speaking: false,
+      }).ok,
+      true
+    );
+    assert.equal(
+      manager.updateVoiceState(host.room.roomCode, p3.playerId, {
+        enabled: true,
+        micMuted: false,
+        speaking: false,
+      }).ok,
+      true
+    );
+    assert.equal(manager.sendTableEmoji(host.room.roomCode, host.playerId, 'laugh', 'all').ok, true);
+
+    const hostGamePlayer = host.room.gameState!.players.find((p) => p.id === host.playerId)!;
+    hostGamePlayer.hand = [];
+    hostGamePlayer.finished = true;
+    hostGamePlayer.finishOrder = 1;
+
+    const safeFinish = manager.finishGameForSafePlayer(host.room.roomCode, host.playerId);
+    assert.equal(safeFinish.ok, true);
+    if (!safeFinish.ok) return;
+    assert.equal(safeFinish.mode, 'in_progress');
+    assert.equal(host.room.voiceStates.has(host.playerId), false);
+    assert.equal(host.room.emojiCooldownByPlayer.has(host.playerId), false);
+    assert.equal(host.room.seatProfileIds.has(host.playerId), false);
+    assert.deepEqual(
+      manager.getVoiceRoster(host.room.roomCode).map((p) => p.playerId),
+      [p3.playerId]
+    );
+  });
+
+  it('clears voice state and pending host transfer when a player is removed after 3 consecutive missed turns', () => {
+    const { manager } = createTestManager();
+    activeManager = manager;
+
+    const host = manager.createRoom({
+      playerName: 'Host',
+      capacity: 3,
+      visibility: 'private',
+      turnTimerSeconds: 10,
+    });
+    assert.equal(host.ok, true);
+    if (!host.ok) return;
+    const p2 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'Guest2' });
+    const p3 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'Guest3' });
+    assert.equal(p2.ok, true);
+    assert.equal(p3.ok, true);
+    if (!p2.ok || !p3.ok) return;
+
+    assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
+    const turnId = host.room.gameState!.currentTurnPlayerId!;
+
+    // Enable voice for active turn player and open a pending host transfer involving them
+    assert.equal(
+      manager.updateVoiceState(host.room.roomCode, turnId, {
+        enabled: true,
+        micMuted: false,
+        speaking: false,
+      }).ok,
+      true
+    );
+    const otherHuman = [host.playerId, p2.playerId, p3.playerId].find((id) => id !== turnId)!;
+    if (turnId === host.playerId) {
+      assert.equal(manager.requestHostTransfer(host.room.roomCode, host.playerId, otherHuman).ok, true);
+    } else {
+      assert.equal(manager.requestHostTransfer(host.room.roomCode, host.playerId, turnId).ok, true);
+    }
+    assert.ok(host.room.pendingHostTransfer !== null);
+
+    // Pre-set 2 missed turns so the next timeout triggers 3rd-miss removal
+    const turnPlayer = host.room.gameState!.players.find((p) => p.id === turnId)!;
+    turnPlayer.consecutiveMissedTurns = 2;
+
+    manager.executeMissedTurnTimeout(host.room, turnId);
+
+    assert.equal(host.room.removedPlayerIds.has(turnId), true);
+    assert.equal(host.room.voiceStates.has(turnId), false);
+    assert.equal(host.room.pendingHostTransfer, null);
+    const removedSeat = host.room.seats.find((s) => s.playerId === turnId)!;
+    assert.equal(removedSeat.connected, false);
+    assert.equal(removedSeat.presence, 'disconnected');
+  });
+
+  it('rejects all malformed turnTimerSeconds values on createRoom and updateTurnTimer', () => {
+    const { manager } = createTestManager();
+    activeManager = manager;
+
+    const invalidValues: unknown[] = [-10, -1, 5, 12, 15.5, 25, 45, 60, NaN, Infinity, null, '15', true, {}];
+    for (const bad of invalidValues) {
+      const res = manager.createRoom({
+        playerName: 'Host',
+        capacity: 2,
+        visibility: 'private',
+        turnTimerSeconds: bad,
+      });
+      assert.equal(res.ok, false, `Expected createRoom to reject turnTimerSeconds=${String(bad)}`);
+    }
+
+    const valid = manager.createRoom({
+      playerName: 'Host',
+      capacity: 2,
+      visibility: 'private',
+      turnTimerSeconds: 30,
+    });
+    assert.equal(valid.ok, true);
+    if (!valid.ok) return;
+
+    for (const bad of invalidValues) {
+      const res = manager.updateTurnTimer(valid.room.roomCode, valid.playerId, bad);
+      assert.equal(res.ok, false, `Expected updateTurnTimer to reject turnTimerSeconds=${String(bad)}`);
+    }
+    assert.equal(valid.room.turnTimerSeconds, 30);
+  });
+
+  it('detaches lingering sockets via runtime.detachPlayer and survives client socket error events without crashing', async () => {
+    const runtime = createMultiplayerRuntime({
+      roomManagerOptions: { cleanupIntervalMs: 0 },
+      heartbeatIntervalMs: 0,
+    });
+    const server = http.createServer();
+    const wss = new WebSocketServer({ server, path: '/ws' });
+    runtime.attach(wss);
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+    const c1 = await openWsClient(wsUrl);
+    const c2 = await openWsClient(wsUrl);
+
+    try {
+      c1.send({
+        type: 'create_room',
+        playerName: 'Host',
+        capacity: 2,
+        visibility: 'private',
+        turnTimerSeconds: 0,
+      });
+      const s1 = await c1.waitFor('session_established');
+      await c1.waitFor('room_state');
+
+      c2.send({ type: 'join_room', roomCode: s1.roomCode, playerName: 'Guest' });
+      const s2 = await c2.waitFor('session_established');
+      await c2.waitFor('room_state');
+
+      // Simulate HTTP /api/rooms/leave-session leaving Guest's seat while Guest still has a live socket
+      const leaveRes = runtime.roomManager.leaveRoom(s1.roomCode, s2.playerId);
+      assert.equal(leaveRes.ok, true);
+      runtime.detachPlayer(s1.roomCode, s2.playerId, 'You left the room.');
+
+      const leftMsg = await c2.waitFor('left_room');
+      assert.equal(leftMsg.roomCode, s1.roomCode);
+      assert.equal(leftMsg.reason, 'left');
+
+      // Detached socket must no longer be treated as inside the old room
+      c2.send({ type: 'send_emoji', emojiId: 'laugh', targetPlayerId: 'all' });
+      const errMsg = await c2.waitFor('error');
+      assert.match(errMsg.message, /not in a room/i);
+
+      // Server-side client socket 'error' event must be handled safely without throwing uncaughtException
+      const serverSockets = Array.from(wss.clients);
+      assert.ok(serverSockets.length >= 1);
+      assert.doesNotThrow(() => {
+        serverSockets[0].emit('error', new Error('Simulated ECONNRESET'));
+      });
+    } finally {
+      await c1.close();
+      await c2.close();
+      runtime.dispose();
+      wss.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+
 
 
 

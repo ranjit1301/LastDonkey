@@ -26,6 +26,7 @@ export interface MultiplayerRuntimeOptions {
 export interface MultiplayerRuntime {
   roomManager: RoomManager;
   attach: (wss: WebSocketServer) => void;
+  detachPlayer: (roomCode: string, playerId: string, reason?: string) => void;
   dispose: () => void;
 }
 
@@ -100,18 +101,7 @@ export function createMultiplayerRuntime(
         }
       },
       onPlayerDetached(roomCode, playerId, reason) {
-        const meta = socketsByPlayer.get(playerId);
-        if (meta && meta.roomCode === roomCode) {
-          socketsByPlayer.delete(playerId);
-          meta.roomCode = null;
-          meta.playerId = null;
-          sendMsg(meta.ws, {
-            type: 'left_room',
-            roomCode,
-            reason: 'left',
-            message: reason,
-          });
-        }
+        detachPlayer(roomCode, playerId, reason);
       },
       onRoomClosed(roomCode, reason, memberPlayerIds) {
         for (const pid of memberPlayerIds) {
@@ -276,6 +266,10 @@ export function createMultiplayerRuntime(
       }
     });
 
+    wss.on('error', (err) => {
+      console.error('[ws] WebSocketServer error:', err.message);
+    });
+
     wss.on('connection', (ws) => {
       const meta: SocketMeta = {
         ws,
@@ -287,6 +281,11 @@ export function createMultiplayerRuntime(
         messageTimestamps: [],
       };
       metaBySocket.set(ws, meta);
+
+      ws.on('error', () => {
+        // Prevent malformed frames or abrupt mobile resets from crashing the process;
+        // 'close' will follow and run normal disconnect cleanup.
+      });
 
       ws.on('pong', () => {
         meta.missedPongs = 0;
@@ -845,6 +844,21 @@ export function createMultiplayerRuntime(
     });
   }
 
+  function detachPlayer(roomCode: string, playerId: string, reason?: string): void {
+    const meta = socketsByPlayer.get(playerId);
+    if (meta && meta.roomCode === roomCode) {
+      socketsByPlayer.delete(playerId);
+      meta.roomCode = null;
+      meta.playerId = null;
+      sendMsg(meta.ws, {
+        type: 'left_room',
+        roomCode,
+        reason: 'left',
+        message: reason,
+      });
+    }
+  }
+
   function dispose(): void {
     for (const timer of heartbeatTimers) {
       clearInterval(timer);
@@ -854,5 +868,5 @@ export function createMultiplayerRuntime(
     roomManager.disposeAll();
   }
 
-  return { roomManager, attach, dispose };
+  return { roomManager, attach, detachPlayer, dispose };
 }
