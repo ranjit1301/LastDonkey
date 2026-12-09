@@ -52,6 +52,24 @@
       href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var seen = window.sessionStorage.getItem('last_donkey_startup_splash_seen_v1') === '1';
+          var hasInvite =
+            /[?&]room=/.test(window.location.search) ||
+            /^\/invite\/[A-Za-z0-9]{4,10}\/?$/.test(window.location.pathname);
+          var hasOnlineSession = Boolean(
+            window.sessionStorage.getItem('last_donkey_online_session_v1')
+          );
+          if (!seen && !hasInvite && !hasOnlineSession) {
+            document.documentElement.classList.add('ld-boot-emerald');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#0C3724');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#EFE7D8] text-[#231D17] antialiased selection:bg-[#1E6B42]/20 selection:text-[#231D17]">
     <div id="root"></div>

@@ -19,6 +19,8 @@ Updated 2026-12-09. Owner priority: Google Play release first; defer nonessentia
 - [ ] Additional visual polish, noncritical animation improvements and feature enhancements based on beta feedback.
 - [ ] Further scalability/load testing, TURN infrastructure and advanced crash reporting beyond release needs; paid infrastructure requires approval.
 - [ ] Further room cleanup, heartbeat/stale-seat/timer and Hard bot improvements only for newly confirmed issues; no repeated completed audits.
+## Pending integration to main — 2026-12-09
+- [ ] Sync and merge the restored emerald (`#0C3724`) Last Donkey · Rang Vapas animated startup splash screen and 6 startup regression tests (`src/lib/startupSplash.ts`, `src/components/StartupSplashScreen.tsx`, `src/lib/startupSplash.test.ts`, `src/index.css`, `src/App.tsx`, `index.html`, `package.json`, `android-shell/index.html`, `android/app/src/main/assets/public/index.html`) onto `main`; workspace verified 319/319 tests across 74 suites, clean TypeScript/lint/production build and mobile/desktop visual checks. Record final merge SHA in `PROJECT_STATUS.md` and include cold-launch / WhatsApp deep-link splash verification in real-device smoke testing.
 ## Completed / synced baseline
 - [x] Stage 3 repetitive dialogue fix (owner confirmed).
 - [x] Recover 50 English MP3s without extra TTS spend; all 51 EN files confirmed on main. Manual listening still pending.

@@ -78,11 +78,19 @@ import { HowToPlayScreen } from './screens/HowToPlayScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { StartupSplashScreen } from './components/StartupSplashScreen';
 import { WelcomeScreen } from './screens/WelcomeScreen';
 import {
   recordTutorialPromptChoice,
   shouldShowLearnToPlayPrompt,
 } from './lib/foxyTutorial';
+import {
+  hasActiveReconnectStoredSession,
+  markStartupSplashSeen,
+  readStartupSplashSeen,
+  shouldShowStartupSplash,
+  syncBootThemeColor,
+} from './lib/startupSplash';
 
 type AppScreen =
   | 'welcome'
@@ -117,6 +125,29 @@ export default function App() {
     roomCode: string;
     inviteToken?: string;
   } | null>(() => parseInviteFromLocation(window.location.search, window.location.pathname));
+
+  // Restored original emerald startup splash — plays once on fresh launch only,
+  // never on internal navigation, multiplayer reconnection, deep-link joins, or background resume.
+  const [showStartupSplash, setShowStartupSplash] = useState<boolean>(() => {
+    const hasInvite = Boolean(
+      parseInviteFromLocation(window.location.search, window.location.pathname)
+    );
+    const alreadyShown = readStartupSplashSeen();
+    const hasActiveReconnect = hasActiveReconnectStoredSession({
+      isAndroidCapacitor: isCapacitorAndroidRuntime(),
+    });
+    const shouldShow = shouldShowStartupSplash({
+      alreadyShownInSession: alreadyShown,
+      hasIncomingInvite: hasInvite,
+      hasActiveReconnectSession: hasActiveReconnect,
+    });
+    if (shouldShow) {
+      markStartupSplashSeen();
+    } else {
+      syncBootThemeColor('home');
+    }
+    return shouldShow;
+  });
 
   // Dismissible first-time "Learn to Play" prompt on Home screen (never forces tutorial redirect;
   // evaluated synchronously before async guest profile creation so existing users are never prompted)
@@ -1861,6 +1892,9 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       {renderCurrentScreen()}
       {globalOverlays}
+      {showStartupSplash && (
+        <StartupSplashScreen onComplete={() => setShowStartupSplash(false)} />
+      )}
     </MotionConfig>
   );
 }

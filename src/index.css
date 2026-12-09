@@ -832,6 +832,129 @@ select:focus-visible,
   .avatar-relief-calm {
     animation: relief-motion-calm 1.68s ease-in-out both;
   }
+  .startup-splash-emblem {
+    animation: startup-emblem-settle 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .startup-splash-card-left {
+    animation: startup-card-fan-left 0.86s cubic-bezier(0.16, 1, 0.3, 1) 0.16s both;
+  }
+  .startup-splash-card-right {
+    animation: startup-card-fan-right 0.86s cubic-bezier(0.16, 1, 0.3, 1) 0.22s both;
+  }
+  .startup-splash-halo {
+    animation: startup-halo-breathe 2.2s ease-in-out infinite;
+  }
+  .startup-splash-copy {
+    animation: startup-copy-rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+  }
+  .startup-splash-progress-fill {
+    animation: startup-progress-sweep 2.05s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  }
+}
+
+/* Pre-paint fresh cold-launch emerald backdrop matching native Android & PWA splash (#0C3724) */
+html.ld-boot-emerald,
+html.ld-boot-emerald body {
+  background-color: #0c3724 !important;
+}
+
+.startup-splash-backdrop {
+  background-color: #0c3724;
+  background-image:
+    radial-gradient(ellipse 84% 68% at 50% 42%, rgba(28, 108, 72, 0.52) 0%, rgba(12, 55, 36, 0.92) 56%, #072015 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+.startup-splash-halo {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(242, 206, 114, 0.28) 0%,
+    rgba(217, 138, 50, 0.1) 46%,
+    rgba(12, 55, 36, 0) 74%
+  );
+}
+
+.startup-splash-card-left {
+  transform: translate3d(-72px, -4px, 0) rotate(-14deg);
+}
+
+.startup-splash-card-right {
+  transform: translate3d(72px, -4px, 0) rotate(14deg);
+}
+
+@keyframes startup-emblem-settle {
+  0% {
+    transform: translate3d(0, 2px, 0) scale(0.95);
+  }
+  58% {
+    transform: translate3d(0, -3px, 0) scale(1.025);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes startup-card-fan-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) rotate(0deg) scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-72px, -4px, 0) rotate(-14deg) scale(1);
+  }
+}
+
+@keyframes startup-card-fan-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) rotate(0deg) scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(72px, -4px, 0) rotate(14deg) scale(1);
+  }
+}
+
+@keyframes startup-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes startup-copy-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes startup-progress-sweep {
+  0% {
+    transform: scaleX(0.06);
+  }
+  65% {
+    transform: scaleX(0.76);
+  }
+  100% {
+    transform: scaleX(1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
