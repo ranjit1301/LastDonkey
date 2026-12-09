@@ -21,9 +21,11 @@ Updated 2026-12-05. Check actual code before implementation; some verification t
 - [x] Recovery test import mismatch fix (AI Studio reported).
 - [x] 293 tests, type check and production build passed (AI Studio reported).
 - [x] Recover 50 English MP3s without extra TTS spend (artifact exists; permanent integration verification pending).
-## Unmerged workspace work — 2026-12-05
-- [ ] Sync source changes and tests for room cleanup, WebSocket errors, HTTP leave-session detachment and Hard bot regression cases from the original AI Studio workspace; do not reconstruct from prose.
-- [ ] Re-run full checks after merge (workspace reported 305/305 across 72 suites, clean TypeScript and build).
+- [x] Full-app modern skeuomorphic UI redesign across all screens and shared `SkeuoUI` design system (workspace verified 2026-12-08: 313/313 tests, clean TypeScript, build, lint, and mobile/desktop visual checks across Home, Lobby, Table, Results, and Foxy Tutorial; pending commit/sync to `main`).
+- [x] Live gameplay table skeuomorphic refinement: opaque non-bleeding dimmed cards, selected-card hand parting, compact 2–6 player opponent plaques, spacious recessed emerald baize surface, softened linen texture, and refined metallic bevels (workspace verified 2026-12-08: 313/313 tests, clean TypeScript, build, lint, and mobile/desktop visual checks across 2P Medium, 4P Easy, and 6P Easy; pending commit/sync to `main`).
+## Unmerged workspace work — 2026-12-05 & 2026-12-08
+- [ ] Sync source changes and tests for room cleanup, WebSocket errors, HTTP leave-session detachment, Hard bot regression cases, and the 2026-12-08 modern skeuomorphic UI redesign + gameplay table refinement from the AI Studio workspace; do not reconstruct from prose.
+- [ ] Re-run full checks after merge (workspace verified 313/313 across 73 suites, clean TypeScript, lint, and build).
 - [ ] Confirm actual main commit and update PROJECT_STATUS.md with merge SHA.
 ## Handoff rule
 For each task record date, commit, what changed, actual automated/manual results and remaining blockers in PROJECT_STATUS.md. Check off only verified work. Keep unfinished tasks here; do not silently remove them.

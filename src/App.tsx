@@ -109,6 +109,7 @@ export default function App() {
   const [localTurnDeadlineAt, setLocalTurnDeadlineAt] = useState<number | null>(null);
   const [overlayNowMs, setOverlayNowMs] = useState(() => Date.now());
   const [createInitialMode, setCreateInitialMode] = useState<CreateRoomMode>('online');
+  const [createInitialVisibility, setCreateInitialVisibility] = useState<'public' | 'private'>('private');
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
 
   // Incoming URL invitation params (/?room=XXXXXX&invite=TOKEN, /join?..., or /invite/XXXXXX?...)
@@ -1237,17 +1238,17 @@ export default function App() {
           aria-live="polite"
           className="fixed inset-x-0 top-3 z-40 flex justify-center px-4 pointer-events-none"
         >
-          <div className="pointer-events-auto max-w-md w-full rounded-2xl bg-[#13361F] text-[#F5F2E8] border border-[#F0B429]/45 px-4 py-2.5 shadow-xl flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold">
+          <div className="pointer-events-auto max-w-md w-full rounded-2xl skeuo-panel px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#231D17]">
             <div className="flex items-center gap-2 min-w-0">
-              <Loader2 className="w-4 h-4 text-[#F0B429] animate-spin shrink-0" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 text-[#1E6B42] animate-spin shrink-0" aria-hidden="true" />
               <span className="truncate">
-                Reconnecting to room <span className="font-mono">{restoringRoomCode}</span>...
+                Reconnecting to room <span className="font-mono font-bold text-[#1B4F33]">{restoringRoomCode}</span>...
               </span>
             </div>
             <button
               type="button"
               onClick={handleKeepSessionInOtherTab}
-              className="text-xs font-bold text-[#F5C954] hover:underline shrink-0 cursor-pointer"
+              className="skeuo-btn-silver px-3 py-1 rounded-full text-xs font-bold text-[#231D17] shrink-0 cursor-pointer"
             >
               Cancel
             </button>
@@ -1258,32 +1259,32 @@ export default function App() {
       {/* Multi-Tab Duplicate / Superseded Session Modal */}
       {multiTabConflict && (
         <div
-          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-[#1A140E]/60 backdrop-blur-[3px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="multitab-conflict-title"
         >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#FAF5ED] text-[#261E18] p-6 shadow-2xl border border-[#DFD3C1]">
-            <div className="w-12 h-12 rounded-2xl bg-[#FFF4DC] border border-[#E7C67A] flex items-center justify-center text-[#9A5B00]">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] p-6">
+            <div className="w-12 h-12 rounded-2xl skeuo-btn-brass flex items-center justify-center text-[#3A280A]">
               <Layers className="w-6 h-6" aria-hidden="true" />
             </div>
             <h2
               id="multitab-conflict-title"
-              className="mt-4 font-display text-xl sm:text-2xl font-bold text-[#261E18]"
+              className="mt-4 font-display text-xl sm:text-2xl font-bold text-[#1B4930]"
             >
               {multiTabConflict.mode === 'duplicate_detected'
                 ? 'Game Already Open in Another Tab'
                 : 'Session Moved to Another Tab'}
             </h2>
-            <p className="mt-2 text-sm text-[#5C4E41] leading-relaxed">
+            <p className="mt-2 text-sm text-[#5A4D3F] leading-relaxed">
               {multiTabConflict.message}
             </p>
             {multiTabConflict.roomCode && (
-              <p className="mt-2 text-xs font-mono font-bold text-[#365B40]">
+              <p className="mt-2 text-xs font-mono font-bold text-[#1E6B42]">
                 Room: {multiTabConflict.roomCode}
               </p>
             )}
-            <p className="mt-2 text-xs text-[#736456] leading-relaxed">
+            <p className="mt-2 text-xs text-[#6E6051] leading-relaxed">
               {multiTabConflict.mode === 'duplicate_detected'
                 ? 'Leaving it open in the other tab will keep that game uninterrupted so you can start or join a different table here.'
                 : 'Returning home will not affect your active seat in the other tab.'}
@@ -1292,7 +1293,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleKeepSessionInOtherTab}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EFE6D8] hover:bg-[#E5D9C6] text-[#261E18] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Home className="w-4 h-4" aria-hidden="true" />
                 {multiTabConflict.mode === 'duplicate_detected'
@@ -1302,7 +1303,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleTakeOverInThisTab}
-                className="min-h-[44px] px-5 py-2 rounded-xl btn-orange-3d text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-5 py-2 rounded-xl skeuo-btn-emerald text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
                 {multiTabConflict.mode === 'duplicate_detected'
@@ -1325,13 +1326,16 @@ export default function App() {
               role={t.kind === 'error' ? 'alert' : 'status'}
               className={`max-w-md rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-lg border ${
                 t.kind === 'error'
-                  ? 'bg-[#3A1414] text-[#FDE8E8] border-[#E05252]/60'
+                  ? 'bg-[#FFF0EC] text-[#8E2014] border-[#DC8F80]'
                   : t.kind === 'warning'
-                    ? 'bg-[#3D2B08] text-[#FEF3C7] border-[#F0B429]/60'
+                    ? 'bg-[#FFF6DF] text-[#6B4306] border-[#DDB862]'
                     : t.kind === 'success'
-                      ? 'bg-[#143D24] text-[#ECFDF3] border-[#6EE7B7]/45'
-                      : 'bg-[#261E18] text-[#FAF5ED] border-white/15'
+                      ? 'bg-[#ECF8F0] text-[#154A2C] border-[#86C59E]'
+                      : 'bg-[#FAF5EB] text-[#231D17] border-[#CFC3AE]'
               }`}
+              style={{
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.85), 0 8px 20px rgba(38,29,18,0.18)',
+              }}
             >
               {t.message}
             </div>
@@ -1346,10 +1350,22 @@ export default function App() {
   // =========================================================================
   const renderCurrentScreen = () => {
     if (screen === 'welcome') {
+      const combinedPlayed =
+        (profileData?.onlineStats.gamesPlayed ?? 0) + (profileData?.practiceStats.gamesPlayed ?? 0);
+      const combinedWins =
+        (profileData?.onlineStats.wins ?? 0) + (profileData?.practiceStats.wins ?? 0);
+      const combinedWinRate =
+        combinedPlayed > 0 ? Math.round((combinedWins / combinedPlayed) * 100) : 0;
+
       return (
         <WelcomeScreen
           initialPlayerName={settings.playerName}
           initialAvatarId={settings.selectedAvatarId}
+          homeStats={{
+            gamesPlayed: combinedPlayed,
+            wins: combinedWins,
+            winPercentage: combinedWinRate,
+          }}
           incomingInvite={incomingInvite}
           onClearIncomingInvite={clearInviteParams}
           onSavePlayerName={(playerName) => updateSettings({ ...settings, playerName })}
@@ -1357,7 +1373,7 @@ export default function App() {
             updateSettings({ ...settings, selectedAvatarId });
             if (selectedAvatarId) syncProfileIdentity({ avatarId: selectedAvatarId });
           }}
-          onOpenCreateRoom={(playerName, avatarId) => {
+          onOpenCreateRoom={(playerName, avatarId, visibility) => {
             updateSettings({
               ...settings,
               playerName,
@@ -1368,6 +1384,7 @@ export default function App() {
               avatarId: avatarId || undefined,
             });
             setCreateInitialMode('online');
+            setCreateInitialVisibility(visibility ?? 'private');
             setScreen('create');
           }}
           onOpenPractice={(playerName, avatarId) => {
@@ -1492,6 +1509,7 @@ export default function App() {
       return (
         <CreateGameScreen
           initialMode={createInitialMode}
+          initialVisibility={createInitialVisibility}
           initialPlayerName={settings.playerName}
           initialAvatarId={settings.selectedAvatarId}
           defaultTurnTimer={settings.turnTimerSeconds}
@@ -1691,12 +1709,12 @@ export default function App() {
                   <div
                     role={overlayTurnAlert.isYourTurn ? 'alert' : 'status'}
                     aria-live="polite"
-                    className={`sticky top-0 z-10 px-3.5 sm:px-4 py-2.5 border-b flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 ${
+                    className={`sticky top-0 z-10 px-3.5 sm:px-4 py-2.5 border-b flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shadow-sm ${
                       overlayTurnAlert.isYourTurn
                         ? overlayTurnAlert.urgent
-                          ? 'bg-[#B91C1C] text-white border-[#FCA5A5]/40'
-                          : 'bg-[#F0A500] text-[#1D1508] border-[#C98500]/40'
-                        : 'bg-[#13361F] text-[#E5F2E9] border-white/10'
+                          ? 'bg-[#B4281B] text-white border-[#F2A39A]/50'
+                          : 'bg-[#DFB95E] text-[#2B1F06] border-[#B48A2D]/50'
+                        : 'bg-[#1D5736] text-[#F4FBF6] border-white/15'
                     }`}
                   >
                     <div className="flex items-center gap-2 text-xs sm:text-sm font-bold min-w-0">
@@ -1724,8 +1742,8 @@ export default function App() {
                         overlayTurnAlert.isYourTurn
                           ? overlayTurnAlert.urgent
                             ? 'bg-white text-[#991B1B] hover:bg-[#FEE2E2]'
-                            : 'bg-[#1D1508] text-[#FAF5ED] hover:bg-black'
-                          : 'bg-[#F0B429] text-[#1D1508] hover:bg-[#F7C64C]'
+                            : 'bg-[#231D17] text-[#FAF5EB] hover:bg-black'
+                          : 'skeuo-btn-ivory text-[#231D17]'
                       }`}
                     >
                       Return to Table

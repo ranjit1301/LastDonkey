@@ -22,6 +22,11 @@ import { ConnectionBanner } from '../components/ConnectionBanner';
 import { DonkeyEmblem } from '../components/DonkeyEmblem';
 import { MakeHostConfirmModal } from '../components/MakeHostConfirmModal';
 import { PlayingCard } from '../components/PlayingCard';
+import {
+  MechanicalCounter,
+  SkeuoPanel,
+  TactileProgressBar,
+} from '../components/SkeuoUI';
 import { TrickHistorySection } from '../components/TrickHistorySection';
 import { DIFFICULTY_META, sortHand, type GameState } from '../engine';
 import { shouldPlayGameAnimations } from '../lib/gameAnimations';
@@ -60,6 +65,77 @@ interface GameResultsScreenProps {
   connectionInfo?: ConnectionStatusInfo;
   onRetryReconnect?: () => void;
 }
+
+const RankMedal: React.FC<{ rank: number | 'last' | 'lost' | 'dash' }> = ({ rank }) => {
+  if (rank === 1) {
+    return (
+      <span
+        className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-extrabold text-[#3E2A06] shrink-0 tabular-nums"
+        style={{
+          background: 'radial-gradient(circle at 32% 28%, #F8E39A 0%, #CFA349 62%, #A67B26 100%)',
+          border: '1px solid #966E21',
+          boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.75), 0 2px 5px rgba(58,41,14,0.22)',
+        }}
+      >
+        #1
+      </span>
+    );
+  }
+  if (rank === 2) {
+    return (
+      <span
+        className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-extrabold text-[#2B2620] shrink-0 tabular-nums"
+        style={{
+          background: 'radial-gradient(circle at 32% 28%, #FCFBF8 0%, #D9D2C4 62%, #B2A998 100%)',
+          border: '1px solid #9E9584',
+          boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.85), 0 2px 5px rgba(42,32,18,0.18)',
+        }}
+      >
+        #2
+      </span>
+    );
+  }
+  if (rank === 3) {
+    return (
+      <span
+        className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-extrabold text-[#3B1E0D] shrink-0 tabular-nums"
+        style={{
+          background: 'radial-gradient(circle at 32% 28%, #ECC09B 0%, #BD7B4C 64%, #91552B 100%)',
+          border: '1px solid #7E4822',
+          boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.6), 0 2px 5px rgba(58,31,14,0.22)',
+        }}
+      >
+        #3
+      </span>
+    );
+  }
+  if (rank === 'last' || rank === 'lost') {
+    return (
+      <span
+        className="w-9 h-8 rounded-full inline-flex items-center justify-center font-mono text-[11px] font-extrabold text-white shrink-0"
+        style={{
+          background: 'linear-gradient(180deg, #CF4A3B 0%, #9E2619 100%)',
+          border: '1px solid #7F1D13',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.3), 0 2px 5px rgba(96,20,12,0.25)',
+        }}
+      >
+        {rank === 'lost' ? 'Lost' : 'Last'}
+      </span>
+    );
+  }
+  if (rank === 'dash') {
+    return (
+      <span className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-bold text-[#7A6B5C] skeuo-recessed shrink-0">
+        —
+      </span>
+    );
+  }
+  return (
+    <span className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-bold text-[#2F4F3B] skeuo-card-inset shrink-0 tabular-nums">
+      #{rank}
+    </span>
+  );
+};
 
 export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
   gameState,
@@ -200,30 +276,32 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
     };
 
     return (
-      <div className="min-h-screen cream-surface overflow-x-hidden flex flex-col">
-        <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2">
-          <span className="font-display text-xl font-bold text-[#D95732]">Last Donkey</span>
-          <span className="text-xs font-semibold text-[#6E6052]">
-            {DIFFICULTY_META[departedSafeSnapshot.difficulty ?? 'easy'].shortTag} ·{' '}
-            {isStillOngoing ? 'Game in Progress' : 'Match Complete'}
-          </span>
+      <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
+        <header className="w-full max-w-3xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-2">
+          <div className="skeuo-topbar rounded-[22px] px-4 py-2.5 flex items-center justify-between gap-2">
+            <span className="font-display text-xl font-bold text-[#1B4930]">Last Donkey</span>
+            <span className="text-xs font-semibold text-[#5E5244]">
+              {DIFFICULTY_META[departedSafeSnapshot.difficulty ?? 'easy'].shortTag} ·{' '}
+              {isStillOngoing ? 'Game in Progress' : 'Match Complete'}
+            </span>
+          </div>
         </header>
 
-        <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
+        <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-5">
           <section
             data-testid="departed-safe-results-hero"
-            className="rounded-3xl felt-surface p-6 sm:p-8 text-center flex flex-col items-center shadow-lg"
+            className="rounded-[28px] skeuo-table-well p-6 sm:p-8 text-center flex flex-col items-center"
           >
-            <div className="w-20 h-20 rounded-full bg-[#245C36] border-2 border-[#F5C954] flex items-center justify-center shadow-lg">
-              <Trophy className="w-10 h-10 text-[#F5C954]" />
+            <div className="w-20 h-20 rounded-full skeuo-enamel-frame flex items-center justify-center bg-[#184B30]">
+              <Trophy className="w-10 h-10 text-[#F4D27A]" />
             </div>
 
             <span
               data-testid="match-progress-badge"
               className={`mt-4 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider border ${
                 isStillOngoing
-                  ? 'bg-[#3D2B08]/90 border-[#F5C954]/60 text-[#FEF3C7]'
-                  : 'bg-[#143D24]/90 border-[#86EFAC]/55 text-[#ECFDF3]'
+                  ? 'bg-[#3D2B08]/90 border-[#E9C46A]/65 text-[#FEF3C7]'
+                  : 'bg-[#123D26]/90 border-[#86EFAC]/55 text-[#ECFDF3]'
               }`}
             >
               {isStillOngoing ? (
@@ -241,7 +319,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               )}
             </span>
 
-            <h1 className="mt-2 font-display text-3xl sm:text-5xl font-bold text-white">
+            <h1 className="mt-2 font-display text-3xl sm:text-5xl font-bold text-[#FAF6EE]">
               You Finished #{departedSafeSnapshot.yourFinishOrder}
             </h1>
 
@@ -258,7 +336,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 type="button"
                 onClick={() => void handleManualRefresh()}
                 disabled={pollingStatus}
-                className="mt-4 min-h-[38px] px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="mt-4 min-h-[40px] px-4 py-1.5 rounded-full skeuo-btn-ivory text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${pollingStatus ? 'animate-spin' : ''}`} />
                 {pollingStatus ? 'Checking...' : 'Refresh Status'}
@@ -266,44 +344,46 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
             )}
           </section>
 
-          <section className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-5">
+          <SkeuoPanel screws className="p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-[#D95732]" />
-                <h2 className="font-display text-lg font-bold text-[#261E18]">
+                <Trophy className="w-4 h-4 text-[#A97822]" />
+                <h2 className="font-display text-lg font-bold text-[#282119]">
                   {isStillOngoing ? 'Current Standings' : 'Final Standings'}
                 </h2>
               </div>
-              <span className="text-xs font-mono text-[#6E6052] tabular-nums">
+              <span className="text-xs font-mono text-[#635648] tabular-nums">
                 Room {departedSafeSnapshot.roomCode} · {liveTricks} tricks
               </span>
             </div>
 
-            <div className="divide-y divide-[#DFD3C1]">
+            <div className="divide-y divide-[#E3D8C5]">
               {liveStandings.map((entry) => (
                 <div
                   key={entry.seatPlayerId}
                   className="py-2.5 flex items-center justify-between gap-3 text-sm"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="font-mono font-bold text-xs text-[#365B40] w-10 shrink-0 tabular-nums">
-                      {entry.finishOrder !== null
-                        ? `#${entry.finishOrder}`
-                        : entry.isDonkey && !isStillOngoing
-                          ? 'Last'
-                          : '—'}
-                    </span>
+                    <RankMedal
+                      rank={
+                        entry.finishOrder !== null
+                          ? entry.finishOrder
+                          : entry.isDonkey && !isStillOngoing
+                            ? 'last'
+                            : 'dash'
+                      }
+                    />
                     <PlayerAvatar
                       name={entry.name}
                       type={entry.type}
-                      avatarColor={entry.avatarColor ?? '#365B40'}
+                      avatarColor={entry.avatarColor ?? '#1F5C3B'}
                       avatarId={entry.avatarId}
                       botAvatarId={entry.avatarId}
                       playerId={entry.seatPlayerId}
                       size="xs"
                       animated={false}
                     />
-                    <span className="font-semibold text-[#261E18] truncate">
+                    <span className="font-semibold text-[#282119] truncate">
                       {entry.name}
                       {entry.seatPlayerId === departedSafeSnapshot.yourSeatPlayerId ? ' (You)' : ''}
                     </span>
@@ -311,10 +391,10 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   <span
                     className={`text-xs font-semibold shrink-0 tabular-nums ${
                       entry.finishOrder !== null
-                        ? 'text-[#365B40]'
+                        ? 'text-[#1E5B3A]'
                         : entry.isDonkey && !isStillOngoing
-                          ? 'text-[#D95732] font-bold'
-                          : 'text-[#6E6052]'
+                          ? 'text-[#B52F21] font-bold'
+                          : 'text-[#635648]'
                     }`}
                   >
                     {entry.finishOrder !== null
@@ -330,14 +410,14 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 </div>
               ))}
             </div>
-          </section>
+          </SkeuoPanel>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-1">
             {onViewProfile && (
               <button
                 type="button"
                 onClick={onViewProfile}
-                className="min-h-[52px] px-6 py-3 rounded-full btn-forest-3d font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="min-h-[52px] px-6 py-3 rounded-full skeuo-btn-emerald font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <User className="w-4 h-4" />
                 View Profile &amp; History
@@ -346,7 +426,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
             <button
               type="button"
               onClick={onMainMenu}
-              className="min-h-[52px] px-6 py-3 rounded-full bg-[#EFE6D8] hover:bg-[#E5D9C6] border border-[#DDD1BE] text-[#261E18] font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="min-h-[52px] px-6 py-3 rounded-full skeuo-btn-ivory font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <Home className="w-4 h-4" />
               Home
@@ -441,16 +521,18 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
       : null;
 
   return (
-    <div className="min-h-screen cream-surface overflow-x-hidden flex flex-col">
-      <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-2">
-        <span className="font-display text-xl font-bold text-[#D95732]">Last Donkey</span>
-        <span className="text-xs font-semibold text-[#6E6052]">
-          {DIFFICULTY_META[gameState.difficulty ?? 'easy'].shortTag} ·{' '}
-          {isEarlyPracticeFinish ? 'Practice Complete' : 'Match Complete'}
-        </span>
+    <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
+      <header className="w-full max-w-3xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-2">
+        <div className="skeuo-topbar rounded-[22px] px-4 py-2.5 flex items-center justify-between gap-2">
+          <span className="font-display text-xl font-bold text-[#1B4930]">Last Donkey</span>
+          <span className="text-xs font-semibold text-[#5E5244]">
+            {DIFFICULTY_META[gameState.difficulty ?? 'easy'].shortTag} ·{' '}
+            {isEarlyPracticeFinish ? 'Practice Complete' : 'Match Complete'}
+          </span>
+        </div>
       </header>
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-5">
         {isOnline && connectionInfo && connectionInfo.status !== 'connected' && (
           <ConnectionBanner
             connectionInfo={connectionInfo}
@@ -461,15 +543,15 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
         )}
         {/* Hero Result Card */}
         {isEarlyPracticeFinish && humanPlayer ? (
-          <section className="rounded-3xl felt-surface p-6 sm:p-8 text-center flex flex-col items-center shadow-lg">
-            <div className="w-20 h-20 rounded-full bg-[#245C36] border-2 border-[#F5C954] flex items-center justify-center shadow-lg">
-              <Trophy className="w-10 h-10 text-[#F5C954]" />
+          <section className="rounded-[28px] skeuo-table-well p-6 sm:p-8 text-center flex flex-col items-center">
+            <div className="w-20 h-20 rounded-full skeuo-enamel-frame flex items-center justify-center bg-[#184B30]">
+              <Trophy className="w-10 h-10 text-[#F4D27A]" />
             </div>
 
-            <p className="mt-4 text-xs sm:text-sm font-semibold text-[#F5C954]">
+            <p className="mt-4 text-xs sm:text-sm font-semibold text-[#F4D27A]">
               Practice Game Complete · Safe Finish
             </p>
-            <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold text-white">
+            <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold text-[#FAF6EE]">
               You Finished #{humanPlayer.finishOrder ?? 1}
             </h1>
             <p className="mt-2.5 text-sm text-[#D6E8DC] max-w-md leading-relaxed">
@@ -478,10 +560,10 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
             </p>
           </section>
         ) : (
-          <section className="rounded-3xl felt-surface p-6 sm:p-8 text-center flex flex-col items-center shadow-lg">
+          <section className="rounded-[28px] skeuo-table-well p-6 sm:p-8 text-center flex flex-col items-center">
             {donkeyPlayer && isRemovedLoser ? (
               <div
-                className="mt-4 flex flex-col items-center"
+                className="mt-2 flex flex-col items-center"
                 data-donkey-ears-suppressed="true"
               >
                 <PlayerAvatar
@@ -503,7 +585,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 </span>
               </div>
             ) : donkeyPlayer ? (
-              <div className="mt-4 flex flex-col items-center">
+              <div className="mt-2 flex flex-col items-center">
                 <PlayerAvatar
                   name={donkeyPlayer.name}
                   type={donkeyPlayer.type}
@@ -525,7 +607,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               <DonkeyEmblem size={96} className="drop-shadow-[0_10px_18px_rgba(0,0,0,0.4)]" />
             )}
 
-            <p className="mt-3 text-xs sm:text-sm font-semibold text-[#F5C954]">
+            <p className="mt-3 text-xs sm:text-sm font-semibold text-[#F4D27A]">
               {donkeyPlayer && isRemovedLoser
                 ? twoPlayerForfeitWinner
                   ? 'Match Won by Opponent Exit'
@@ -534,7 +616,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   ? 'The Last Donkey Is'
                   : 'Simultaneous Finish'}
             </p>
-            <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold text-white">
+            <h1 className="mt-1 font-display text-3xl sm:text-5xl font-bold text-[#FAF6EE]">
               {donkeyPlayer && isRemovedLoser
                 ? twoPlayerForfeitWinner
                   ? `${twoPlayerForfeitWinner.name} Wins!`
@@ -549,14 +631,14 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
 
             {donkeyPlayer && donkeyPlayer.hand.length > 0 && (
               <div className="mt-5 w-full">
-                <p className="text-xs text-[#C7DFCE] mb-2.5 tabular-nums">
+                <p className="text-xs text-[#CBE2D2] mb-2.5 tabular-nums">
                   Remaining cards left in {donkeyPlayer.name}’s hand ({donkeyPlayer.hand.length})
                 </p>
                 {shouldUseCompactResultsHand(donkeyPlayer.hand.length) ? (
                   <div
                     aria-label="Remaining cards in Donkey hand"
                     data-compact-donkey-hand="true"
-                    className="max-h-[210px] sm:max-h-[228px] overflow-y-auto hand-scrollbar rounded-2xl bg-black/20 border border-white/12 p-2.5"
+                    className="max-h-[210px] sm:max-h-[228px] overflow-y-auto hand-scrollbar rounded-2xl bg-black/22 border border-white/14 p-2.5 shadow-inner"
                   >
                     <div className="flex flex-wrap items-center justify-center gap-1">
                       {sortHand(donkeyPlayer.hand, 'desc').map((card) => (
@@ -578,26 +660,23 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
 
         {/* Online Room Seats & Capacity-Preserving Rematch Panel */}
         {isOnline && onlineRoom && (
-          <section
+          <SkeuoPanel
+            screws
             aria-label="Room seats and rematch status"
             data-testid="online-rematch-panel"
-            className={`rounded-3xl border p-5 space-y-4 ${
-              rematch
-                ? 'bg-[#FFF6E0] border-[#E5B84B]'
-                : 'bg-[#F4ECE0] border-[#E2D6C4]'
-            }`}
+            className={`p-5 sm:p-6 space-y-4 ${rematch ? 'ring-2 ring-[#C59B43]/55' : ''}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="font-display text-lg font-bold text-[#261E18]">
+                <h2 className="font-display text-lg font-bold text-[#282119]">
                   {rematch ? 'Rematch Invitation' : 'Room Seats & Rematch'}
                 </h2>
-                <p className="text-xs text-[#6E6052] tabular-nums">
-                  Room <span className="font-mono font-bold text-[#261E18]">{onlineRoom.roomCode}</span>
+                <p className="text-xs text-[#635648] tabular-nums">
+                  Room <span className="font-mono font-bold text-[#1B4930]">{onlineRoom.roomCode}</span>
                   {' · '}
                   {onlineRoom.seats.length}/{onlineRoom.capacity} Seats
                   {missingHumanSeats.length > 0 && (
-                    <span className="text-[#9A5B00] font-semibold">
+                    <span className="text-[#8E5810] font-semibold">
                       {' · '}
                       {missingHumanSeats.length} waiting to rejoin
                     </span>
@@ -608,7 +687,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 <span
                   role="status"
                   aria-live="polite"
-                  className="inline-flex items-center gap-1 text-xs font-mono font-bold text-[#9A5B00] tabular-nums"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full skeuo-recessed text-xs font-mono font-bold text-[#8E5810] tabular-nums"
                 >
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                   {rematchSecondsLeft}s left
@@ -636,10 +715,10 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                     key={seat.playerId}
                     data-testid={`results-seat-${seat.playerId}`}
                     data-seat-status={isWaitingRejoin ? 'waiting_rejoin' : vote ?? 'connected'}
-                    className={`min-w-0 rounded-2xl border px-3 py-2.5 flex flex-col gap-2 text-xs ${
+                    className={`min-w-0 rounded-2xl px-3 py-2.5 flex flex-col gap-2 text-xs ${
                       isWaitingRejoin
-                        ? 'bg-[#FFF8EB] border-[#E5B84B]'
-                        : 'bg-white/85 border-[#E2D6C4]'
+                        ? 'bg-[#FDF4DF] border border-[#D4AA4F]'
+                        : 'skeuo-card-inset'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -657,25 +736,25 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-bold text-[#261E18] truncate">{seat.name}</span>
+                            <span className="font-bold text-[#282119] truncate">{seat.name}</span>
                             {seat.playerId === onlineRoom.yourPlayerId && (
-                              <span className="text-[10px] font-bold text-[#365B40] shrink-0">
+                              <span className="text-[10px] font-bold text-[#1E5B3A] shrink-0">
                                 (You)
                               </span>
                             )}
                             {isSeatHost && (
-                              <span className="text-[10px] font-bold text-[#D95732] shrink-0">
+                              <span className="text-[10px] font-bold text-[#9C6C16] shrink-0">
                                 Host
                               </span>
                             )}
                             {seat.type === 'bot' && (
-                              <span className="text-[10px] font-semibold text-[#6E6052] shrink-0">
+                              <span className="text-[10px] font-semibold text-[#635648] shrink-0">
                                 Bot
                               </span>
                             )}
                           </div>
                           {isWaitingRejoin && (
-                            <p className="text-[11px] text-[#9A5B00] font-medium">
+                            <p className="text-[11px] text-[#8E5810] font-medium">
                               {seat.presence === 'away_home'
                                 ? 'On Home screen · Seat reserved'
                                 : 'Disconnected · Seat reserved'}
@@ -687,14 +766,14 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                       <span
                         className={`font-bold shrink-0 inline-flex items-center gap-1 ${
                           isWaitingRejoin
-                            ? 'text-[#9A5B00]'
+                            ? 'text-[#8E5810]'
                             : vote === 'accepted'
-                              ? 'text-[#2E6340]'
+                              ? 'text-[#1E5B3A]'
                               : vote === 'declined'
-                                ? 'text-[#B92D14]'
+                                ? 'text-[#B52F21]'
                                 : vote === 'pending'
                                   ? 'text-[#8C6D23]'
-                                  : 'text-[#365B40]'
+                                  : 'text-[#1E5B3A]'
                         }`}
                       >
                         {isWaitingRejoin ? (
@@ -728,14 +807,14 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
 
                     {/* Host-only explicit controls for missing / non-host seats (confirmation required) */}
                     {canHostManageSeat && (isWaitingRejoin || vote === 'declined' || seat.type === 'bot') && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#EAE0CF]">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[#E3D8C5]">
                         {seat.type === 'human' && onOnlineReplaceSeatWithBot && (
                           <button
                             type="button"
                             data-testid={`host-replace-bot-${seat.playerId}`}
                             disabled={isOnlineDisconnected}
                             onClick={() => setConfirmHostAction({ kind: 'replace_bot', seat })}
-                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#EBF5EE] hover:bg-[#DFF0E4] border border-[#9DC6A9] text-[11px] font-bold text-[#1E4A2C] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg skeuo-btn-ivory text-[11px] font-bold text-[#1B4930] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Bot className="w-3 h-3" aria-hidden="true" />
                             Replace with Bot
@@ -747,7 +826,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                             data-testid={`host-remove-seat-${seat.playerId}`}
                             disabled={isOnlineDisconnected}
                             onClick={() => setConfirmHostAction({ kind: 'remove', seat })}
-                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#FEECE8] hover:bg-[#FCDCD5] border border-[#E59887] text-[11px] font-bold text-[#8F2811] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#FDF0EC] hover:bg-[#FBDED7] border border-[#E2A194] text-[11px] font-bold text-[#96281B] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <UserMinus className="w-3 h-3" aria-hidden="true" />
                             Remove
@@ -763,7 +842,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               {Array.from({ length: openSeatCount }, (_, idx) => (
                 <div
                   key={`open-seat-${idx}`}
-                  className="rounded-2xl border border-dashed border-[#CDBFA9] bg-[#FAF5ED]/75 px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-[#736456]"
+                  className="rounded-2xl border border-dashed border-[#C7BA9F] skeuo-recessed px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-[#6B5D4F]"
                 >
                   <span className="font-semibold">Open Seat #{onlineRoom.seats.length + idx + 1}</span>
                   {isHumanHost && onOnlineAddBot ? (
@@ -772,7 +851,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                       data-testid="host-add-bot-results"
                       disabled={isOnlineDisconnected}
                       onClick={onOnlineAddBot}
-                      className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#365B40] hover:bg-[#2C4C35] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg skeuo-btn-emerald text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       <UserPlus className="w-3 h-3" aria-hidden="true" />
                       Add Bot
@@ -786,12 +865,12 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
 
             {/* Host-only explicit room size control (never reduced automatically) */}
             {isHumanHost && onOnlineUpdateCapacity && (
-              <div className="pt-2 border-t border-[#E2D6C4] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="pt-2.5 border-t border-[#E3D8C5] flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-[#5C4E41]">
                   Room Size (Host Only):{' '}
-                  <strong className="text-[#261E18]">{onlineRoom.capacity} players</strong>
+                  <strong className="text-[#282119]">{onlineRoom.capacity} players</strong>
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="skeuo-segment-track rounded-xl p-1 inline-flex items-center gap-1">
                   {[2, 3, 4, 5, 6].map((sizeOption) => {
                     const isCurrent = sizeOption === onlineRoom.capacity;
                     const disabled =
@@ -815,12 +894,12 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                             ? `Remove a player before changing to ${sizeOption} players`
                             : `Change room to ${sizeOption} players`
                         }
-                        className={`min-w-[30px] min-h-[30px] px-2 rounded-lg font-mono font-bold text-xs transition-colors ${
+                        className={`min-w-[32px] min-h-[30px] px-2 rounded-lg font-mono font-bold text-xs transition-all ${
                           isCurrent
-                            ? 'bg-[#261E18] text-[#FAF5ED]'
+                            ? 'skeuo-segment-active-emerald'
                             : disabled
-                              ? 'bg-[#E9DFCE] text-[#A29382] cursor-not-allowed'
-                              : 'bg-white hover:bg-[#EFE6D8] border border-[#D8CBB8] text-[#261E18] cursor-pointer'
+                              ? 'text-[#A29382] cursor-not-allowed opacity-60'
+                              : 'text-[#3A2E25] hover:bg-white/60 cursor-pointer'
                         }`}
                       >
                         {sizeOption}P
@@ -838,7 +917,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   type="button"
                   disabled={isOnlineDisconnected}
                   onClick={() => onOnlineRespondRematch?.(true)}
-                  className="flex-1 min-h-[44px] rounded-xl bg-[#365B40] text-white font-bold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex-1 min-h-[46px] rounded-xl skeuo-btn-emerald font-bold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Check className="w-4 h-4" />
                   Accept Rematch
@@ -847,7 +926,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   type="button"
                   disabled={isOnlineDisconnected}
                   onClick={() => onOnlineRespondRematch?.(false)}
-                  className="flex-1 min-h-[44px] rounded-xl bg-[#EFE6D8] text-[#7D2915] font-bold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex-1 min-h-[46px] rounded-xl skeuo-btn-ivory text-[#8F2811] font-bold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <X className="w-4 h-4" />
                   Decline
@@ -863,7 +942,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   data-testid="start-rematch-btn"
                   disabled={!allSeatsReadyForRematch || isOnlineDisconnected}
                   onClick={onOnlineStartRematch}
-                  className="w-full min-h-[48px] rounded-full btn-orange-3d font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full min-h-[50px] rounded-full skeuo-btn-emerald font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   {allSeatsReadyForRematch
@@ -881,18 +960,20 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 )}
               </div>
             )}
-          </section>
+          </SkeuoPanel>
         )}
 
-        {/* Finishing Order (Respecting Simultaneous Finishers per Section 7 & 9) */}
+        {/* Finishing Order & Match Summary */}
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-          <section className="sm:col-span-7 rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-5">
+          <SkeuoPanel screws className="sm:col-span-7 p-5">
             <div className="flex items-center gap-2 mb-3">
-              <Trophy className="w-4 h-4 text-[#D95732]" />
-              <h2 className="font-display text-lg font-bold text-[#261E18]">Finishing Order</h2>
+              <span className="w-8 h-8 rounded-full skeuo-btn-brass inline-flex items-center justify-center shrink-0">
+                <Trophy className="w-4 h-4 text-[#3A2706]" />
+              </span>
+              <h2 className="font-display text-lg font-bold text-[#282119]">Finishing Order</h2>
             </div>
 
-            <div className="divide-y divide-[#DFD3C1]">
+            <div className="divide-y divide-[#E3D8C5]">
               {gameState.finishGroups.map((group, groupIdx) => {
                 const rankNumber =
                   gameState.finishGroups
@@ -916,9 +997,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                     className="py-2.5 flex items-center justify-between gap-2 text-sm"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-mono font-bold text-xs text-[#365B40] w-8 tabular-nums shrink-0">
-                        #{rankNumber}
-                      </span>
+                      <RankMedal rank={rankNumber} />
                       <div className="flex items-center -space-x-1.5 shrink-0">
                         {groupPlayers.map((p) => (
                           <PlayerAvatar
@@ -934,9 +1013,9 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                           />
                         ))}
                       </div>
-                      <span className="font-semibold text-[#261E18] truncate">{names}</span>
+                      <span className="font-semibold text-[#282119] truncate">{names}</span>
                       {onlineRoom && groupPlayers.some((p) => p.id === onlineRoom.hostPlayerId) && (
-                        <span className="text-[11px] font-semibold text-[#D95732] shrink-0">
+                        <span className="text-[11px] font-bold text-[#9C6C16] shrink-0">
                           Host
                         </span>
                       )}
@@ -950,13 +1029,13 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                           aria-label={`Make ${target.name} host`}
                           disabled={isOnlineDisconnected}
                           onClick={() => setConfirmHostTargetId(target.playerId)}
-                          className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-[11px] font-semibold text-[#3A2E25] hover:border-[#D95732] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="min-h-[30px] px-2.5 py-0.5 rounded-lg skeuo-btn-ivory text-[11px] font-semibold text-[#282119] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          <Crown className="w-3 h-3 text-[#D95732]" aria-hidden="true" />
+                          <Crown className="w-3 h-3 text-[#A97822]" aria-hidden="true" />
                           {transferableGroupSeats.length > 1 ? `Make ${target.name} Host` : 'Make Host'}
                         </button>
                       ))}
-                      <span className="text-xs font-semibold text-[#365B40]">
+                      <span className="text-xs font-bold text-[#1E5B3A]">
                         {twoPlayerForfeitWinner && group.includes(twoPlayerForfeitWinner.id)
                           ? 'Winner'
                           : group.length > 1
@@ -971,9 +1050,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               {donkeyPlayer && !isEarlyPracticeFinish && (
                 <div className="py-2.5 flex items-center justify-between gap-2 text-sm">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="font-mono font-bold text-xs text-[#D95732] w-8 shrink-0">
-                      {isRemovedLoser ? 'Lost' : 'Last'}
-                    </span>
+                    <RankMedal rank={isRemovedLoser ? 'lost' : 'last'} />
                     <PlayerAvatar
                       name={donkeyPlayer.name}
                       type={donkeyPlayer.type}
@@ -985,9 +1062,9 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                       disconnected={isRemovedLoser}
                       animated={false}
                     />
-                    <span className="font-bold text-[#261E18] truncate">{donkeyPlayer.name}</span>
+                    <span className="font-bold text-[#282119] truncate">{donkeyPlayer.name}</span>
                     {onlineRoom && donkeyPlayer.id === onlineRoom.hostPlayerId && (
-                      <span className="text-[11px] font-semibold text-[#D95732] shrink-0">
+                      <span className="text-[11px] font-bold text-[#9C6C16] shrink-0">
                         Host
                       </span>
                     )}
@@ -1003,14 +1080,14 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                           aria-label={`Make ${target.name} host`}
                           disabled={isOnlineDisconnected}
                           onClick={() => setConfirmHostTargetId(target.playerId)}
-                          className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-[11px] font-semibold text-[#3A2E25] hover:border-[#D95732] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="min-h-[30px] px-2.5 py-0.5 rounded-lg skeuo-btn-ivory text-[11px] font-semibold text-[#282119] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          <Crown className="w-3 h-3 text-[#D95732]" aria-hidden="true" />
+                          <Crown className="w-3 h-3 text-[#A97822]" aria-hidden="true" />
                           Make Host
                         </button>
                       );
                     })()}
-                    <span className="text-xs font-bold text-[#D95732] tabular-nums">
+                    <span className="text-xs font-bold text-[#B52F21] tabular-nums">
                       {isRemovedLoser
                         ? twoPlayerForfeitWinner
                           ? 'Exited · Lost'
@@ -1025,12 +1102,10 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 stillPlayingPlayers.map((p) => (
                   <div
                     key={p.id}
-                    className="py-2.5 flex items-center justify-between gap-3 text-sm text-[#6E6052]"
+                    className="py-2.5 flex items-center justify-between gap-3 text-sm text-[#635648]"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-mono font-semibold text-xs text-[#8A7A6B] w-8 shrink-0">
-                        —
-                      </span>
+                      <RankMedal rank="dash" />
                       <PlayerAvatar
                         name={p.name}
                         type={p.type}
@@ -1043,7 +1118,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                       />
                       <span className="font-medium text-[#4A3F35] truncate">{p.name}</span>
                     </div>
-                    <span className="text-xs font-semibold text-[#7A6B5C] shrink-0 tabular-nums">
+                    <span className="text-xs font-semibold text-[#6E6052] shrink-0 tabular-nums">
                       Still Playing ({p.hand.length}{' '}
                       {p.hand.length === 1 ? 'card' : 'cards'})
                     </span>
@@ -1055,7 +1130,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 .map((p) => (
                   <div
                     key={p.id}
-                    className="py-2.5 flex items-center justify-between gap-3 text-xs text-[#736456]"
+                    className="py-2.5 flex items-center justify-between gap-3 text-xs text-[#6E6052]"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <PlayerAvatar
@@ -1075,33 +1150,62 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   </div>
                 ))}
             </div>
-          </section>
+          </SkeuoPanel>
 
-          <section className="sm:col-span-5 rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-5">
-            <h2 className="font-display text-lg font-bold text-[#261E18] mb-3">Match Summary</h2>
-            <dl className="space-y-2.5 text-sm tabular-nums">
-              <div className="flex justify-between py-1.5 border-b border-[#DFD3C1]">
-                <dt className="text-[#6E6052]">Total Tricks</dt>
-                <dd className="font-mono font-bold text-[#261E18]">
-                  {gameState.trickHistory.length}
-                </dd>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-[#DFD3C1]">
-                <dt className="text-[#6E6052]">Successful Tricks</dt>
-                <dd className="font-mono font-bold text-[#365B40]">{successfulTricks}</dd>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-[#DFD3C1]">
-                <dt className="text-[#6E6052]">Failed Cuts</dt>
-                <dd className="font-mono font-bold text-[#D95732]">{failedTricks}</dd>
-              </div>
-              <div className="flex justify-between py-1.5">
-                <dt className="text-[#6E6052]">Cards Cleared</dt>
-                <dd className="font-mono font-bold text-[#261E18]">
+          <SkeuoPanel screws className="sm:col-span-5 p-5 flex flex-col justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#282119] mb-3">Match Summary</h2>
+              <dl className="space-y-2.5 text-sm tabular-nums">
+                <div className="flex items-center justify-between py-1.5 border-b border-[#E3D8C5]">
+                  <dt className="text-[#635648] font-medium">Total Tricks</dt>
+                  <dd>
+                    <MechanicalCounter
+                      value={gameState.trickHistory.length}
+                      minDigits={2}
+                      size="sm"
+                      label="Total Tricks"
+                    />
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-1.5 border-b border-[#E3D8C5]">
+                  <dt className="text-[#1E5B3A] font-semibold">Successful Tricks</dt>
+                  <dd>
+                    <MechanicalCounter
+                      value={successfulTricks}
+                      minDigits={2}
+                      size="sm"
+                      label="Successful Tricks"
+                    />
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-1.5 border-b border-[#E3D8C5]">
+                  <dt className="text-[#B52F21] font-semibold">Failed Cuts</dt>
+                  <dd>
+                    <MechanicalCounter
+                      value={failedTricks}
+                      minDigits={2}
+                      size="sm"
+                      label="Failed Cuts"
+                    />
+                  </dd>
+                </div>
+              </dl>
+            </div>
+            <div className="pt-1 space-y-1.5">
+              <div className="flex items-center justify-between text-xs tabular-nums">
+                <span className="text-[#635648] font-semibold">Cards Cleared</span>
+                <span className="font-mono font-bold text-[#282119]">
                   {gameState.removedCards.length} / 52
-                </dd>
+                </span>
               </div>
-            </dl>
-          </section>
+              <TactileProgressBar
+                value={gameState.removedCards.length}
+                max={52}
+                tone="emerald"
+                ariaLabel="Cards cleared"
+              />
+            </div>
+          </SkeuoPanel>
         </div>
 
         {/* Collapsible Chronological Trick History */}
@@ -1127,7 +1231,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                       ? 'Start a 30-second rematch vote'
                       : 'At least 2 eligible players are required for a rematch'
                 }
-                className="min-h-[52px] px-7 py-3 rounded-full btn-orange-3d font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="min-h-[52px] px-7 py-3 rounded-full skeuo-btn-emerald font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <RotateCcw className="w-4 h-4" />
                 {canRequestRematch
@@ -1140,7 +1244,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               <button
                 type="button"
                 onClick={onLocalPlayAgain}
-                className="min-h-[52px] px-7 py-3 rounded-full btn-orange-3d font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="min-h-[52px] px-7 py-3 rounded-full skeuo-btn-emerald font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
                 {isEarlyPracticeFinish ? 'Start New Game' : 'Play Again'}
@@ -1149,9 +1253,9 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 <button
                   type="button"
                   onClick={onBackToLobby}
-                  className="min-h-[52px] px-6 py-3 rounded-full btn-forest-3d font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="min-h-[52px] px-6 py-3 rounded-full skeuo-btn-ivory font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Users className="w-4 h-4" />
+                  <Users className="w-4 h-4 text-[#1B4930]" />
                   Back to Lobby
                 </button>
               )}
@@ -1162,9 +1266,9 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
             <button
               type="button"
               onClick={onViewProfile}
-              className="min-h-[52px] px-6 py-3 rounded-full bg-[#F4ECE0] hover:bg-[#EADFD0] border border-[#D8CBB8] text-[#261E18] font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="min-h-[52px] px-6 py-3 rounded-full skeuo-btn-ivory font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              <User className="w-4 h-4 text-[#365B40]" />
+              <User className="w-4 h-4 text-[#1B4930]" />
               Profile &amp; History
             </button>
           )}
@@ -1179,9 +1283,9 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 onMainMenu();
               }
             }}
-            className="min-h-[52px] px-6 py-3 rounded-full bg-[#EFE6D8] hover:bg-[#E5D9C6] border border-[#DDD1BE] text-[#261E18] font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[52px] px-6 py-3 rounded-full skeuo-btn-ivory font-bold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Home className="w-4 h-4" />
+            <Home className="w-4 h-4 text-[#5E5244]" />
             Home
           </button>
         </div>
@@ -1199,32 +1303,33 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
       {/* Online Results Home Navigation Confirmation Modal */}
       {showHomeConfirmModal && isOnline && onlineRoom && (
         <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1B1610]/65 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="results-home-confirm-title"
           data-testid="results-home-confirm-modal"
           onClick={() => setShowHomeConfirmModal(false)}
         >
-          <div
-            className="w-full max-w-md rounded-3xl bg-[#FAF5ED] text-[#261E18] p-6 shadow-2xl border border-[#DFD3C1] space-y-4"
+          <SkeuoPanel
+            screws
+            className="w-full max-w-md p-6 space-y-4 text-[#282119]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-12 h-12 rounded-2xl bg-[#FFF4DC] border border-[#E7C67A] flex items-center justify-center text-[#9A5B00]">
+            <div className="w-12 h-12 rounded-2xl skeuo-btn-brass flex items-center justify-center text-[#3A2706]">
               <Home className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
               <h2
                 id="results-home-confirm-title"
-                className="font-display text-xl font-bold text-[#261E18]"
+                className="font-display text-xl font-bold text-[#282119]"
               >
                 Return to Home?
               </h2>
               <p className="mt-2 text-sm text-[#5C4E41] leading-relaxed">
                 Going to Home will keep your seat reserved in Room{' '}
-                <span className="font-mono font-bold text-[#261E18]">{onlineRoom.roomCode}</span>{' '}
+                <span className="font-mono font-bold text-[#1B4930]">{onlineRoom.roomCode}</span>{' '}
                 ({onlineRoom.capacity}-player room). You can tap{' '}
-                <strong className="text-[#261E18]">Rejoin Room</strong> from the Home screen to
+                <strong className="text-[#282119]">Rejoin Room</strong> from the Home screen to
                 come back for the rematch.
               </p>
             </div>
@@ -1241,7 +1346,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                     onMainMenu();
                   }
                 }}
-                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#365B40] hover:bg-[#2C4C35] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-emerald font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Home className="w-4 h-4" aria-hidden="true" />
                 Go to Home (Keep My Seat)
@@ -1258,7 +1363,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                     onMainMenu();
                   }
                 }}
-                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#FEECE8] hover:bg-[#FCDCD5] border border-[#E59887] text-[#8F2811] font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-danger font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" aria-hidden="true" />
                 Leave Room Permanently
@@ -1268,32 +1373,33 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                 type="button"
                 data-testid="results-confirm-stay"
                 onClick={() => setShowHomeConfirmModal(false)}
-                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#EFE6D8] hover:bg-[#E5D9C6] text-[#261E18] font-semibold text-sm cursor-pointer"
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl skeuo-btn-ivory font-semibold text-sm cursor-pointer"
               >
                 Stay in Room
               </button>
             </div>
-          </div>
+          </SkeuoPanel>
         </div>
       )}
 
       {/* Host-only Explicit Seat Removal / Bot Replacement / Capacity Change Confirmation Modal */}
       {confirmHostAction && isOnline && onlineRoom && (
         <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1B1610]/65 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="host-action-confirm-title"
           data-testid="host-action-confirm-modal"
           onClick={() => setConfirmHostAction(null)}
         >
-          <div
-            className="w-full max-w-md rounded-3xl bg-[#FAF5ED] text-[#261E18] p-6 shadow-2xl border border-[#DFD3C1] space-y-4"
+          <SkeuoPanel
+            screws
+            className="w-full max-w-md p-6 space-y-4 text-[#282119]"
             onClick={(e) => e.stopPropagation()}
           >
             <h2
               id="host-action-confirm-title"
-              className="font-display text-xl font-bold text-[#261E18]"
+              className="font-display text-xl font-bold text-[#282119]"
             >
               {confirmHostAction.kind === 'remove'
                 ? `Remove ${confirmHostAction.seat.name}?`
@@ -1312,7 +1418,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmHostAction(null)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EFE6D8] hover:bg-[#E5D9C6] text-[#261E18] font-semibold text-sm cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory font-semibold text-sm cursor-pointer"
               >
                 Cancel
               </button>
@@ -1330,10 +1436,10 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                     onOnlineUpdateCapacity?.(action.targetCapacity);
                   }
                 }}
-                className={`min-h-[44px] px-5 py-2 rounded-xl font-bold text-sm text-white cursor-pointer ${
+                className={`min-h-[44px] px-5 py-2 rounded-xl font-bold text-sm cursor-pointer ${
                   confirmHostAction.kind === 'remove'
-                    ? 'bg-[#B92D14] hover:bg-[#9D2510]'
-                    : 'bg-[#365B40] hover:bg-[#2C4C35]'
+                    ? 'skeuo-btn-danger'
+                    : 'skeuo-btn-emerald'
                 }`}
               >
                 {confirmHostAction.kind === 'remove'
@@ -1343,7 +1449,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                     : `Set to ${confirmHostAction.targetCapacity} Players`}
               </button>
             </div>
-          </div>
+          </SkeuoPanel>
         </div>
       )}
     </div>

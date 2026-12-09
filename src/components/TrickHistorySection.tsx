@@ -13,6 +13,7 @@ import {
   type TrickHistoryPlayerLookup,
 } from '../lib/trickHistory';
 import { PlayingCard } from './PlayingCard';
+import { SkeuoPanel } from './SkeuoUI';
 
 type TrickFilter = 'all' | 'success' | 'failed';
 
@@ -43,27 +44,24 @@ export const TrickHistorySection: React.FC<TrickHistorySectionProps> = ({
   const { totalTricks, successfulTricks, failedTricks } = historyView.summary;
 
   return (
-    <section
-      aria-label="Trick History"
-      className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] overflow-hidden"
-    >
+    <SkeuoPanel aria-label="Trick History" className="overflow-hidden">
       {/* Collapsible Header Bar with Summary Counts */}
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
         aria-expanded={expanded}
         aria-controls="trick-history-panel"
-        className="w-full px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-[#EDE3D3]/60 transition-colors cursor-pointer"
+        className="w-full px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-[#EFE7D8]/55 transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-9 h-9 rounded-2xl bg-[#E7DAC6] text-[#365B40] flex items-center justify-center shrink-0">
+          <span className="w-9 h-9 rounded-full skeuo-btn-silver text-[#1B4930] flex items-center justify-center shrink-0">
             <History className="w-4 h-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 className="font-display text-lg font-bold text-[#261E18] leading-tight">
+            <h2 className="font-display text-lg font-bold text-[#282119] leading-tight">
               Trick History
             </h2>
-            <p className="text-xs text-[#6E6052] mt-0.5">
+            <p className="text-xs text-[#635648] mt-0.5">
               {totalTricks === 0
                 ? 'No completed tricks recorded'
                 : expanded
@@ -75,11 +73,11 @@ export const TrickHistorySection: React.FC<TrickHistorySectionProps> = ({
 
         <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E3F3E8] border border-[#A8D8B7] text-[#1D5631] text-xs font-bold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E5F2EA] border border-[#A5CFAF] text-[#194F30] text-xs font-bold">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {successfulTricks} Successful
             </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FCE9E6] border border-[#EAB4AC] text-[#A92B20] text-xs font-bold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FBEAE7] border border-[#E4AFA6] text-[#A4291E] text-xs font-bold">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {failedTricks} Failed
             </span>
@@ -101,10 +99,10 @@ export const TrickHistorySection: React.FC<TrickHistorySectionProps> = ({
       {expanded && (
         <div
           id="trick-history-panel"
-          className="border-t border-[#DFD3C1] px-4 sm:px-5 py-4 space-y-3.5 bg-[#FAF5ED]/75"
+          className="border-t border-[#E3D8C5] px-4 sm:px-5 py-4 space-y-3.5 bg-[#F4ECE0]/60"
         >
           {totalTricks === 0 ? (
-            <p className="text-sm text-[#6E6052] text-center py-4">
+            <p className="text-sm text-[#635648] text-center py-4">
               No completed tricks were recorded in this match.
             </p>
           ) : (
@@ -114,7 +112,7 @@ export const TrickHistorySection: React.FC<TrickHistorySectionProps> = ({
                 <div
                   role="group"
                   aria-label="Filter trick history"
-                  className="inline-flex items-center gap-1.5 flex-wrap"
+                  className="skeuo-segment-track rounded-full p-1 inline-flex items-center gap-1 flex-wrap"
                 >
                   {(
                     [
@@ -130,14 +128,12 @@ export const TrickHistorySection: React.FC<TrickHistorySectionProps> = ({
                         type="button"
                         onClick={() => setFilter(tab.id)}
                         aria-pressed={active}
-                        className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-bold transition-colors cursor-pointer tabular-nums ${
+                        className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer tabular-nums ${
                           active
-                            ? tab.id === 'success'
-                              ? 'bg-[#2E6340] text-white'
-                              : tab.id === 'failed'
-                                ? 'bg-[#C8372D] text-white'
-                                : 'bg-[#261E18] text-[#FAF5ED]'
-                            : 'bg-[#EFE6D8] text-[#5C4E41] hover:bg-[#E5D8C5]'
+                            ? tab.id === 'failed'
+                              ? 'skeuo-btn-danger'
+                              : 'skeuo-segment-active-emerald'
+                            : 'text-[#5C4E41] hover:text-[#282119]'
                         }`}
                       >
                         {tab.label}
@@ -145,13 +141,13 @@ export const TrickHistorySection: React.FC<TrickHistorySectionProps> = ({
                     );
                   })}
                 </div>
-                <span className="text-[11px] font-medium text-[#736456]">
+                <span className="text-[11px] font-medium text-[#6B5D4F]">
                   Shown in play order (Trick 1 → {totalTricks})
                 </span>
               </div>
 
               {filteredEntries.length === 0 ? (
-                <p className="text-sm text-[#6E6052] text-center py-4">
+                <p className="text-sm text-[#635648] text-center py-4">
                   No {filter === 'success' ? 'successful' : 'failed'} tricks in this match.
                 </p>
               ) : (
@@ -165,7 +161,7 @@ export const TrickHistorySection: React.FC<TrickHistorySectionProps> = ({
           )}
         </div>
       )}
-    </section>
+    </SkeuoPanel>
   );
 };
 
@@ -175,16 +171,16 @@ const TrickHistoryCard: React.FC<{ entry: TrickHistoryEntry }> = ({ entry }) => 
 
   return (
     <li
-      className={`rounded-2xl border border-l-4 p-3.5 sm:p-4 space-y-3 ${
+      className={`rounded-2xl border border-l-4 p-3.5 sm:p-4 space-y-3 shadow-xs ${
         isSuccess
-          ? 'bg-[#EEF8F1] border-[#B6DFC3] border-l-[#2E6340]'
-          : 'bg-[#FDF1EF] border-[#EFC0B9] border-l-[#C8372D]'
+          ? 'bg-[#EEF7F1] border-[#B6DAC2] border-l-[#1F613E]'
+          : 'bg-[#FCF0EE] border-[#EABEB7] border-l-[#B83227]'
       }`}
     >
       {/* Top Row: Trick Number, Led Suit & Outcome Badge */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-mono font-bold text-xs sm:text-sm text-[#261E18] tabular-nums">
+          <span className="font-mono font-bold text-xs sm:text-sm text-[#282119] tabular-nums">
             Trick #{entry.trickNumber}
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/90 border border-[#DFD3C1] text-[11px] font-semibold text-[#3B3027]">
@@ -198,9 +194,7 @@ const TrickHistoryCard: React.FC<{ entry: TrickHistoryEntry }> = ({ entry }) => 
 
         <span
           className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold tracking-wide uppercase ${
-            isSuccess
-              ? 'bg-[#2E6340] text-white'
-              : 'bg-[#C8372D] text-white'
+            isSuccess ? 'bg-[#1F613E] text-white' : 'bg-[#B83227] text-white'
           }`}
         >
           {isSuccess ? (
@@ -222,17 +216,17 @@ const TrickHistoryCard: React.FC<{ entry: TrickHistoryEntry }> = ({ entry }) => 
                 ? 'bg-[#FDE2DE] border-[#DF8B81]'
                 : play.isHighestLed
                   ? isSuccess
-                    ? 'bg-[#DCF2E3] border-[#7DC496]'
-                    : 'bg-[#FFF3DC] border-[#E4BE67]'
-                  : 'bg-white/75 border-[#E5DAC8]'
+                    ? 'bg-[#DCF0E2] border-[#7DC496]'
+                    : 'bg-[#FDF1D6] border-[#DDB65E]'
+                  : 'bg-[#FBF8F1] border-[#E5DAC8]'
             }`}
           >
             <div className="flex items-center gap-1 text-[10px] font-bold leading-none">
-              <span className="font-mono text-[#736456] tabular-nums">#{idx + 1}</span>
+              <span className="font-mono text-[#6E6052] tabular-nums">#{idx + 1}</span>
               {play.isOffSuitCut ? (
                 <span className="text-[#B42318] uppercase">Cut</span>
               ) : play.isHighestLed ? (
-                <span className={isSuccess ? 'text-[#1D5631]' : 'text-[#9A5B00]'}>
+                <span className={isSuccess ? 'text-[#194F30]' : 'text-[#8E5810]'}>
                   {isSuccess ? 'High' : 'Collects'}
                 </span>
               ) : play.isLead ? (
@@ -247,7 +241,7 @@ const TrickHistoryCard: React.FC<{ entry: TrickHistoryEntry }> = ({ entry }) => 
             />
 
             <span
-              className="text-[11px] font-semibold text-[#261E18] max-w-[68px] truncate text-center leading-tight"
+              className="text-[11px] font-semibold text-[#282119] max-w-[68px] truncate text-center leading-tight"
               title={play.playerName}
             >
               {play.playerName}
@@ -267,7 +261,7 @@ const TrickHistoryCard: React.FC<{ entry: TrickHistoryEntry }> = ({ entry }) => 
           {entry.outcomeText}
         </p>
         {entry.newlyFinishedNames.length > 0 && (
-          <p className="inline-flex items-center gap-1 text-[#1D5631] font-semibold pt-0.5">
+          <p className="inline-flex items-center gap-1 text-[#194F30] font-semibold pt-0.5">
             <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
               {entry.newlyFinishedNames.length > 1

@@ -302,7 +302,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#18120C]/70 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="expr-demo-title"
@@ -310,22 +310,22 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
       onClick={onClose}
     >
       <div
-        className="w-full max-w-6xl max-h-[94dvh] overflow-y-auto rounded-3xl bg-[#FAF5ED] text-[#261E18] shadow-2xl border border-[#DDD1BE]"
+        className="w-full max-w-6xl max-h-[94dvh] overflow-y-auto rounded-[28px] skeuo-panel text-[#282119]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="sticky top-0 z-20 px-4 sm:px-6 py-3.5 bg-[#FAF5ED] border-b border-[#E5DAC8] space-y-3">
+        <div className="sticky top-0 z-20 px-4 sm:px-6 py-3.5 skeuo-topbar border-b border-[#D5C9B5] space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="expr-demo-title"
-                className="font-display text-lg sm:text-xl font-bold text-[#261E18] leading-tight"
+                className="font-display text-lg sm:text-xl font-bold text-[#1B4930] leading-tight"
               >
                 {activeTab === 'relief'
                   ? 'Sigh of Relief Preview · All 12 Bots & Human Avatars'
                   : 'Failed-Trick Expressions · All 12 Character Avatars'}
               </h2>
-              <p className="text-xs text-[#6E6052] mt-0.5">
+              <p className="text-xs text-[#635648] mt-0.5">
                 {activeTab === 'relief'
                   ? 'Personalised 4-frame facial relief animations (1.68s) played simultaneously on all active players when a trick succeeds'
                   : 'Real face changes (eyes, eyebrows, mouth & tears) driven by penalty cards + consecutive failed-trick streaks'}
@@ -335,22 +335,22 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
               type="button"
               onClick={onClose}
               aria-label="Close expression demo"
-              className="w-9 h-9 rounded-full bg-[#EFE6D8] hover:bg-[#E4D7C3] text-[#261E18] flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-9 h-9 rounded-full skeuo-btn-silver text-[#282119] flex items-center justify-center shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Clean Segmented Mode Switcher */}
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#EFE6D8] border border-[#DFD3C1]">
+          <div className="skeuo-segment-track inline-flex items-center gap-1 p-1 rounded-xl">
             <button
               type="button"
               data-testid="tab-relief-demo"
               onClick={() => setActiveTab('relief')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'relief'
-                  ? 'bg-[#261E18] text-[#FAF5ED] shadow-xs'
-                  : 'text-[#5C4E41] hover:text-[#261E18]'
+                  ? 'skeuo-segment-active-emerald'
+                  : 'text-[#5C4E41] hover:text-[#282119]'
               }`}
             >
               Sigh of Relief (Successful Trick)
@@ -359,10 +359,10 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
               type="button"
               data-testid="tab-failed-demo"
               onClick={() => setActiveTab('failed')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'failed'
-                  ? 'bg-[#261E18] text-[#FAF5ED] shadow-xs'
-                  : 'text-[#5C4E41] hover:text-[#261E18]'
+                  ? 'skeuo-segment-active-emerald'
+                  : 'text-[#5C4E41] hover:text-[#282119]'
               }`}
             >
               Failed-Trick Penalty Expressions
@@ -378,7 +378,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
             {/* Live Simultaneous Card-Table Stage */}
             <section
               data-testid="relief-live-stage"
-              className="rounded-3xl felt-surface p-4 sm:p-5 text-white shadow-inner border border-[#3C7B50]/45 space-y-4"
+              className="rounded-[24px] skeuo-table-well p-4 sm:p-5 text-white space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#D6E8DC]">
                 <div className="flex items-center gap-2 font-semibold">
@@ -387,7 +387,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                   <span aria-hidden="true" className="text-white/40">·</span>
                   <span
                     data-testid="relief-stage-status"
-                    className="font-mono font-bold text-[#F5C954] tabular-nums"
+                    className="font-mono font-bold text-[#F4D27A] tabular-nums"
                   >
                     {currentFrameMeta.label} ({currentFrameMeta.timing})
                   </span>
@@ -504,7 +504,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                     type="button"
                     data-testid="trigger-relief-btn"
                     onClick={triggerSimultaneousRelief}
-                    className="min-h-[42px] px-5 py-2 rounded-full btn-orange-3d font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    className="min-h-[42px] px-5 py-2 rounded-full skeuo-btn-brass font-display font-bold text-sm text-[#3A2706] inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     Trigger Successful Trick (1.68s)
@@ -673,7 +673,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
         {/* ================================================================ */}
         {activeTab === 'failed' && (
           <div className="p-4 sm:p-6 space-y-5">
-            <section className="rounded-3xl felt-surface p-4 sm:p-5 text-white shadow-inner border border-[#3C7B50]/45">
+            <section className="rounded-[24px] skeuo-table-well p-4 sm:p-5 text-white">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#D6E8DC]">
                   <Sparkles className="w-3.5 h-3.5 text-[#F5C954]" />

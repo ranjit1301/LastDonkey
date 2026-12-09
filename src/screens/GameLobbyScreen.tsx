@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Bot,
   Check,
   Clock,
@@ -24,6 +23,7 @@ import { PlayerAvatar } from '../components/BotAvatar';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { DifficultySelector } from '../components/DifficultySelector';
 import { MakeHostConfirmModal } from '../components/MakeHostConfirmModal';
+import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
 import {
   buildInviteMessage,
@@ -141,7 +141,6 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     window.setTimeout(() => setCopiedType(null), 2000);
   };
 
-  // Local lobby helpers (enforcing Seat-0 guardrail & Practice vs Bots / Pass-and-Play mode sync)
   const updateLocalPlayer = (index: number, patch: Partial<PlayerConfig>) => {
     if (!localConfig || !onUpdateLocalConfig) return;
     onUpdateLocalConfig(updateLocalLobbyPlayer(localConfig, index, patch));
@@ -200,46 +199,40 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     : Math.max(0, 6 - seatsCount);
 
   return (
-    <div className="min-h-screen cream-surface overflow-x-hidden flex flex-col">
-      {/* Header matching Emergent Lobby Reference */}
-      <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
+      <SkeuoTopBar
+        title="Lobby"
+        subtitle={
+          isOnline
+            ? tableName
+            : (() => {
+                const modeLabel =
+                  localConfig?.mode === 'pass-and-play' ? 'Pass & Play' : 'Practice vs Bots';
+                return tableName.trim().toLowerCase() === modeLabel.toLowerCase()
+                  ? modeLabel
+                  : `${tableName} · ${modeLabel}`;
+              })()
+        }
+        onBack={onLeave}
+        backLabel="Back"
+        rightSlot={
           <button
             type="button"
-            onClick={onLeave}
-            aria-label="Leave lobby"
-            className="w-11 h-11 rounded-full bg-[#EFE6D8] hover:bg-[#E6DAC7] flex items-center justify-center text-[#261E18] transition-colors cursor-pointer shrink-0"
+            onClick={() => handleCopy(roomCode, 'code')}
+            className="skeuo-btn-silver min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-mono font-bold tracking-wider text-[#1B4930] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            title="Copy room code"
           >
-            <ArrowLeft className="w-5 h-5" />
+            {copiedType === 'code' ? (
+              <Check className="w-3.5 h-3.5 text-[#1E6B42]" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 text-[#8E6520]" />
+            )}
+            {roomCode}
           </button>
-          <div className="min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#261E18] leading-tight">
-              Lobby
-            </h1>
-            <p className="text-xs text-[#6E6052] truncate">
-              {isOnline
-                ? tableName
-                : `${tableName} · ${localConfig?.mode === 'pass-and-play' ? 'Pass-and-Play' : 'Practice vs Bots'}`}
-            </p>
-          </div>
-        </div>
+        }
+      />
 
-        <button
-          type="button"
-          onClick={() => handleCopy(roomCode, 'code')}
-          className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#EFE6D8] border border-[#DDD1BE] text-xs font-mono font-bold tracking-wider text-[#261E18] inline-flex items-center gap-1.5 hover:border-[#D95732] transition-colors cursor-pointer shrink-0"
-          title="Copy room code"
-        >
-          {copiedType === 'code' ? (
-            <Check className="w-3.5 h-3.5 text-[#365B40]" />
-          ) : (
-            <Copy className="w-3.5 h-3.5 text-[#D95732]" />
-          )}
-          {roomCode}
-        </button>
-      </header>
-
-      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 pb-36 pt-2 space-y-5">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3.5 sm:px-6 pb-36 pt-2 space-y-5">
         {isOnline && connectionInfo && connectionInfo.status !== 'connected' && (
           <ConnectionBanner
             connectionInfo={connectionInfo}
@@ -249,10 +242,10 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
           />
         )}
 
-        {/* Pending Host Transfer Request Banner (Section 19) */}
+        {/* Pending Host Transfer Request Banner */}
         {onlineRoom?.pendingHostTransfer &&
           onlineRoom.pendingHostTransfer.toPlayerId === onlineRoom.yourPlayerId && (
-            <div className="rounded-2xl bg-[#FFF6E0] border border-[#E5B84B] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <SkeuoPanel className="p-4 border-[#D6B159] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-sm text-[#3A2B09]">
                 <strong>{onlineRoom.pendingHostTransfer.fromPlayerName}</strong> wants to transfer
                 Host ownership to you.
@@ -261,37 +254,38 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onOnlineRespondHostTransfer?.(true)}
-                  className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#365B40] text-white text-xs font-bold cursor-pointer"
+                  className="min-h-[38px] px-4 py-1.5 rounded-xl skeuo-btn-emerald text-xs font-bold cursor-pointer"
                 >
                   Accept Host
                 </button>
                 <button
                   type="button"
                   onClick={() => onOnlineRespondHostTransfer?.(false)}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#EFE6D8] text-[#3A2E25] text-xs font-semibold cursor-pointer"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl skeuo-btn-ivory text-[#2D251C] text-xs font-semibold cursor-pointer"
                 >
                   Decline
                 </button>
               </div>
-            </div>
+            </SkeuoPanel>
           )}
 
         {/* Online Room Share / Visibility / AI Host Info Bar */}
         {onlineRoom && (
-          <section className="rounded-2xl bg-[#F4ECE0] border border-[#E2D6C4] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#4E4136]">
+          <SkeuoPanel screws className="p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#4A3E32]">
               <span className="inline-flex items-center gap-1.5">
                 {onlineRoom.visibility === 'private' ? (
-                  <Lock className="w-3.5 h-3.5 text-[#D95732]" />
+                  <Lock className="w-3.5 h-3.5 text-[#A47A2A]" />
                 ) : (
-                  <Globe className="w-3.5 h-3.5 text-[#365B40]" />
+                  <Globe className="w-3.5 h-3.5 text-[#1E6B42]" />
                 )}
                 {onlineRoom.visibility === 'private' ? 'Private Room' : 'Public Room'} · Fixed{' '}
-                {onlineRoom.capacity} Players · {DIFFICULTY_META[onlineRoom.difficulty ?? 'easy'].shortTag}
+                {onlineRoom.capacity} Players ·{' '}
+                {DIFFICULTY_META[onlineRoom.difficulty ?? 'easy'].shortTag}
               </span>
 
               {onlineRoom.aiHostActive && (
-                <span className="inline-flex items-center gap-1.5 text-[#365B40]">
+                <span className="inline-flex items-center gap-1.5 text-[#1E6B42]">
                   <Bot className="w-3.5 h-3.5" />
                   AI Room Host Active
                 </span>
@@ -302,9 +296,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               <div
                 role="status"
                 aria-live="polite"
-                className="rounded-xl bg-[#EBF5EE] border border-[#B7D5C0] px-3.5 py-2 text-xs text-[#1E4A2C] flex items-center gap-2"
+                className="rounded-xl bg-[#ECF8F0] border border-[#96CCA9] px-3.5 py-2 text-xs text-[#154A2C] flex items-center gap-2"
               >
-                <Bot className="w-4 h-4 shrink-0 text-[#365B40]" aria-hidden="true" />
+                <Bot className="w-4 h-4 shrink-0 text-[#1E6B42]" aria-hidden="true" />
                 <span>
                   {onlineRoom.seats.length < onlineRoom.capacity
                     ? 'AI Room Host is managing this lobby and will automatically start once all seats are filled.'
@@ -317,9 +311,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               <div
                 role="status"
                 aria-live="polite"
-                className="rounded-xl bg-[#FFF6E0] border border-[#E5B84B] px-3.5 py-2 text-xs text-[#4A3508] flex items-center gap-2 tabular-nums"
+                className="rounded-xl bg-[#FFF6DF] border border-[#DDB862] px-3.5 py-2 text-xs text-[#593B07] flex items-center gap-2 tabular-nums"
               >
-                <Clock className="w-4 h-4 shrink-0 text-[#C98500]" aria-hidden="true" />
+                <Clock className="w-4 h-4 shrink-0 text-[#B48632]" aria-hidden="true" />
                 <span>
                   Public vacancy timer: room will close in{' '}
                   <strong>{formatMmSs(vacancyRemainingSec)}</strong> if no replacement joins.
@@ -327,17 +321,17 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               </div>
             )}
 
-            {/* Turn Timer Configuration (Host-editable in waiting lobby, synced read-only for guests) */}
-            <div className="pt-2.5 border-t border-[#E2D6C4] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            {/* Turn Timer Configuration */}
+            <div className="pt-2.5 border-t border-[#E0D5C2] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#3A2E25]">
-                  <Clock className="w-3.5 h-3.5 text-[#365B40] shrink-0" />
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#2D251C]">
+                  <Clock className="w-3.5 h-3.5 text-[#1E6B42] shrink-0" />
                   <span>Turn Timer</span>
                   {!isHumanHost && (
-                    <span className="text-[11px] font-medium text-[#736456]">· Host setting</span>
+                    <span className="text-[11px] font-medium text-[#6E6051]">· Host setting</span>
                   )}
                 </div>
-                <p className="mt-0.5 text-[11px] text-[#6E6052]">
+                <p className="mt-0.5 text-[11px] text-[#6E6051]">
                   {onlineRoom.turnTimerSeconds === 0
                     ? 'No turn countdown while connected (15s fallback if disconnected).'
                     : `Auto-plays a random legal card after ${onlineRoom.turnTimerSeconds}s.`}
@@ -348,7 +342,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 <div
                   role="group"
                   aria-label="Turn timer setting"
-                  className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-[#E9DFCE] shrink-0"
+                  className="inline-flex flex-wrap gap-1 p-1 rounded-xl skeuo-segment-track shrink-0"
                 >
                   {ONLINE_TIMER_OPTIONS.map((sec) => {
                     const active = onlineRoom.turnTimerSeconds === sec;
@@ -359,10 +353,10 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         disabled={isOnlineDisconnected}
                         aria-pressed={active}
                         onClick={() => onOnlineUpdateTurnTimer?.(sec)}
-                        className={`min-h-[38px] px-2.5 py-1 rounded-lg text-xs font-semibold font-mono tabular-nums cursor-pointer transition-colors disabled:opacity-55 disabled:cursor-not-allowed ${
+                        className={`min-h-[38px] px-2.5 py-1 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all disabled:opacity-55 disabled:cursor-not-allowed ${
                           active
-                            ? 'bg-[#365B40] text-white shadow-xs'
-                            : 'text-[#4E4136] hover:text-[#261E18]'
+                            ? 'skeuo-segment-active-emerald'
+                            : 'text-[#5A4D3F] hover:text-[#231D17]'
                         }`}
                       >
                         {sec === 0 ? 'Off' : `${sec}s`}
@@ -371,15 +365,15 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   })}
                 </div>
               ) : (
-                <span className="inline-flex items-center self-start sm:self-center px-3 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-mono font-bold text-[#261E18] tabular-nums shrink-0">
+                <span className="inline-flex items-center self-start sm:self-center px-3 py-1.5 rounded-xl skeuo-recessed text-xs font-mono font-bold text-[#231D17] tabular-nums shrink-0">
                   {onlineRoom.turnTimerSeconds === 0 ? 'Off' : `${onlineRoom.turnTimerSeconds}s`}
                 </span>
               )}
             </div>
 
-            {/* Invitation Sharing (WhatsApp, SMS/Messages, Copy Link, Copy Code) & Host Controls */}
-            <div className="pt-2.5 border-t border-[#E2D6C4] space-y-2.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#6E6052]">
+            {/* Invitation Sharing & Host Controls */}
+            <div className="pt-2.5 border-t border-[#E0D5C2] space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#6E6051]">
                 Invite Friends
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -389,9 +383,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                     target="_blank"
                     rel="noopener noreferrer"
                     data-testid="invite-whatsapp"
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#25D366]/15 border border-[#25D366]/45 text-xs font-bold text-[#14532D] hover:bg-[#25D366]/25 inline-flex items-center gap-1.5 transition-colors"
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl skeuo-btn-emerald text-xs font-bold inline-flex items-center gap-1.5"
                   >
-                    <MessageCircle className="w-3.5 h-3.5 text-[#15803D]" />
+                    <MessageCircle className="w-3.5 h-3.5" />
                     WhatsApp
                   </a>
                 )}
@@ -403,9 +397,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid="invite-sms"
-                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#365B40] inline-flex items-center gap-1.5 transition-colors"
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] inline-flex items-center gap-1.5"
                     >
-                      <MessageSquare className="w-3.5 h-3.5 text-[#365B40]" />
+                      <MessageSquare className="w-3.5 h-3.5 text-[#1E6B42]" />
                       SMS / Messages
                     </a>
                   ) : (
@@ -414,12 +408,12 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       data-testid="invite-sms"
                       onClick={() => handleCopy(inviteMessage, 'sms')}
                       title="Copy invite text to paste into Messages or SMS"
-                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#365B40] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       {copiedType === 'sms' ? (
-                        <Check className="w-3.5 h-3.5 text-[#365B40]" />
+                        <Check className="w-3.5 h-3.5 text-[#1E6B42]" />
                       ) : (
-                        <MessageSquare className="w-3.5 h-3.5 text-[#365B40]" />
+                        <MessageSquare className="w-3.5 h-3.5 text-[#1E6B42]" />
                       )}
                       {copiedType === 'sms' ? 'Message Copied for SMS' : 'SMS / Messages'}
                     </button>
@@ -429,12 +423,12 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   type="button"
                   data-testid="invite-copy-link"
                   onClick={() => handleCopy(inviteUrl, 'link')}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedType === 'link' ? (
-                    <Check className="w-3.5 h-3.5 text-[#365B40]" />
+                    <Check className="w-3.5 h-3.5 text-[#1E6B42]" />
                   ) : (
-                    <Link2 className="w-3.5 h-3.5 text-[#D95732]" />
+                    <Link2 className="w-3.5 h-3.5 text-[#8E6520]" />
                   )}
                   {copiedType === 'link' ? 'Invite Link Copied' : 'Copy Link'}
                 </button>
@@ -443,12 +437,12 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   type="button"
                   data-testid="invite-copy-code"
                   onClick={() => handleCopy(roomCode, 'code')}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#261E18] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedType === 'code' ? (
-                    <Check className="w-3.5 h-3.5 text-[#365B40]" />
+                    <Check className="w-3.5 h-3.5 text-[#1E6B42]" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-[#D95732]" />
+                    <Copy className="w-3.5 h-3.5 text-[#8E6520]" />
                   )}
                   {copiedType === 'code' ? 'Code Copied' : `Copy Code (${roomCode})`}
                 </button>
@@ -459,7 +453,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   <button
                     type="button"
                     onClick={onOnlineRevokeInvite}
-                    className="min-h-[36px] px-3 py-1 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#5C4E41] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[36px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#4A3E32] inline-flex items-center gap-1.5 cursor-pointer"
                     title="Revoke old invite link and create a new one"
                   >
                     <ShieldOff className="w-3.5 h-3.5" />
@@ -469,7 +463,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   <button
                     type="button"
                     onClick={onOnlineRegenerateCode}
-                    className="min-h-[36px] px-3 py-1 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#5C4E41] hover:border-[#D95732] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[36px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#4A3E32] inline-flex items-center gap-1.5 cursor-pointer"
                     title="Generate a fresh 6-character room code"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -478,12 +472,12 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 </div>
               )}
             </div>
-          </section>
+          </SkeuoPanel>
         )}
 
         {/* Local Practice vs Bots / Pass-and-Play Difficulty Selector */}
         {!onlineRoom && localConfig && onUpdateLocalConfig && (
-          <section className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-4 sm:p-5 shadow-xs">
+          <SkeuoPanel screws className="p-4 sm:p-5">
             <DifficultySelector
               compact
               value={localConfig.difficulty}
@@ -494,22 +488,22 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 })
               }
             />
-          </section>
+          </SkeuoPanel>
         )}
 
-        {/* Section Heading: Players · X/Y (Matches Screenshot) */}
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-display text-xl font-bold text-[#261E18] tabular-nums">
+        {/* Section Heading: Players · X/Y */}
+        <div className="flex items-baseline justify-between gap-2 px-1">
+          <h2 className="font-display text-xl font-bold text-[#1B4930] tabular-nums">
             Players · {seatsCount}/{isOnline ? capacity : 6}
           </h2>
           {seatsCount >= 2 && (
-            <span className="text-xs font-mono text-[#6E6052] tabular-nums">
+            <span className="text-xs font-mono font-semibold text-[#645748] tabular-nums">
               Deal: {dealingCounts.join(', ')}
             </span>
           )}
         </div>
 
-        {/* Inline Waiting-Lobby Avatar Picker Panel (placed above the seat grid so it stays visible above the sticky footer on mobile & desktop) */}
+        {/* Inline Waiting-Lobby Avatar Picker Panel */}
         {editingAvatarSeatKey &&
           (() => {
             if (onlineRoom && onlineRoom.status === 'waiting') {
@@ -527,16 +521,16 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 <section
                   ref={avatarPickerSectionRef}
                   data-testid="lobby-avatar-picker-panel"
-                  className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-4 sm:p-5 shadow-xs space-y-2.5 scroll-mt-4"
+                  className="rounded-[24px] skeuo-panel p-4 sm:p-5 space-y-2.5 scroll-mt-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-base font-bold text-[#261E18]">
+                    <h3 className="font-display text-base font-bold text-[#1B4930]">
                       Choose Avatar for {yourSeat.name}
                     </h3>
                     <button
                       type="button"
                       onClick={() => setEditingAvatarSeatKey(null)}
-                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#EFE6D8] text-xs font-semibold text-[#3A2E25] hover:text-[#261E18] cursor-pointer"
+                      className="min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] cursor-pointer"
                     >
                       Done
                     </button>
@@ -562,16 +556,16 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 <section
                   ref={avatarPickerSectionRef}
                   data-testid="lobby-avatar-picker-panel"
-                  className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] p-4 sm:p-5 shadow-xs space-y-2.5 scroll-mt-4"
+                  className="rounded-[24px] skeuo-panel p-4 sm:p-5 space-y-2.5 scroll-mt-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-base font-bold text-[#261E18]">
+                    <h3 className="font-display text-base font-bold text-[#1B4930]">
                       Choose Avatar for {target.name}
                     </h3>
                     <button
                       type="button"
                       onClick={() => setEditingAvatarSeatKey(null)}
-                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#EFE6D8] text-xs font-semibold text-[#3A2E25] hover:text-[#261E18] cursor-pointer"
+                      className="min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] cursor-pointer"
                     >
                       Done
                     </button>
@@ -590,7 +584,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
             return null;
           })()}
 
-        {/* 2-Column Beige Seat Cards Grid (Matches Screenshot image_c92f6561.png) */}
+        {/* Tactile Ivory Seat Cards Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
           {onlineRoom
             ? onlineRoom.seats.map((seat) => {
@@ -601,9 +595,11 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 const canRemove = isHumanHost && !isYou;
 
                 return (
-                  <div
+                  <SkeuoPanel
                     key={seat.playerId}
-                    className="relative min-w-0 rounded-3xl bg-[#EFE6D8] border border-[#E2D6C4] px-3.5 sm:px-4 py-5 flex flex-col items-center text-center shadow-xs"
+                    className={`min-w-0 px-3.5 sm:px-4 py-5 flex flex-col items-center text-center ${
+                      isYou ? 'ring-2 ring-[#1E6B42]/40' : ''
+                    }`}
                   >
                     {canRemove && (
                       <button
@@ -611,13 +607,12 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         disabled={isOnlineDisconnected}
                         onClick={() => onOnlineRemoveSeat?.(seat.playerId)}
                         aria-label={`Remove ${seat.name}`}
-                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-[#E3D7C5] hover:bg-[#D8C9B3] flex items-center justify-center text-[#3A2E25] transition-colors cursor-pointer disabled:opacity-50"
+                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full skeuo-btn-silver flex items-center justify-center text-[#3A3025] cursor-pointer disabled:opacity-50"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     )}
 
-                    {/* Avatar Circle (12 approved characters for both human and bot players) */}
                     <PlayerAvatar
                       name={seat.name}
                       type={seat.type}
@@ -629,11 +624,11 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       disconnected={!seat.connected && seat.type === 'human'}
                     />
 
-                    <div className="mt-3 font-bold text-sm sm:text-base text-[#261E18] truncate w-full">
+                    <div className="mt-3 font-display font-bold text-sm sm:text-base text-[#231D17] truncate w-full">
                       {seat.name}
                     </div>
 
-                    <div className="mt-0.5 text-xs text-[#736456]">
+                    <div className="mt-0.5 text-xs font-medium text-[#645748]">
                       {isYou && isHost
                         ? 'You · Host'
                         : isYou
@@ -661,7 +656,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                             prev === seat.playerId ? null : seat.playerId
                           )
                         }
-                        className="mt-2 min-h-[34px] px-3 py-1 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#3A2E25] hover:border-[#D95732] transition-colors cursor-pointer disabled:opacity-50"
+                        className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] cursor-pointer disabled:opacity-50"
                       >
                         {editingAvatarSeatKey === seat.playerId ? 'Close' : 'Change Avatar'}
                       </button>
@@ -674,29 +669,31 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         aria-label={`Make ${seat.name} host`}
                         disabled={isOnlineDisconnected}
                         onClick={() => setConfirmHostTargetId(seat.playerId)}
-                        className="mt-2.5 min-h-[34px] px-3 py-1 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#3A2E25] hover:border-[#D95732] hover:text-[#261E18] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="mt-2 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#2D251C] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <Crown className="w-3.5 h-3.5 text-[#D95732]" aria-hidden="true" />
+                        <Crown className="w-3.5 h-3.5 text-[#A47A2A]" aria-hidden="true" />
                         Make Host
                       </button>
                     )}
-                  </div>
+                  </SkeuoPanel>
                 );
               })
             : localConfig?.players.map((player, index) => {
                 const isHost = index === 0;
                 const seatKey = `local:${index}`;
                 return (
-                  <div
+                  <SkeuoPanel
                     key={player.id}
-                    className="relative rounded-3xl bg-[#EFE6D8] border border-[#E2D6C4] px-3.5 py-5 flex flex-col items-center text-center shadow-xs"
+                    className={`px-3.5 py-5 flex flex-col items-center text-center ${
+                      isHost ? 'ring-2 ring-[#1E6B42]/40' : ''
+                    }`}
                   >
                     {!isHost && localConfig.players.length > 2 && (
                       <button
                         type="button"
                         onClick={() => removeLocalSeat(index)}
                         aria-label={`Remove ${player.name}`}
-                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-[#E3D7C5] hover:bg-[#D8C9B3] flex items-center justify-center text-[#3A2E25] transition-colors cursor-pointer"
+                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full skeuo-btn-silver flex items-center justify-center text-[#3A3025] cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -718,12 +715,12 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       value={player.name}
                       onChange={(e) => updateLocalPlayer(index, { name: e.target.value })}
                       aria-label={`Seat ${index + 1} name`}
-                      className="mt-3 w-full text-center bg-transparent font-bold text-sm sm:text-base text-[#261E18] border-b border-transparent focus:border-[#D95732] focus:outline-none truncate"
+                      className="mt-3 w-full text-center bg-transparent font-display font-bold text-sm sm:text-base text-[#231D17] border-b border-transparent focus:border-[#1E6B42] focus:outline-none truncate"
                     />
 
                     {isHost ? (
                       <span
-                        className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-[#5C4E41]"
+                        className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-[#1B5B39]"
                         title="Seat 1 always remains your human seat in Local Mode"
                       >
                         <User className="w-3 h-3" />
@@ -737,7 +734,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                             type: player.type === 'human' ? 'bot' : 'human',
                           })
                         }
-                        className="mt-1.5 inline-flex items-center gap-1 text-xs text-[#6E6052] hover:text-[#D95732] cursor-pointer"
+                        className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-[#645748] hover:text-[#1E6B42] cursor-pointer"
                         title="Tap to switch Human / Bot"
                       >
                         {player.type === 'human' ? (
@@ -761,16 +758,16 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         onClick={() =>
                           setEditingAvatarSeatKey((prev) => (prev === seatKey ? null : seatKey))
                         }
-                        className="mt-2 min-h-[34px] px-3 py-1 rounded-lg bg-[#FAF5ED] border border-[#D8CBB8] text-xs font-semibold text-[#3A2E25] hover:border-[#D95732] transition-colors cursor-pointer"
+                        className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] cursor-pointer"
                       >
                         {editingAvatarSeatKey === seatKey ? 'Close' : 'Change Avatar'}
                       </button>
                     )}
-                  </div>
+                  </SkeuoPanel>
                 );
               })}
 
-          {/* Dashed Empty Seat Slots (Matches Screenshot) */}
+          {/* Recessed Dashed Empty Seat Slots */}
           {Array.from({ length: emptySlotsCount }).map((_, idx) => (
             <button
               key={`empty-${idx}`}
@@ -783,34 +780,36 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   : addLocalSeat
               }
               disabled={isOnline && (!isHumanHost || isOnlineDisconnected)}
-              className="min-h-[144px] min-w-0 rounded-3xl border-2 border-dashed border-[#D6C8B4] bg-[#FAF5ED]/60 flex flex-col items-center justify-center gap-1.5 text-[#8A7B6B] hover:border-[#D95732] hover:text-[#D95732] transition-colors disabled:opacity-65 disabled:cursor-default cursor-pointer px-3"
+              className="min-h-[156px] min-w-0 rounded-[26px] border-2 border-dashed border-[#CBBCA5] bg-[#F5EFE3]/65 flex flex-col items-center justify-center gap-1.5 text-[#756756] hover:border-[#1E6B42] hover:text-[#1E6B42] transition-colors disabled:opacity-65 disabled:cursor-default cursor-pointer px-3"
             >
               {(isOnline ? isHumanHost : true) ? (
                 <>
-                  <Plus className="w-5 h-5" />
-                  <span className="text-xs font-semibold">
+                  <span className="w-10 h-10 rounded-full skeuo-btn-silver flex items-center justify-center">
+                    <Plus className="w-5 h-5" />
+                  </span>
+                  <span className="text-xs font-bold mt-1">
                     {isOnline
                       ? `Add ${DIFFICULTY_META[onlineRoom?.difficulty ?? 'easy'].label} Bot`
                       : 'Add Player'}
                   </span>
                 </>
               ) : (
-                <span className="text-xs font-medium">Open Seat</span>
+                <span className="text-xs font-semibold">Open Seat</span>
               )}
             </button>
           ))}
         </div>
       </main>
 
-      {/* Bottom Sticky Action Footer (Matches Screenshot) */}
-      <div className="fixed inset-x-0 bottom-0 z-20 bg-[#FAF5ED]/95 backdrop-blur-xs border-t border-[#E4D8C6] px-4 py-3.5">
+      {/* Bottom Sticky Brushed Action Footer */}
+      <div className="fixed inset-x-0 bottom-0 z-20 skeuo-topbar border-x-0 border-b-0 rounded-none px-4 py-3.5">
         <div className="w-full max-w-3xl mx-auto flex items-center gap-2.5 sm:gap-3">
           {isOnline && isHumanHost && (
             <button
               type="button"
               disabled={isOnlineDisconnected}
               onClick={onOnlineCancelRoom}
-              className="min-h-[52px] px-4 rounded-full bg-[#EFE6D8] text-[#7D2915] font-semibold text-sm hover:bg-[#F5DCD5] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+              className="min-h-[52px] px-4 rounded-2xl skeuo-btn-ivory text-[#8D2418] font-bold text-sm cursor-pointer shrink-0 disabled:opacity-50"
             >
               Cancel
             </button>
@@ -821,7 +820,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
               type="button"
               disabled={!canStartOnline}
               onClick={onOnlineStartGame}
-              className="flex-1 min-h-[54px] px-5 sm:px-6 rounded-full btn-orange-3d font-bold text-base sm:text-lg flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 min-h-[54px] px-5 sm:px-6 rounded-[18px] skeuo-btn-emerald font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             >
               <Play className="w-5 h-5 fill-current shrink-0" />
               {isOnlineDisconnected
@@ -843,7 +842,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   onStartLocalGame?.(localValidation.config);
                 }
               }}
-              className="flex-1 min-h-[54px] px-6 rounded-full btn-orange-3d font-bold text-lg flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 min-h-[54px] px-6 rounded-[18px] skeuo-btn-emerald font-display font-bold text-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             >
               <Play className="w-5 h-5 fill-current" />
               Start Game

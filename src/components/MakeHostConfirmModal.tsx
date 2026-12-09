@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Crown, X } from 'lucide-react';
 import { PlayerAvatar } from './BotAvatar';
+import { SkeuoPanel } from './SkeuoUI';
 import type { RoomSeat } from '../server/roomTypes';
 
 interface MakeHostConfirmModalProps {
@@ -33,19 +34,19 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
       aria-modal="true"
       aria-labelledby="make-host-modal-title"
       data-testid="make-host-confirm-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#18120C]/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#18120C]/60 backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onCancel();
         }
       }}
     >
-      <div className="relative w-full max-w-sm rounded-3xl bg-[#FAF5ED] border border-[#DDD1BE] shadow-2xl p-5 sm:p-6 space-y-4">
+      <SkeuoPanel screws className="relative w-full max-w-sm p-5 sm:p-6 space-y-4">
         <button
           type="button"
           onClick={onCancel}
           aria-label="Close confirmation"
-          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-[#EFE6D8] hover:bg-[#E4D7C4] flex items-center justify-center text-[#3A2E25] transition-colors cursor-pointer"
+          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full skeuo-btn-silver flex items-center justify-center text-[#282119] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -62,14 +63,14 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
               size="lg"
               animated={false}
             />
-            <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#FFF6E0] border border-[#E5B84B] flex items-center justify-center shadow-xs">
-              <Crown className="w-3.5 h-3.5 text-[#D95732]" aria-hidden="true" />
+            <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full skeuo-btn-brass flex items-center justify-center">
+              <Crown className="w-3.5 h-3.5 text-[#3A2706]" aria-hidden="true" />
             </span>
           </div>
 
           <h2
             id="make-host-modal-title"
-            className="font-display text-xl font-bold text-[#261E18]"
+            className="font-display text-xl font-bold text-[#282119]"
           >
             Transfer Host to {targetSeat.name}?
           </h2>
@@ -85,7 +86,7 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
             type="button"
             data-testid="make-host-cancel"
             onClick={onCancel}
-            className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#EFE6D8] hover:bg-[#E4D7C4] text-sm font-semibold text-[#3A2E25] transition-colors cursor-pointer"
+            className="flex-1 min-h-[44px] px-4 rounded-xl skeuo-btn-ivory text-sm font-semibold text-[#282119] cursor-pointer"
           >
             Cancel
           </button>
@@ -93,13 +94,13 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
             type="button"
             data-testid="make-host-confirm"
             onClick={() => onConfirm(targetSeat.playerId)}
-            className="flex-1 min-h-[44px] px-4 rounded-xl btn-orange-3d text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="flex-1 min-h-[44px] px-4 rounded-xl skeuo-btn-emerald text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Crown className="w-4 h-4" aria-hidden="true" />
             Make Host
           </button>
         </div>
-      </div>
+      </SkeuoPanel>
     </div>
   );
 };

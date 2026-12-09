@@ -28,7 +28,7 @@ export const ProfileAccordionSection: React.FC<ProfileAccordionSectionProps> = (
   icon,
   summary,
   count,
-  countClassName = 'text-[#6E6052]',
+  countClassName = 'text-[#635648]',
   isExpanded,
   onToggle,
   testId,
@@ -41,7 +41,7 @@ export const ProfileAccordionSection: React.FC<ProfileAccordionSectionProps> = (
     <section
       data-testid={testId}
       data-expanded={isExpanded ? 'true' : 'false'}
-      className="rounded-3xl bg-[#F4ECE0] border border-[#E2D6C4] shadow-xs overflow-hidden transition-colors"
+      className="rounded-[24px] skeuo-panel overflow-hidden transition-colors"
     >
       <h2 className="m-0">
         <button
@@ -51,11 +51,13 @@ export const ProfileAccordionSection: React.FC<ProfileAccordionSectionProps> = (
           aria-expanded={isExpanded}
           aria-controls={panelId}
           onClick={onToggle}
-          className="w-full min-h-[54px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#EFE6D8]/70 active:bg-[#EBE0CE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D95732]"
+          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#EFE7D8]/60 active:bg-[#E7DEC9] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F613E]"
         >
           <span className="flex items-center gap-2.5 min-w-0">
-            <span className="shrink-0">{icon}</span>
-            <span className="font-display text-base sm:text-lg font-bold text-[#261E18] truncate">
+            <span className="w-8 h-8 rounded-full skeuo-btn-silver inline-flex items-center justify-center shrink-0">
+              {icon}
+            </span>
+            <span className="font-display text-base sm:text-lg font-bold text-[#282119] truncate">
               {title}
             </span>
             {typeof count === 'number' && (
@@ -69,14 +71,14 @@ export const ProfileAccordionSection: React.FC<ProfileAccordionSectionProps> = (
 
           <span className="flex items-center gap-2.5 shrink-0">
             {summary && (
-              <span className="hidden sm:inline-flex items-center text-[11px] font-mono font-semibold text-[#6E6052] tabular-nums">
+              <span className="hidden sm:inline-flex items-center text-[11px] font-mono font-semibold text-[#635648] tabular-nums">
                 {summary}
               </span>
             )}
             <ChevronDown
               aria-hidden="true"
               className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
-                isExpanded ? 'rotate-180 text-[#D95732]' : 'text-[#6E6052]'
+                isExpanded ? 'rotate-180 text-[#1B4930]' : 'text-[#635648]'
               }`}
             />
           </span>
@@ -96,7 +98,7 @@ export const ProfileAccordionSection: React.FC<ProfileAccordionSectionProps> = (
             transition={{ duration: 0.2, ease: 'easeInOut' }}
             className="overflow-hidden"
           >
-            <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-1 border-t border-[#E6DAC7]">
+            <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-1 border-t border-[#E3D8C5]">
               {children}
             </div>
           </motion.div>
@@ -127,7 +129,7 @@ export const ProfilePaginatedHistoryList: React.FC<ProfilePaginatedHistoryListPr
 
   if (slice.totalCount === 0) {
     return (
-      <div className="mt-2.5 rounded-2xl bg-[#FAF5ED] border border-dashed border-[#D8CBB8] px-4 py-5 text-center text-xs text-[#6E6052]">
+      <div className="mt-2.5 rounded-2xl skeuo-recessed border border-dashed border-[#C7BA9F] px-4 py-5 text-center text-xs text-[#635648]">
         {emptyMessage}
       </div>
     );
@@ -138,7 +140,7 @@ export const ProfilePaginatedHistoryList: React.FC<ProfilePaginatedHistoryListPr
       {slice.totalCount > HISTORY_PAGE_SIZE && (
         <div
           data-testid={`history-count-${sectionId}`}
-          className="text-[11px] font-medium text-[#6E6052] tabular-nums"
+          className="text-[11px] font-medium text-[#635648] tabular-nums"
         >
           Showing latest {slice.visibleCount} of {slice.totalCount} games
         </div>
@@ -152,12 +154,12 @@ export const ProfilePaginatedHistoryList: React.FC<ProfilePaginatedHistoryListPr
             type="button"
             data-testid={`load-more-${sectionId}`}
             onClick={onLoadMore}
-            className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-xl bg-[#FAF5ED] border border-[#D8CBB8] hover:border-[#D95732] hover:bg-[#EFE6D8] text-xs font-bold text-[#261E18] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#282119] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <span>
               Load More ({slice.nextBatchCount} more · {slice.remainingCount} remaining)
             </span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#D95732]" aria-hidden="true" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#1B4930]" aria-hidden="true" />
           </button>
         </div>
       )}

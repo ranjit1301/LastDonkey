@@ -31,20 +31,20 @@ const GESTURE_ANIMATION: Record<
 };
 
 const TONE_BUBBLE_CLASSES: Record<'neutral' | 'correct' | 'wrong', string> = {
-  neutral: 'bg-[#FAF5ED] border-[#E4D6C0] text-[#261E18]',
-  correct: 'bg-[#EEF8F1] border-[#86C99B] text-[#143D23]',
-  wrong: 'bg-[#FFF5EC] border-[#F0A47E] text-[#6B240E]',
+  neutral: 'skeuo-panel text-[#282119]',
+  correct: 'bg-[#EEF7F1] border-2 border-[#7EC197] text-[#143D23] shadow-[0_8px_22px_rgba(32,54,36,0.14)]',
+  wrong: 'bg-[#FDF4EC] border-2 border-[#E2A17E] text-[#6B240E] shadow-[0_8px_22px_rgba(68,36,18,0.14)]',
 };
 
 const TONE_BADGE_CLASSES: Record<'neutral' | 'correct' | 'wrong', string> = {
-  neutral: 'text-[#1D4E32]',
-  correct: 'text-[#15803D]',
-  wrong: 'text-[#C2410C]',
+  neutral: 'text-[#1B4930]',
+  correct: 'text-[#156C3A]',
+  wrong: 'text-[#B53D15]',
 };
 
 /**
  * Animated Foxy mascot portrait (original orange fox with green scarf)
- * paired with an expressive speech bubble. Uses GPU-composited transforms only
+ * paired with a warm ivory skeuomorphic speech card. Uses GPU-composited transforms
  * and pointer-events-none so it never blocks cards or buttons.
  */
 export const FoxyMascot: React.FC<FoxyMascotProps> = ({
@@ -69,12 +69,12 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
       data-foxy-expression={expression}
       data-foxy-gesture={gesture}
     >
-      {/* Foxy Portrait Avatar with Gesture Motion & Speaking Glow */}
+      {/* Foxy Portrait Avatar with Metallic Enamel Bezel & Speaking Glow */}
       <div className="relative shrink-0">
         {isSpeaking && (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-1.5 rounded-[26px] border-2 border-[#F5C954] opacity-75 animate-pulse"
+            className="pointer-events-none absolute -inset-1.5 rounded-[24px] border-2 border-[#C79A3E] opacity-80 animate-pulse"
           />
         )}
         <motion.div
@@ -90,40 +90,42 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
               : { y: 0, rotate: 0, scale: 1 }
           }
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-          className="relative w-16 h-16 sm:w-22 sm:h-22 rounded-[20px] overflow-hidden ring-2 ring-[#F5C954]/85 shadow-[0_10px_24px_rgba(0,0,0,0.35)] bg-[#0F4A32]"
+          className="relative w-16 h-16 sm:w-22 sm:h-22 rounded-[20px] p-[2.5px] bg-gradient-to-br from-[#F2DFAA] via-[#C69C43] to-[#8F6B20] shadow-[0_8px_20px_rgba(42,32,18,0.25)]"
         >
-          <img
-            src={poseUrl}
-            alt={`Foxy the fox mascot (${expression})`}
-            decoding="async"
-            draggable={false}
-            className="w-full h-full object-cover select-none"
-          />
+          <div className="w-full h-full rounded-[17px] overflow-hidden bg-[#154A2F] ring-1 ring-white/50">
+            <img
+              src={poseUrl}
+              alt={`Foxy the fox mascot (${expression})`}
+              decoding="async"
+              draggable={false}
+              className="w-full h-full object-cover select-none"
+            />
+          </div>
         </motion.div>
         <div className="mt-1 text-center">
-          <span className="text-[11px] font-bold tracking-wide text-[#F7DC88]">
+          <span className="inline-block px-2 py-0.5 rounded-full skeuo-card-inset text-[10px] font-bold tracking-wide text-[#1B4930]">
             {nameLabel}
           </span>
         </div>
       </div>
 
-      {/* Expressive Speech Bubble */}
+      {/* Expressive Ivory Beveled Speech Card */}
       <motion.div
         key={`bubble-${reactionKey}`}
         initial={animated ? { opacity: 0.82, y: 4, scale: 0.98 } : false}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-        className={`relative flex-1 min-w-0 rounded-2xl border-2 px-3.5 py-3 sm:px-4 sm:py-3.5 shadow-[0_10px_28px_rgba(0,0,0,0.28)] ${TONE_BUBBLE_CLASSES[tone]}`}
+        className={`relative flex-1 min-w-0 rounded-[22px] px-3.5 py-3 sm:px-4 sm:py-3.5 ${TONE_BUBBLE_CLASSES[tone]}`}
       >
         {/* Left speech pointer */}
         <span
           aria-hidden="true"
           className={`pointer-events-none hidden sm:block absolute -left-2 top-6 w-3.5 h-3.5 rotate-45 border-l-2 border-b-2 ${
             tone === 'correct'
-              ? 'bg-[#EEF8F1] border-[#86C99B]'
+              ? 'bg-[#EEF7F1] border-[#7EC197]'
               : tone === 'wrong'
-                ? 'bg-[#FFF5EC] border-[#F0A47E]'
-                : 'bg-[#FAF5ED] border-[#E4D6C0]'
+                ? 'bg-[#FDF4EC] border-[#E2A17E]'
+                : 'bg-[#F8F3E8] border-[#D6C9B3]'
           }`}
         />
 

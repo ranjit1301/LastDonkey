@@ -39,6 +39,7 @@ import {
 import { MediumAssistBar } from '../components/MediumAssistBar';
 import { PlayerHandTray } from '../components/PlayerHandTray';
 import { PlayingCard } from '../components/PlayingCard';
+import { AnalogCountdownTimer } from '../components/SkeuoUI';
 import { TrickOutcomeNotification } from '../components/TrickOutcomeNotification';
 import {
   CALM_FACIAL_STATE,
@@ -957,19 +958,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     [opponents]
   );
 
+  const effectiveTurnTotalSeconds = isOnline
+    ? onlineRoom?.turnTimerSeconds || 20
+    : settings.turnTimerSeconds || 20;
+
   return (
     <div
       data-testid="card-table-viewport"
-      className="h-[100dvh] max-h-[100dvh] flex flex-col felt-surface overflow-hidden overscroll-none"
+      className="h-[100dvh] max-h-[100dvh] flex flex-col skeuo-canvas overflow-hidden overscroll-none"
     >
-      {/* Top Wooden/Forest Header Bar */}
+      {/* Top Brushed Silver-Linen Header Bar */}
       <header
-        className={`shrink-0 walnut-rail px-2.5 sm:px-5 pt-[max(0.375rem,env(safe-area-inset-top))] ${
+        className={`shrink-0 walnut-rail px-2 sm:px-5 pt-[max(0.3rem,env(safe-area-inset-top))] ${
           mobileLayout.density === 'ultra' ? 'pb-1' : 'pb-1.5'
-        } sm:py-2 [@media(max-height:500px)]:py-1 flex items-center justify-between gap-1.5 sm:gap-2 z-20`}
+        } sm:py-1.5 [@media(max-height:500px)]:py-1 flex items-center justify-between gap-1.5 sm:gap-2 z-30`}
       >
-        {/* Left: Exit Button (Disabled Mid-Trick per Section 10) + Room Code */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+        {/* Left: Exit Button (Disabled Mid-Trick) + Room Code Plaque + Difficulty Badge */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             disabled={!exitAllowedNow}
@@ -980,43 +985,43 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 ? 'Exit game between tricks'
                 : 'Wait for the current trick to finish before exiting'
             }
-            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+            className={`w-9 h-9 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 ${
               exitAllowedNow
-                ? 'bg-[#214D2F] text-[#F5F2E8] hover:bg-[#2C643E] cursor-pointer'
-                : 'bg-[#173621] text-[#6B8B74] opacity-55 cursor-not-allowed'
+                ? 'skeuo-btn-silver text-[#2B231B] cursor-pointer'
+                : 'skeuo-recessed text-[#9A8C7B] opacity-60 cursor-not-allowed'
             }`}
           >
             <LogOut className="w-4 h-4" aria-hidden="true" />
           </button>
 
-          <span className="font-mono font-bold tracking-[0.1em] sm:tracking-[0.14em] text-xs sm:text-base text-[#F5F2E8] whitespace-nowrap truncate">
+          <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed font-mono font-bold tracking-[0.08em] sm:tracking-[0.12em] text-[11px] sm:text-xs text-[#1B4930] whitespace-nowrap shrink-0">
             {roomCode}
           </span>
 
           <span
-            className={`hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide border whitespace-nowrap ${
+            className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tracking-wide border whitespace-nowrap ${
               difficulty === 'easy'
-                ? 'bg-[#1D5631] text-[#D2F5DD] border-[#6EE7B7]/30'
+                ? 'bg-[#ECF8F0] text-[#154A2C] border-[#8EC8A3]'
                 : difficulty === 'medium'
-                  ? 'bg-[#4E380B] text-[#FDE68A] border-[#F0B429]/35'
-                  : 'bg-[#571F17] text-[#FED7D2] border-[#F87171]/35'
+                  ? 'bg-[#FFF5DF] text-[#7D4F09] border-[#DFBC69]'
+                  : 'bg-[#FFF0EC] text-[#8E2014] border-[#DC8F80]'
             }`}
           >
             {DIFFICULTY_META[difficulty].label}
           </span>
         </div>
 
-        {/* Center/Right: Easy Mobile Discards Toggle + Out Count Pill + Utility Icons */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        {/* Center/Right: Easy Mobile Discards Toggle + Out Count Pill + Brushed Silver Utility Icons */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {difficulty === 'easy' && (
             <button
               type="button"
               onClick={() => setDiscardDrawerOpen(true)}
               aria-label={`Open discarded cards tracker (${gameState.removedCards.length} discarded)`}
-              className="lg:hidden min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-full bg-[#1C4D2D] hover:bg-[#246038] border border-[#F0B429]/45 text-[11px] sm:text-xs font-semibold text-[#FDF3D1] inline-flex items-center gap-1 cursor-pointer tabular-nums"
+              className="lg:hidden min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full skeuo-btn-ivory text-[11px] font-bold text-[#231D17] inline-flex items-center gap-1 cursor-pointer tabular-nums whitespace-nowrap"
             >
-              <Layers className="w-3.5 h-3.5 text-[#F0B429] shrink-0" aria-hidden="true" />
-              <span className="hidden min-[360px]:inline">Discards:</span>
+              <Layers className="w-3.5 h-3.5 text-[#1E6B42] shrink-0" aria-hidden="true" />
+              <span className="hidden min-[380px]:inline">Out:</span>
               <span>{gameState.removedCards.length}</span>
             </button>
           )}
@@ -1025,9 +1030,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             <div
               className={`${
                 difficulty === 'easy' ? 'hidden lg:inline-flex' : 'inline-flex'
-              } px-2.5 sm:px-3 py-1.5 rounded-full bg-[#13331E] border border-white/10 text-xs font-semibold text-[#E8F2EB] items-center gap-1.5 tabular-nums`}
+              } px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed text-[11px] sm:text-xs font-bold text-[#2D251C] items-center gap-1.5 tabular-nums whitespace-nowrap`}
             >
-              <Trash2 className="w-3.5 h-3.5 text-[#F0B429]" aria-hidden="true" />
+              <Trash2 className="w-3.5 h-3.5 text-[#8E6520]" aria-hidden="true" />
               <span>Out: {gameState.removedCards.length}</span>
             </div>
           )}
@@ -1038,10 +1043,10 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               onClick={onToggleOpenHands}
               aria-label="Toggle open hands testing"
               aria-pressed={settings.openHandsTesting}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+              className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
                 settings.openHandsTesting
-                  ? 'bg-[#F0B429] text-[#1D160B]'
-                  : 'bg-[#13331E] text-[#D8E8DD] hover:text-white'
+                  ? 'skeuo-btn-brass text-[#3A280A]'
+                  : 'skeuo-btn-silver text-[#2B231B]'
               }`}
             >
               {settings.openHandsTesting ? (
@@ -1092,12 +1097,12 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             onClick={onToggleSound}
             aria-label={settings.soundEnabled ? 'Mute sound' : 'Unmute sound'}
             aria-pressed={settings.soundEnabled}
-            className="w-9 h-9 rounded-full bg-[#13331E] text-[#D8E8DD] hover:text-white flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] flex items-center justify-center cursor-pointer"
           >
             {settings.soundEnabled ? (
               <Volume2 className="w-4 h-4" aria-hidden="true" />
             ) : (
-              <VolumeX className="w-4 h-4 opacity-60" aria-hidden="true" />
+              <VolumeX className="w-4 h-4 opacity-55" aria-hidden="true" />
             )}
           </button>
 
@@ -1105,7 +1110,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             type="button"
             onClick={onOpenRules}
             aria-label="How to play"
-            className="w-9 h-9 rounded-full bg-[#13331E] text-[#D8E8DD] hover:text-white flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] flex items-center justify-center cursor-pointer"
           >
             <BookOpen className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -1114,14 +1119,14 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             type="button"
             onClick={onOpenSettings}
             aria-label="Settings"
-            className="w-9 h-9 rounded-full bg-[#13331E] text-[#D8E8DD] hover:text-white flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] flex items-center justify-center cursor-pointer"
           >
             <Settings className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      {/* Connection Status Banner (Connecting / Reconnecting / Failed) */}
+      {/* Connection Status Banner */}
       {isOnline && connectionInfo.status !== 'connected' && (
         <ConnectionBanner
           connectionInfo={connectionInfo}
@@ -1134,23 +1139,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Pending Host Transfer Request in-game */}
       {onlineRoom?.pendingHostTransfer &&
         onlineRoom.pendingHostTransfer.toPlayerId === onlineRoom.yourPlayerId && (
-          <div className="bg-[#F0B429] text-[#1F170A] px-4 py-2 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-center gap-3 z-20">
+          <div className="bg-[#FFF4DA] border-b border-[#D8B256] text-[#3A280A] px-4 py-1.5 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-center gap-3 z-20 shadow-xs">
             <span>
-              {onlineRoom.pendingHostTransfer.fromPlayerName} wants to transfer Host ownership to
-              you.
+              <strong>{onlineRoom.pendingHostTransfer.fromPlayerName}</strong> wants to transfer
+              Host ownership to you.
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => onOnlineRespondHostTransfer?.(true)}
-                className="px-3 py-1 rounded-lg bg-[#1E5631] text-white text-xs font-bold cursor-pointer"
+                className="px-3 py-1 rounded-lg skeuo-btn-emerald text-xs font-bold cursor-pointer"
               >
                 Accept
               </button>
               <button
                 type="button"
                 onClick={() => onOnlineRespondHostTransfer?.(false)}
-                className="px-3 py-1 rounded-lg bg-black/15 text-[#1F170A] text-xs font-bold cursor-pointer"
+                className="px-3 py-1 rounded-lg skeuo-btn-ivory text-[#231D17] text-xs font-bold cursor-pointer"
               >
                 Decline
               </button>
@@ -1158,588 +1163,608 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           </div>
         )}
 
-      {/* Body Wrapper: Table Felt + Desktop Easy Mode Discarded-Card Sidebar */}
+      {/* Body Wrapper: Ivory Surround + Framed Emerald Table Well + Desktop Easy Sidebar */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Main Table Felt Body */}
-        <main className="flex-1 min-w-0 min-h-0 relative flex flex-col justify-between gap-1 sm:gap-2 px-2 sm:px-6 pt-1 sm:pt-2 pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:pb-2 overflow-x-hidden overflow-y-auto">
-        {/* MEDIUM MODE ONLY: Exact Remaining Suit Counts + Occasional Unobtrusive Hint */}
-        {difficulty === 'medium' && (
-          <MediumAssistBar removedCards={gameState.removedCards} hint={mediumHint} />
-        )}
+        {/* Main Table Body */}
+        <main className="flex-1 min-w-0 min-h-0 relative flex flex-col justify-between gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 pb-[max(0.35rem,env(safe-area-inset-bottom))] sm:pb-2 overflow-x-hidden overflow-y-auto">
+          {/* MEDIUM MODE ONLY: Exact Remaining Suit Counts + Occasional Unobtrusive Hint */}
+          {difficulty === 'medium' && (
+            <MediumAssistBar removedCards={gameState.removedCards} hint={mediumHint} />
+          )}
 
-        {/* ORIGINAL TOP OPPONENTS ROW: Flat horizontal opponent seats with fictional bot caricature avatars */}
-        <section
-          aria-label="Opponents"
-          data-testid="original-opponents-row"
-          className="relative z-10 shrink-0 w-full max-w-5xl mx-auto"
-        >
-          <div className={mobileLayout.opponentContainerClass}>
-            {opponents.map((opp) => {
-              const isTurn =
-                gameState.phase === 'playing' && gameState.currentTurnPlayerId === opp.id;
-              const hasPlayedThisTrick = gameState.currentTrick.plays.some(
-                (tp) => tp.playerId === opp.id
-              );
-              const facialState = getPlayerFacialState(opp);
-              const penaltyDelta = getPlayerPenaltyDelta(opp.id);
-              const isPenalizedHighlight =
-                animationsActive &&
-                failedOutcome?.collectorId === opp.id &&
-                failedAnimStage !== 'idle';
-              const isCutterTaunt = activeRangVapasReaction?.cutterId === opp.id;
-              const oppEmojiReaction = activeEmojiBySeatId.get(opp.id) ?? null;
-
-              const compactMobilePadding = mobileLayout.isDenseMobileOpponents
-                ? 'px-1 py-1 sm:px-3.5 sm:py-2.5'
-                : 'px-1.5 py-1.5 sm:px-3.5 sm:py-2.5';
-
-              return (
-                <div
-                  key={opp.id}
-                  data-player-seat-id={opp.id}
-                  data-active-seat={isTurn ? 'true' : 'false'}
-                  className={`relative rounded-xl sm:rounded-2xl ${compactMobilePadding} flex flex-col items-center text-center transition-all border ${mobileLayout.opponentCardClass} ${
-                    isPenalizedHighlight
-                      ? 'bg-[#451717]/95 border-[#F87171] shadow-[0_0_20px_rgba(248,113,113,0.42)]'
-                      : isCutterTaunt
-                        ? 'bg-[#3A280A]/95 border-[#F5C954] shadow-[0_0_20px_rgba(245,201,84,0.46)]'
-                        : isTurn
-                          ? 'bg-[#1A4E2C]/96 border-[#F5C954] shadow-[0_0_18px_rgba(245,201,84,0.34)]'
-                          : opp.finished
-                            ? 'bg-[#123820]/75 border-[#86EFAC]/30 opacity-85'
-                            : opp.removed
-                              ? 'bg-[#2C1A1A]/75 border-[#F87171]/25 opacity-65'
-                              : 'bg-[#154124]/92 border-white/14'
-                  }`}
-                >
-                  <AnimatePresence>
-                    {oppEmojiReaction && (
-                      <EmojiReactionBubble
-                        key={oppEmojiReaction.id}
-                        reaction={oppEmojiReaction}
-                        placement="bottom"
-                        animated={animationsActive}
-                      />
-                    )}
-                  </AnimatePresence>
-
-                  <PlayerAvatar
-                    name={opp.name}
-                    type={opp.type}
-                    avatarColor={opp.avatarColor}
-                    avatarId={opp.avatarId ?? opp.botAvatarId}
-                    botAvatarId={opp.botAvatarId}
-                    playerId={opp.id}
-                    size={mobileLayout.opponentAvatarSize}
-                    expression={facialState.expression}
-                    expressionIntensity={facialState.intensity}
-                    failStreak={facialState.consecutiveFailStreak}
-                    reliefFrame={getPlayerReliefFrame(opp)}
-                    tauntVariant={isCutterTaunt ? activeRangVapasReaction?.variant ?? null : null}
-                    tauntCaption={isCutterTaunt ? activeRangVapasReaction?.caption ?? null : null}
-                    isSpeaking={speakingPlayerIds.has(opp.id)}
-                    showHumanFace
-                    activeTurn={isTurn}
-                    disconnected={!opp.connected && opp.type === 'human' && !opp.finished}
-                    penaltyDelta={penaltyDelta}
-                    animated={animationsActive}
-                  />
-
-                  <div
-                    className={`${
-                      mobileLayout.isDenseMobileOpponents
-                        ? 'mt-1 text-[10px] sm:mt-1.5 sm:text-sm'
-                        : 'mt-1 sm:mt-1.5 text-xs sm:text-sm'
-                    } w-full font-bold text-white truncate leading-tight`}
-                    title={opp.name}
-                  >
-                    {opp.name}
-                  </div>
-
-                  <div
-                    className={`mt-0.5 ${
-                      mobileLayout.isDenseMobileOpponents
-                        ? 'text-[10px] sm:text-xs flex-nowrap sm:flex-wrap'
-                        : 'text-[11px] sm:text-xs flex-wrap'
-                    } text-[#C8DFD0] tabular-nums leading-tight flex items-center justify-center gap-0.5 sm:gap-1 max-w-full overflow-hidden`}
-                  >
-                    {opp.removed ? (
-                      <span className="text-[#FCA5A5] font-semibold truncate">Removed</span>
-                    ) : opp.finished ? (
-                      <span className="text-[#86EFAC] font-semibold truncate">
-                        Safe #{opp.finishOrder}
-                      </span>
-                    ) : (
-                      <>
-                        <span className="font-semibold text-[#E8F5EC] whitespace-nowrap">
-                          {mobileLayout.isDenseMobileOpponents ? (
-                            <>
-                              <span className="sm:hidden">{opp.cardCount}c</span>
-                              <span className="hidden sm:inline">
-                                {opp.cardCount} {opp.cardCount === 1 ? 'card' : 'cards'}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              {opp.cardCount} {opp.cardCount === 1 ? 'card' : 'cards'}
-                            </>
-                          )}
-                        </span>
-                        {!opp.connected && opp.type === 'human' ? (
-                          <span className="inline-flex items-center gap-0.5 text-[#FCA5A5] font-semibold whitespace-nowrap">
-                            <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span>Off</span>
-                          </span>
-                        ) : isTurn ? (
-                          <span
-                            className={`text-[#F5C954] font-bold whitespace-nowrap ${
-                              mobileLayout.isDenseMobileOpponents ? 'hidden sm:inline' : ''
-                            }`}
-                          >
-                            · Turn
-                          </span>
-                        ) : hasPlayedThisTrick ? (
-                          <span
-                            className={`text-[#86EFAC] font-semibold whitespace-nowrap ${
-                              mobileLayout.isDenseMobileOpponents ? 'hidden sm:inline' : ''
-                            }`}
-                          >
-                            · Played
-                          </span>
-                        ) : null}
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ORIGINAL CENTRAL GREEN-FELT PLAYING AREA (No oval border or rearranged seating) */}
-        <section
-          aria-label="Current trick"
-          data-testid="original-center-felt"
-          className="flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 sm:gap-3 py-0.5 sm:py-1 relative z-10"
-        >
-          {/* Led Suit Pill / Leading Cue */}
-          <div className="flex items-center justify-center gap-2 flex-wrap shrink-0">
-            {ledSuit ? (
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF7F0] text-[#1D1B18] px-3 sm:px-3.5 py-0.5 sm:py-1 text-xs sm:text-sm font-bold shadow-[0_6px_16px_rgba(0,0,0,0.28)] border border-black/10">
-                <span className="text-[#5C5347] font-semibold">Suit:</span>
-                <span
-                  className={`text-base sm:text-lg leading-none ${
-                    isRedSuit(ledSuit) ? 'text-[#C81E1E]' : 'text-[#141A21]'
-                  }`}
-                >
-                  {SUIT_SYMBOLS[ledSuit]}
-                </span>
-                <span className="hidden sm:inline text-xs font-bold text-[#261E18]">
-                  {SUIT_NAMES[ledSuit]}
-                </span>
-              </div>
-            ) : (
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#133820]/90 border border-white/15 px-3 sm:px-3.5 py-0.5 sm:py-1 text-xs font-semibold text-[#DCECE1] tabular-nums">
-                <Sparkles className="w-3.5 h-3.5 text-[#F5C954] shrink-0" aria-hidden="true" />
-                <span>
-                  {gameState.isFirstTurnOfGame
-                    ? 'Trick 1 · Play A♠ to lead'
-                    : `Trick ${gameState.currentTrick.trickNumber} · ${
-                        activeTurnPlayer ? `${activeTurnPlayer.name} leads` : 'Open lead'
-                      }`}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Played Cards on Open Green Felt */}
-          <div
-            className={`w-full max-w-4xl flex items-end justify-center ${
-              mobileLayout.playedCardSize === 'xs'
-                ? 'gap-1 sm:gap-3.5 min-h-[72px] sm:min-h-[122px]'
-                : 'gap-1.5 sm:gap-3.5 min-h-[82px] sm:min-h-[122px]'
-            } flex-nowrap sm:flex-wrap px-1`}
+          {/* TOP OPPONENTS ROW: Compact Beveled Seat Plaques with Enamel Avatar Frames */}
+          <section
+            aria-label="Opponents"
+            data-testid="original-opponents-row"
+            className="relative z-20 shrink-0 w-full max-w-5xl mx-auto"
           >
-            {gameState.currentTrick.plays.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-white/18 bg-[#123820]/35 px-4 sm:px-5 py-2.5 sm:py-4 text-xs sm:text-sm text-[#C8DFD0]/85 text-center">
-                {gameState.isFirstTurnOfGame
-                  ? 'Waiting for the Ace of Spades (A♠) to start the match'
-                  : 'Waiting for the first card of this trick'}
-              </div>
-            ) : (
-              gameState.currentTrick.plays.map((play) => {
-                const owner = players.find((p) => p.id === play.playerId);
-                const isHighest = highestLedPlay?.card.id === play.card.id;
-                const isOffSuitCut =
-                  failedOutcome !== null && failedOutcome.offSuitPlay.card.id === play.card.id;
-                const isFailedCard = failedOutcome !== null;
+            <div className={mobileLayout.opponentContainerClass}>
+              {opponents.map((opp) => {
+                const isTurn =
+                  gameState.phase === 'playing' && gameState.currentTurnPlayerId === opp.id;
+                const hasPlayedThisTrick = gameState.currentTrick.plays.some(
+                  (tp) => tp.playerId === opp.id
+                );
+                const facialState = getPlayerFacialState(opp);
+                const penaltyDelta = getPlayerPenaltyDelta(opp.id);
+                const isPenalizedHighlight =
+                  animationsActive &&
+                  failedOutcome?.collectorId === opp.id &&
+                  failedAnimStage !== 'idle';
+                const isCutterTaunt = activeRangVapasReaction?.cutterId === opp.id;
+                const oppEmojiReaction = activeEmojiBySeatId.get(opp.id) ?? null;
+
+                // Use compact horizontal seat plaques on desktop (all 2P–6P) and on mobile for 2P–3P;
+                // use slim vertical compact plaques on mobile for 4P–6P so 3–5 seats fit cleanly in 1 flat row.
+                const isHorizontalOnMobile = opponents.length <= 2;
+                const seatDirectionClass = isHorizontalOnMobile
+                  ? 'flex-row items-center text-left gap-2 sm:gap-2.5 px-2.5 py-1.5'
+                  : mobileLayout.isDenseMobileOpponents
+                    ? 'flex-col sm:flex-row items-center text-center sm:text-left gap-1 sm:gap-2 px-1 py-1 sm:px-2.5 sm:py-1.5'
+                    : 'flex-col sm:flex-row items-center text-center sm:text-left gap-1 sm:gap-2.5 px-1.5 py-1.5 sm:px-2.5 sm:py-1.5';
 
                 return (
-                  <motion.div
-                    key={`${gameState.currentTrick.trickNumber}-${play.card.id}`}
-                    data-trick-card-id={play.card.id}
-                    initial={animationsActive ? { opacity: 0, y: 12, scale: 0.92 } : false}
-                    animate={{
-                      opacity: isFailedCardsHiddenInFlight ? 0.16 : 1,
-                      y: 0,
-                      scale: isFailedCardsHiddenInFlight ? 0.88 : 1,
-                    }}
-                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                    className={`flex flex-col items-center gap-0.5 sm:gap-1 min-w-0 ${
-                      isFailedShakeActive
-                        ? 'failed-trick-card-shake'
-                        : isSuccessSweepActive
-                          ? 'trick-sweep-success'
-                          : ''
+                  <div
+                    key={opp.id}
+                    data-player-seat-id={opp.id}
+                    data-active-seat={isTurn ? 'true' : 'false'}
+                    className={`relative rounded-xl sm:rounded-2xl ${seatDirectionClass} flex transition-all border ${mobileLayout.opponentCardClass} ${
+                      isPenalizedHighlight
+                        ? 'bg-[#FFF0EC] border-[#D96557] shadow-[0_0_14px_rgba(209,73,59,0.26)]'
+                        : isCutterTaunt
+                          ? 'bg-[#FFF7E2] border-[#CFA03F] shadow-[0_0_14px_rgba(207,160,63,0.3)]'
+                          : isTurn
+                            ? 'bg-gradient-to-b from-[#FFFCF5] to-[#F7EDD7] border-[#C79A3F] ring-1 ring-[#D9B45A]/55 shadow-[0_5px_14px_rgba(142,101,32,0.18)]'
+                            : opp.finished
+                              ? 'bg-[#EDF8F1] border-[#96CCA9] opacity-90'
+                              : opp.removed
+                                ? 'bg-[#F3ECE4] border-[#D5C9BA] opacity-65'
+                                : 'skeuo-panel'
                     }`}
                   >
-                    <div
-                      className={`rounded-xl transition-shadow ${
-                        isOffSuitCut
-                          ? 'ring-2 ring-[#F87171] shadow-[0_0_18px_rgba(248,113,113,0.75)]'
-                          : isFailedCard
-                            ? 'ring-2 ring-[#FBBF24]/90 shadow-[0_0_14px_rgba(251,191,36,0.5)]'
+                    <AnimatePresence>
+                      {oppEmojiReaction && (
+                        <EmojiReactionBubble
+                          key={oppEmojiReaction.id}
+                          reaction={oppEmojiReaction}
+                          placement="bottom"
+                          animated={animationsActive}
+                        />
+                      )}
+                    </AnimatePresence>
+
+                    <div className="shrink-0">
+                      <PlayerAvatar
+                        name={opp.name}
+                        type={opp.type}
+                        avatarColor={opp.avatarColor}
+                        avatarId={opp.avatarId ?? opp.botAvatarId}
+                        botAvatarId={opp.botAvatarId}
+                        playerId={opp.id}
+                        size={
+                          mobileLayout.isMobile
+                            ? mobileLayout.opponentAvatarSize
+                            : opponents.length >= 4
+                              ? 'sm'
+                              : 'sm'
+                        }
+                        expression={facialState.expression}
+                        expressionIntensity={facialState.intensity}
+                        failStreak={facialState.consecutiveFailStreak}
+                        reliefFrame={getPlayerReliefFrame(opp)}
+                        tauntVariant={isCutterTaunt ? activeRangVapasReaction?.variant ?? null : null}
+                        tauntCaption={isCutterTaunt ? activeRangVapasReaction?.caption ?? null : null}
+                        isSpeaking={speakingPlayerIds.has(opp.id)}
+                        showHumanFace
+                        activeTurn={isTurn}
+                        disconnected={!opp.connected && opp.type === 'human' && !opp.finished}
+                        penaltyDelta={penaltyDelta}
+                        animated={animationsActive}
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1 w-full">
+                      <div
+                        className={`${
+                          mobileLayout.isDenseMobileOpponents
+                            ? 'text-[10px] sm:text-[13px]'
+                            : 'text-[11px] sm:text-[13px]'
+                        } font-display font-bold text-[#231D17] truncate leading-tight`}
+                        title={opp.name}
+                      >
+                        {opp.name}
+                      </div>
+
+                      <div
+                        className={`mt-0.5 ${
+                          isHorizontalOnMobile
+                            ? 'justify-start'
+                            : 'justify-center sm:justify-start'
+                        } text-[10px] sm:text-[11px] text-[#5A4D3F] tabular-nums leading-tight flex items-center gap-1 max-w-full overflow-hidden`}
+                      >
+                        {opp.removed ? (
+                          <span className="text-[#B4281B] font-bold truncate">Removed</span>
+                        ) : opp.finished ? (
+                          <span className="text-[#1B6B3F] font-bold truncate">
+                            Safe #{opp.finishOrder}
+                          </span>
+                        ) : (
+                          <>
+                            <span className="px-1.5 py-[1px] rounded skeuo-recessed font-mono font-bold text-[#231D17] whitespace-nowrap shrink-0">
+                              {mobileLayout.isDenseMobileOpponents ? (
+                                <>
+                                  <span className="sm:hidden">{opp.cardCount}c</span>
+                                  <span className="hidden sm:inline">
+                                    {opp.cardCount} {opp.cardCount === 1 ? 'card' : 'cards'}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="sm:hidden">{opp.cardCount}c</span>
+                                  <span className="hidden sm:inline">
+                                    {opp.cardCount} {opp.cardCount === 1 ? 'card' : 'cards'}
+                                  </span>
+                                </>
+                              )}
+                            </span>
+                            {!opp.connected && opp.type === 'human' ? (
+                              <span className="inline-flex items-center gap-0.5 text-[#B4281B] font-bold whitespace-nowrap truncate">
+                                <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span className="hidden sm:inline">Off</span>
+                              </span>
+                            ) : isTurn ? (
+                              <span
+                                className={`text-[#9A6812] font-extrabold whitespace-nowrap truncate ${
+                                  mobileLayout.isDenseMobileOpponents ? 'hidden sm:inline' : ''
+                                }`}
+                              >
+                                · Turn
+                              </span>
+                            ) : hasPlayedThisTrick ? (
+                              <span
+                                className={`text-[#1E6B42] font-bold whitespace-nowrap truncate ${
+                                  mobileLayout.isDenseMobileOpponents ? 'hidden sm:inline' : ''
+                                }`}
+                              >
+                                · Played
+                              </span>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* CENTRAL FRAMED EMERALD PLAYING SURFACE — Spacious 3-Zone Parlor Layout */}
+          <section
+            aria-label="Current trick"
+            data-testid="original-center-felt"
+            className="flex-1 min-h-[176px] sm:min-h-[220px] w-full max-w-5xl mx-auto rounded-[22px] sm:rounded-[28px] skeuo-table-well flex flex-col items-center justify-between gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5 relative z-10 overflow-hidden"
+          >
+            {/* Subtle inlaid champagne parlor court hairline for realistic table depth */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-2 sm:inset-3 rounded-[16px] sm:rounded-[22px] border border-[#F3E2B4]/14"
+            />
+
+            {/* Zone 1 (Top): Led Suit Plaque / Trick Lead Cue */}
+            <div className="relative z-10 flex items-center justify-center gap-2 flex-wrap shrink-0">
+              {ledSuit ? (
+                <div className="inline-flex items-center gap-1.5 rounded-full skeuo-emblem-plaque text-[#231D17] px-3 sm:px-4 py-0.5 sm:py-1 text-xs sm:text-sm font-bold">
+                  <span className="text-[#645748] font-semibold">Suit:</span>
+                  <span
+                    className={`text-sm sm:text-base leading-none ${
+                      isRedSuit(ledSuit) ? 'text-[#C62828]' : 'text-[#1A1A1A]'
+                    }`}
+                  >
+                    {SUIT_SYMBOLS[ledSuit]}
+                  </span>
+                  <span className="text-xs font-bold text-[#231D17]">
+                    {SUIT_NAMES[ledSuit]}
+                  </span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#0F3522]/75 border border-white/15 px-3 sm:px-3.5 py-0.5 sm:py-1 text-[11px] sm:text-xs font-semibold text-[#EAF6EE] tabular-nums shadow-xs">
+                  <Sparkles className="w-3.5 h-3.5 text-[#ECCB72] shrink-0" aria-hidden="true" />
+                  <span>
+                    {gameState.isFirstTurnOfGame
+                      ? 'Trick 1 · Play A♠ to lead'
+                      : `Trick ${gameState.currentTrick.trickNumber} · ${
+                          activeTurnPlayer ? `${activeTurnPlayer.name} leads` : 'Open lead'
+                        }`}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Zone 2 (Center): Open Emerald Arena for Played Trick Cards */}
+            <div
+              className={`relative z-10 flex-1 w-full max-w-4xl flex items-center justify-center ${
+                mobileLayout.playedCardSize === 'xs'
+                  ? 'gap-1.5 sm:gap-4'
+                  : 'gap-2 sm:gap-4'
+              } flex-nowrap sm:flex-wrap px-1 py-1`}
+            >
+              {gameState.currentTrick.plays.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#F3E2B4]/22 bg-[#0E331F]/34 px-4 sm:px-6 py-2.5 sm:py-3.5 text-xs sm:text-sm text-[#DCF0E3] text-center">
+                  {gameState.isFirstTurnOfGame
+                    ? 'Waiting for the Ace of Spades (A♠) to start the match'
+                    : 'Waiting for the first card of this trick'}
+                </div>
+              ) : (
+                gameState.currentTrick.plays.map((play) => {
+                  const owner = players.find((p) => p.id === play.playerId);
+                  const isHighest = highestLedPlay?.card.id === play.card.id;
+                  const isOffSuitCut =
+                    failedOutcome !== null && failedOutcome.offSuitPlay.card.id === play.card.id;
+                  const isFailedCard = failedOutcome !== null;
+
+                  return (
+                    <motion.div
+                      key={`${gameState.currentTrick.trickNumber}-${play.card.id}`}
+                      data-trick-card-id={play.card.id}
+                      initial={animationsActive ? { opacity: 0, y: 12, scale: 0.92 } : false}
+                      animate={{
+                        opacity: isFailedCardsHiddenInFlight ? 0.16 : 1,
+                        y: 0,
+                        scale: isFailedCardsHiddenInFlight ? 0.88 : 1,
+                      }}
+                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      className={`flex flex-col items-center gap-1 min-w-0 ${
+                        isFailedShakeActive
+                          ? 'failed-trick-card-shake'
+                          : isSuccessSweepActive
+                            ? 'trick-sweep-success'
                             : ''
                       }`}
                     >
-                      <PlayingCard
-                        card={play.card}
-                        size={mobileLayout.playedCardSize}
-                        highlighted={!isFailedCard && isHighest}
-                      />
-                    </div>
-                    <span
-                      className={`${
-                        mobileLayout.playedCardSize === 'xs'
-                          ? 'text-[10px] sm:text-xs max-w-[52px] sm:max-w-[88px]'
-                          : 'text-[11px] sm:text-xs max-w-[74px] sm:max-w-[88px]'
-                      } font-semibold text-[#EAF4ED] truncate text-center drop-shadow-xs`}
-                      title={owner?.name ?? 'Player'}
-                    >
-                      {owner?.name ?? 'Player'}
-                    </span>
-                  </motion.div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Dedicated Non-Overlapping Status / Turn / Trick Outcome Banner Slot */}
-          <div className="w-full flex justify-center px-1">
-            <AnimatePresence mode="wait">
-              {gameState.phase === 'trick_result' && gameState.lastOutcome ? (
-                <TrickOutcomeNotification
-                  key={`trick-outcome-${gameState.lastOutcome.trickNumber}`}
-                  outcome={gameState.lastOutcome}
-                  players={players}
-                  autoAdvance={isOnline ? true : settings.autoAdvanceTricks}
-                  durationMs={trickNotificationDurationMs}
-                  isServerControlled={isOnline}
-                  onContinue={isOnline ? undefined : onContinueTrick}
-                />
-              ) : turnState.turnBanner.showYourTurnHighlight ? (
-                <div
-                  key="your-turn-banner"
-                  role="status"
-                  aria-live="polite"
-                  data-testid="your-turn-banner"
-                  className="w-full max-w-lg rounded-2xl bg-gradient-to-r from-[#F5B700] via-[#F0A500] to-[#F5B700] border-2 border-[#FFF3BF] text-[#1A1205] px-3.5 py-2 shadow-[0_8px_24px_-4px_rgba(245,183,0,0.48)] shrink-0"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        aria-hidden="true"
-                        className="turn-dot-pulse w-2.5 h-2.5 rounded-full bg-[#1B4D2B] ring-2 ring-[#FFF6D6] shrink-0"
-                      />
-                      <span className="font-display font-extrabold text-sm sm:text-base tracking-wide uppercase shrink-0">
-                        {turnState.turnBanner.headline}
-                      </span>
-                      <span className="hidden sm:inline text-xs font-semibold text-[#261A07]/90 truncate">
-                        · {turnState.turnBanner.subtext}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {perspectivePlayer.consecutiveMissedTurns > 0 && (
-                        <span className="text-[11px] font-bold bg-black/15 px-2 py-0.5 rounded-md">
-                          Missed {perspectivePlayer.consecutiveMissedTurns}/3
-                        </span>
-                      )}
-                      {displaySecondsLeft !== null && (
-                        <span
-                          aria-label={`${displaySecondsLeft} seconds remaining`}
-                          className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-full tabular-nums ${
-                            displaySecondsLeft <= 5
-                              ? 'bg-[#991B1B] text-white'
-                              : 'bg-[#1D1508]/90 text-[#FFF4CC]'
-                          }`}
-                        >
-                          {displaySecondsLeft}s
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <p className="sm:hidden text-xs font-semibold mt-0.5 leading-snug text-[#261A07]">
-                    {turnState.turnBanner.subtext}
-                  </p>
-                </div>
-              ) : turnState.turnBanner.mode === 'reconnecting_your_turn' ? (
-                <div
-                  key="reconnecting-banner"
-                  role="status"
-                  aria-live="polite"
-                  className="w-full max-w-md px-4 py-1.5 rounded-2xl bg-[#2E2410]/95 border border-[#F0B429]/55 text-[#FEF3C7] text-center shrink-0"
-                >
-                  <div className="text-xs sm:text-sm font-bold">{turnState.turnBanner.headline}</div>
-                  <p className="text-[11px] text-[#FDE68A]/90">{turnState.turnBanner.subtext}</p>
-                </div>
-              ) : turnState.turnBanner.mode === 'other_turn' ? (
-                <div
-                  key="other-turn-banner"
-                  role="status"
-                  aria-live="polite"
-                  data-testid="other-turn-banner"
-                  className="w-full max-w-md px-3.5 py-1.5 rounded-2xl bg-[#13361F]/92 border border-white/18 text-[#E5F2E9] shrink-0"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        aria-hidden="true"
-                        className="turn-dot-pulse w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{
-                          backgroundColor: turnState.turnBanner.activePlayerColor ?? '#F5C954',
-                        }}
-                      />
-                      <span className="font-display font-bold text-xs sm:text-sm text-white truncate">
-                        {turnState.turnBanner.headline}
-                      </span>
-                      <span className="hidden sm:inline text-xs text-[#CFE2D5] truncate">
-                        · {turnState.turnBanner.subtext}
-                      </span>
-                    </div>
-                    {displaySecondsLeft !== null && activeTurnPlayer?.type === 'human' && (
-                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-black/25 text-[#F5C954] tabular-nums shrink-0">
-                        {displaySecondsLeft}s
-                      </span>
-                    )}
-                  </div>
-                  <p className="sm:hidden text-[11px] text-[#CFE2D5] mt-0.5 leading-snug">
-                    {turnState.turnBanner.subtext}
-                  </p>
-                </div>
-              ) : (
-                <div
-                  key="fallback-status"
-                  role="status"
-                  aria-live="polite"
-                  className="px-4 py-1.5 rounded-xl bg-[#13361F]/90 border border-white/15 text-xs sm:text-sm text-[#E5F2E9] text-center max-w-md shrink-0"
-                >
-                  {turnState.turnBanner.headline}
-                </div>
-              )}
-            </AnimatePresence>
-          </div>
-        </section>
-
-        {/* LOCAL PLAYER ZONE — Preserved Horizontal Hand Tray + Bottom Play Footer */}
-        <section
-          aria-label="Your hand"
-          data-player-seat-id={perspectivePlayer.id}
-          className="relative z-20 shrink-0 w-full max-w-4xl mx-auto"
-        >
-          {perspectivePlayer.removed ? (
-            <div className="rounded-2xl bg-[#361414]/90 border border-[#E05252]/40 p-4 text-center text-sm text-[#FDE8E8]">
-              You were removed from this ongoing game after 3 consecutive missed turns. You can join
-              the next game once this round finishes.
-            </div>
-          ) : perspectivePlayer.finished ? (
-            <div className="rounded-2xl bg-[#133A22]/92 border border-[#86EFAC]/35 p-4 text-center text-sm text-[#E5F5EA] flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="text-center sm:text-left">
-                You finished safe in{' '}
-                <strong className="text-[#F5C954]">#{perspectivePlayer.finishOrder}</strong> place!{' '}
-                {canFinishGameNow
-                  ? otherActiveHumansCount === 0
-                    ? 'Click Finish Game to resolve the bots now, or keep watching.'
-                    : 'Your rank is locked — click Finish Game to view results while others finish.'
-                  : 'Watching the remaining players finish.'}
-              </div>
-              {canFinishGameNow && (
-                <button
-                  type="button"
-                  data-testid="finish-game-button"
-                  onClick={() => setConfirmFinishPractice(true)}
-                  className="shrink-0 min-h-[44px] px-5 py-2.5 rounded-full btn-orange-3d font-display font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Flag className="w-4 h-4" />
-                  Finish Game
-                </button>
-              )}
-            </div>
-          ) : hidePassAndPlayHand ? (
-            <div className="rounded-2xl bg-[#13361F]/88 border border-white/15 p-4 text-center text-sm text-[#D7E8DC]">
-              {gameState.phase === 'trick_result'
-                ? 'Trick resolved — cards stay hidden until the next player takes the device.'
-                : activeTurnPlayer?.type === 'bot'
-                  ? `Cards hidden while ${activeTurnPlayer.name} plays.`
-                  : 'Pass the device to the next player to view their hand.'}
-            </div>
-          ) : (
-            <div
-              data-active-turn={turnState.canActNow ? 'true' : 'false'}
-              className={`rounded-2xl sm:rounded-3xl border px-2 sm:px-3.5 pt-1.5 pb-1.5 sm:pt-2 sm:pb-2 transition-all ${
-                turnState.canActNow
-                  ? 'turn-area-active'
-                  : 'border-white/12 bg-[#10301C]/45'
-              }`}
-            >
-              {ruleNotice && (
-                <p
-                  role="alert"
-                  className="text-center text-xs font-semibold text-[#FDE68A] mb-1"
-                >
-                  {ruleNotice}
-                </p>
-              )}
-
-              {/* Progressive Large-Hand Tray with Scroll Controls, Suit-Jump & Auto-Scroll */}
-              <PlayerHandTray
-                sortedHand={sortedHand}
-                ledSuit={ledSuit}
-                canActNow={turnState.canActNow}
-                isFirstTurnOfGame={gameState.isFirstTurnOfGame}
-                turnContextKey={`${gameState.currentTrick.trickNumber}:${gameState.currentTurnPlayerId ?? 'none'}:${gameState.phase}`}
-                legalCardIds={turnState.legalCardIds}
-                selectedCardId={turnState.validSelectedCard?.id ?? null}
-                getCardSelectionState={turnState.getCardSelectionState}
-                onCardTap={handleCardTap}
-                mobileCardSizeOverride={mobileLayout.handCardSizeOverride}
-                compactMobile={mobileLayout.compactMobileHand}
-              />
-
-              {/* Bottom Footer Bar: Player Name, Turn Status & Prominent Play Button */}
-              <div
-                data-testid="local-player-footer"
-                className="mt-1 flex items-center justify-between gap-2 sm:gap-4 px-1"
-              >
-                <div className="min-w-0 flex-1 flex items-center gap-2 sm:gap-2.5">
-                  {/* Local player avatar showing real facial expressions, Rang Vapas taunts & emoji bubbles */}
-                  <div data-testid="local-player-avatar" className="relative shrink-0">
-                    {(() => {
-                      const localFacial = getPlayerFacialState(perspectivePlayer);
-                      const isLocalCutterTaunt =
-                        activeRangVapasReaction?.cutterId === perspectivePlayer.id;
-                      const localEmojiReaction =
-                        activeEmojiBySeatId.get(perspectivePlayer.id) ?? null;
-                      return (
-                        <>
-                          <AnimatePresence>
-                            {localEmojiReaction && (
-                              <EmojiReactionBubble
-                                key={localEmojiReaction.id}
-                                reaction={localEmojiReaction}
-                                placement="top"
-                                animated={animationsActive}
-                              />
-                            )}
-                          </AnimatePresence>
-                          <PlayerAvatar
-                            name={perspectivePlayer.name}
-                            type={perspectivePlayer.type}
-                            avatarColor={perspectivePlayer.avatarColor}
-                            avatarId={perspectivePlayer.avatarId ?? perspectivePlayer.botAvatarId}
-                            botAvatarId={perspectivePlayer.botAvatarId}
-                            playerId={perspectivePlayer.id}
-                            size="sm"
-                            expression={localFacial.expression}
-                            expressionIntensity={localFacial.intensity}
-                            failStreak={localFacial.consecutiveFailStreak}
-                            reliefFrame={getPlayerReliefFrame(perspectivePlayer)}
-                            tauntVariant={
-                              isLocalCutterTaunt ? activeRangVapasReaction?.variant ?? null : null
-                            }
-                            tauntCaption={
-                              isLocalCutterTaunt ? activeRangVapasReaction?.caption ?? null : null
-                            }
-                            isSpeaking={speakingPlayerIds.has(perspectivePlayer.id)}
-                            showHumanFace
-                            activeTurn={turnState.canActNow}
-                            penaltyDelta={getPlayerPenaltyDelta(perspectivePlayer.id)}
-                            animated={animationsActive}
-                          />
-                        </>
-                      );
-                    })()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className="text-sm sm:text-base font-bold text-white truncate"
-                        title={perspectivePlayer.name}
+                      <div
+                        className={`rounded-xl transition-shadow ${
+                          isOffSuitCut
+                            ? 'ring-2 ring-[#F87171] shadow-[0_0_18px_rgba(248,113,113,0.75)]'
+                            : isFailedCard
+                              ? 'ring-2 ring-[#FBBF24]/90 shadow-[0_0_14px_rgba(251,191,36,0.5)]'
+                              : ''
+                        }`}
                       >
-                        {perspectivePlayer.name}
+                        <PlayingCard
+                          card={play.card}
+                          size={mobileLayout.playedCardSize}
+                          highlighted={!isFailedCard && isHighest}
+                        />
+                      </div>
+                      <span
+                        className={`${
+                          mobileLayout.playedCardSize === 'xs'
+                            ? 'text-[10px] sm:text-xs max-w-[54px] sm:max-w-[96px]'
+                            : 'text-[11px] sm:text-xs max-w-[74px] sm:max-w-[96px]'
+                        } px-1.5 py-[2px] rounded-md bg-[#0E311E]/62 border border-white/10 font-semibold text-[#F1FAF4] truncate text-center leading-tight`}
+                        title={owner?.name ?? 'Player'}
+                      >
+                        {owner?.name ?? 'Player'}
                       </span>
-                      {turnState.canActNow && (
-                        <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F5C954] text-[#1A1205] text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider shadow-sm shrink-0">
+                    </motion.div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Zone 3 (Bottom): Dedicated Turn / Trick Outcome Bar with Compact Analog Countdown */}
+            <div className="relative z-10 w-full flex justify-center px-0.5 shrink-0">
+              <AnimatePresence mode="wait">
+                {gameState.phase === 'trick_result' && gameState.lastOutcome ? (
+                  <TrickOutcomeNotification
+                    key={`trick-outcome-${gameState.lastOutcome.trickNumber}`}
+                    outcome={gameState.lastOutcome}
+                    players={players}
+                    autoAdvance={isOnline ? true : settings.autoAdvanceTricks}
+                    durationMs={trickNotificationDurationMs}
+                    isServerControlled={isOnline}
+                    onContinue={isOnline ? undefined : onContinueTrick}
+                  />
+                ) : turnState.turnBanner.showYourTurnHighlight ? (
+                  <div
+                    key="your-turn-banner"
+                    role="status"
+                    aria-live="polite"
+                    data-testid="your-turn-banner"
+                    className="w-full max-w-lg rounded-2xl skeuo-panel border-[#D8B256] text-[#231D17] px-3 sm:px-4 py-1.5 shrink-0"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
                           <span
                             aria-hidden="true"
-                            className="turn-dot-pulse w-1.5 h-1.5 rounded-full bg-[#1B4D2B]"
+                            className="turn-dot-pulse w-2.5 h-2.5 rounded-full bg-[#1E6B42] ring-2 ring-[#E8D5A3] shrink-0"
                           />
-                          Your Turn
-                        </span>
-                      )}
+                          <span className="font-display font-extrabold text-xs sm:text-sm tracking-wide uppercase text-[#174A2E] shrink-0">
+                            {turnState.turnBanner.headline}
+                          </span>
+                          <span className="hidden sm:inline text-xs font-semibold text-[#5A4D3F] truncate">
+                            · {turnState.turnBanner.subtext}
+                          </span>
+                        </div>
+                        <p className="sm:hidden text-[11px] font-semibold mt-0.5 leading-snug text-[#5A4D3F] truncate">
+                          {turnState.turnBanner.subtext}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {perspectivePlayer.consecutiveMissedTurns > 0 && (
+                          <span className="text-[10px] font-bold bg-[#FFF0EC] border border-[#DC8F80] text-[#8E2014] px-2 py-0.5 rounded-md">
+                            Missed {perspectivePlayer.consecutiveMissedTurns}/3
+                          </span>
+                        )}
+                        {displaySecondsLeft !== null && (
+                          <AnalogCountdownTimer
+                            secondsLeft={displaySecondsLeft}
+                            totalSeconds={effectiveTurnTotalSeconds}
+                            size="sm"
+                          />
+                        )}
+                      </div>
                     </div>
-                    <div className="text-[11px] sm:text-xs text-[#C4DEC9] tabular-nums truncate">
-                      <span className="font-semibold text-[#E8F5EC]">
-                        {perspectivePlayer.cardCount}{' '}
-                        {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
-                      </span>
-                      {turnState.canActNow && (
-                        <span className="ml-1 sm:ml-1.5 text-[#FDE68A] font-semibold">
-                          · {turnState.legalCards.length} playable
-                        </span>
+                  </div>
+                ) : turnState.turnBanner.mode === 'reconnecting_your_turn' ? (
+                  <div
+                    key="reconnecting-banner"
+                    role="status"
+                    aria-live="polite"
+                    className="w-full max-w-md px-4 py-1.5 rounded-2xl skeuo-panel border-[#D8B256] text-[#3A280A] text-center shrink-0"
+                  >
+                    <div className="text-xs sm:text-sm font-bold">{turnState.turnBanner.headline}</div>
+                    <p className="text-[11px] text-[#6B4A10]">{turnState.turnBanner.subtext}</p>
+                  </div>
+                ) : turnState.turnBanner.mode === 'other_turn' ? (
+                  <div
+                    key="other-turn-banner"
+                    role="status"
+                    aria-live="polite"
+                    data-testid="other-turn-banner"
+                    className="w-full max-w-md px-3.5 py-1.5 rounded-2xl bg-[#FAF6ED]/96 border border-[#D4C7B2] text-[#231D17] shadow-md shrink-0"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            aria-hidden="true"
+                            className="turn-dot-pulse w-2 h-2 rounded-full shrink-0"
+                            style={{
+                              backgroundColor: turnState.turnBanner.activePlayerColor ?? '#B48632',
+                            }}
+                          />
+                          <span className="font-display font-bold text-xs sm:text-sm text-[#1B4930] truncate">
+                            {turnState.turnBanner.headline}
+                          </span>
+                          <span className="hidden sm:inline text-xs text-[#645748] truncate">
+                            · {turnState.turnBanner.subtext}
+                          </span>
+                        </div>
+                        <p className="sm:hidden text-[11px] text-[#645748] mt-0.5 leading-snug truncate">
+                          {turnState.turnBanner.subtext}
+                        </p>
+                      </div>
+                      {displaySecondsLeft !== null && activeTurnPlayer?.type === 'human' && (
+                        <AnalogCountdownTimer
+                          secondsLeft={displaySecondsLeft}
+                          totalSeconds={effectiveTurnTotalSeconds}
+                          size="sm"
+                        />
                       )}
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div
+                    key="fallback-status"
+                    role="status"
+                    aria-live="polite"
+                    className="px-4 py-1.5 rounded-xl bg-[#FAF6ED]/94 border border-[#D4C7B2] text-xs sm:text-sm font-semibold text-[#231D17] text-center max-w-md shrink-0 shadow-xs"
+                  >
+                    {turnState.turnBanner.headline}
+                  </div>
+                )}
+              </AnimatePresence>
+            </div>
+          </section>
 
-                <button
-                  type="button"
-                  disabled={!turnState.canPlaySelectedCard}
-                  onClick={handleConfirmPlay}
-                  className={`min-h-[44px] sm:min-h-[46px] min-w-[140px] sm:min-w-[196px] px-4 sm:px-6 py-2 rounded-full font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all shrink-0 ${
-                    turnState.canPlaySelectedCard
-                      ? 'btn-orange-3d ring-2 ring-[#FDE68A]/90 shadow-[0_4px_0_#A83C1E,0_0_22px_rgba(245,190,48,0.48)] cursor-pointer'
-                      : turnState.canActNow
-                        ? 'bg-[#225433] border-2 border-[#F5C954]/65 text-[#FEF3C7] cursor-not-allowed'
-                        : 'bg-[#163621]/80 border border-white/10 text-[#9CB8A5] cursor-not-allowed'
-                  }`}
+          {/* LOCAL PLAYER ZONE — Compact Warm Ivory Beveled Hand Tray + Raised Emerald Play Button */}
+          <section
+            aria-label="Your hand"
+            data-player-seat-id={perspectivePlayer.id}
+            className="relative z-20 shrink-0 w-full max-w-5xl mx-auto"
+          >
+            {perspectivePlayer.removed ? (
+              <div className="rounded-2xl bg-[#FFF0EC] border border-[#DC8F80] p-3.5 text-center text-sm font-medium text-[#8E2014] shadow-xs">
+                You were removed from this ongoing game after 3 consecutive missed turns. You can
+                join the next game once this round finishes.
+              </div>
+            ) : perspectivePlayer.finished ? (
+              <div className="rounded-2xl skeuo-panel border-[#8EC8A3] p-3.5 text-center text-sm text-[#231D17] flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="text-center sm:text-left">
+                  You finished safe in{' '}
+                  <strong className="text-[#1B5B39]">#{perspectivePlayer.finishOrder}</strong>{' '}
+                  place!{' '}
+                  {canFinishGameNow
+                    ? otherActiveHumansCount === 0
+                      ? 'Click Finish Game to resolve the bots now, or keep watching.'
+                      : 'Your rank is locked — click Finish Game to view results while others finish.'
+                    : 'Watching the remaining players finish.'}
+                </div>
+                {canFinishGameNow && (
+                  <button
+                    type="button"
+                    data-testid="finish-game-button"
+                    onClick={() => setConfirmFinishPractice(true)}
+                    className="shrink-0 min-h-[44px] px-5 py-2 rounded-full skeuo-btn-emerald font-display font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Flag className="w-4 h-4" />
+                    Finish Game
+                  </button>
+                )}
+              </div>
+            ) : hidePassAndPlayHand ? (
+              <div className="rounded-2xl skeuo-panel p-3.5 text-center text-sm font-medium text-[#5A4D3F]">
+                {gameState.phase === 'trick_result'
+                  ? 'Trick resolved — cards stay hidden until the next player takes the device.'
+                  : activeTurnPlayer?.type === 'bot'
+                    ? `Cards hidden while ${activeTurnPlayer.name} plays.`
+                    : 'Pass the device to the next player to view their hand.'}
+              </div>
+            ) : (
+              <div
+                data-active-turn={turnState.canActNow ? 'true' : 'false'}
+                className={`rounded-[20px] sm:rounded-[24px] border px-2 sm:px-3 pt-1 pb-1.5 sm:pt-1.5 sm:pb-2 transition-all ${
+                  turnState.canActNow ? 'turn-area-active' : 'skeuo-panel'
+                }`}
+              >
+                {ruleNotice && (
+                  <p
+                    role="alert"
+                    className="text-center text-xs font-bold text-[#B4281B] mb-0.5"
+                  >
+                    {ruleNotice}
+                  </p>
+                )}
+
+                {/* Progressive Large-Hand Tray with Scroll Controls, Suit-Jump & Auto-Scroll */}
+                <PlayerHandTray
+                  sortedHand={sortedHand}
+                  ledSuit={ledSuit}
+                  canActNow={turnState.canActNow}
+                  isFirstTurnOfGame={gameState.isFirstTurnOfGame}
+                  turnContextKey={`${gameState.currentTrick.trickNumber}:${gameState.currentTurnPlayerId ?? 'none'}:${gameState.phase}`}
+                  legalCardIds={turnState.legalCardIds}
+                  selectedCardId={turnState.validSelectedCard?.id ?? null}
+                  getCardSelectionState={turnState.getCardSelectionState}
+                  onCardTap={handleCardTap}
+                  mobileCardSizeOverride={mobileLayout.handCardSizeOverride}
+                  compactMobile={mobileLayout.compactMobileHand}
+                />
+
+                {/* Compact Bottom Footer Bar: Local Avatar, Card Count & Raised Emerald Play Button */}
+                <div
+                  data-testid="local-player-footer"
+                  className="mt-0.5 sm:mt-1 flex items-center justify-between gap-2 sm:gap-3 px-0.5 sm:px-1"
                 >
-                  <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                  <div className="min-w-0 flex-1 flex items-center gap-2">
+                    <div data-testid="local-player-avatar" className="relative shrink-0">
+                      {(() => {
+                        const localFacial = getPlayerFacialState(perspectivePlayer);
+                        const isLocalCutterTaunt =
+                          activeRangVapasReaction?.cutterId === perspectivePlayer.id;
+                        const localEmojiReaction =
+                          activeEmojiBySeatId.get(perspectivePlayer.id) ?? null;
+                        return (
+                          <>
+                            <AnimatePresence>
+                              {localEmojiReaction && (
+                                <EmojiReactionBubble
+                                  key={localEmojiReaction.id}
+                                  reaction={localEmojiReaction}
+                                  placement="top"
+                                  animated={animationsActive}
+                                />
+                              )}
+                            </AnimatePresence>
+                            <PlayerAvatar
+                              name={perspectivePlayer.name}
+                              type={perspectivePlayer.type}
+                              avatarColor={perspectivePlayer.avatarColor}
+                              avatarId={perspectivePlayer.avatarId ?? perspectivePlayer.botAvatarId}
+                              botAvatarId={perspectivePlayer.botAvatarId}
+                              playerId={perspectivePlayer.id}
+                              size="sm"
+                              expression={localFacial.expression}
+                              expressionIntensity={localFacial.intensity}
+                              failStreak={localFacial.consecutiveFailStreak}
+                              reliefFrame={getPlayerReliefFrame(perspectivePlayer)}
+                              tauntVariant={
+                                isLocalCutterTaunt ? activeRangVapasReaction?.variant ?? null : null
+                              }
+                              tauntCaption={
+                                isLocalCutterTaunt ? activeRangVapasReaction?.caption ?? null : null
+                              }
+                              isSpeaking={speakingPlayerIds.has(perspectivePlayer.id)}
+                              showHumanFace
+                              activeTurn={turnState.canActNow}
+                              penaltyDelta={getPlayerPenaltyDelta(perspectivePlayer.id)}
+                              animated={animationsActive}
+                            />
+                          </>
+                        );
+                      })()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="font-display text-xs sm:text-sm font-bold text-[#231D17] truncate"
+                          title={perspectivePlayer.name}
+                        >
+                          {perspectivePlayer.name}
+                        </span>
+                        {turnState.canActNow && (
+                          <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-[#1B5B39] shrink-0">
+                            · Your Turn
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#645748] tabular-nums truncate leading-tight">
+                        <span className="font-mono font-bold text-[#231D17]">
+                          {perspectivePlayer.cardCount}{' '}
+                          {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
+                        </span>
+                        {turnState.canActNow && (
+                          <span className="ml-1 text-[#1B5B39] font-bold">
+                            · {turnState.legalCards.length} playable
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!turnState.canPlaySelectedCard}
+                    onClick={handleConfirmPlay}
+                    className={`min-h-[42px] sm:min-h-[44px] min-w-[132px] sm:min-w-[176px] px-3.5 sm:px-5 py-1.5 rounded-full font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all shrink-0 ${
                       turnState.canPlaySelectedCard
-                        ? 'bg-white/25'
+                        ? 'skeuo-btn-emerald ring-2 ring-[#C79A3F]/60 cursor-pointer'
                         : turnState.canActNow
-                          ? 'bg-[#F5C954]/20 text-[#F5C954]'
-                          : 'bg-white/10'
+                          ? 'skeuo-btn-ivory border-[#C79A3F] text-[#1B4930] cursor-not-allowed'
+                          : 'skeuo-recessed text-[#8A7D6D] cursor-not-allowed'
                     }`}
                   >
-                    <ArrowUp className="w-4 h-4" aria-hidden="true" />
-                  </span>
-                  {turnState.validSelectedCard
-                    ? `Play ${formatCard(turnState.validSelectedCard)}`
-                    : turnState.canActNow
-                      ? 'Select a Card'
-                      : 'Play'}
-                </button>
+                    <span
+                      className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                        turnState.canPlaySelectedCard
+                          ? 'bg-white/20 text-white'
+                          : turnState.canActNow
+                            ? 'bg-[#E9DEC8] text-[#1B4930]'
+                            : 'bg-[#DDD3C1] text-[#8A7D6D]'
+                      }`}
+                    >
+                      <ArrowUp className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    {turnState.validSelectedCard
+                      ? `Play ${formatCard(turnState.validSelectedCard)}`
+                      : turnState.canActNow
+                        ? 'Select a Card'
+                        : 'Play'}
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
-        </section>
-      </main>
+            )}
+          </section>
+        </main>
 
-      {/* EASY MODE ONLY: Desktop Permanent Discarded-Card Sidebar */}
-      {difficulty === 'easy' && (
-        <DiscardedCardTracker removedCards={gameState.removedCards} variant="sidebar" />
-      )}
+        {/* EASY MODE ONLY: Desktop Permanent Discarded-Card Sidebar */}
+        {difficulty === 'easy' && (
+          <DiscardedCardTracker removedCards={gameState.removedCards} variant="sidebar" />
+        )}
       </div>
 
       {/* EASY MODE ONLY: Mobile Collapsible Discarded-Card Drawer */}
@@ -1755,35 +1780,35 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Pass-and-Play Privacy Handoff Curtain */}
       {needsPrivacyCurtain && activeTurnPlayer && (
         <div
-          className="fixed inset-0 z-30 bg-[#102E1B]/96 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
+          className="fixed inset-0 z-30 skeuo-canvas/95 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-labelledby="privacy-curtain-title"
         >
-          <div className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#FAF5ED] text-[#261E18] p-6 sm:p-7 text-center shadow-2xl">
+          <div className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] p-6 sm:p-7 text-center">
             <div
-              className="w-14 h-14 mx-auto rounded-full flex items-center justify-center font-display text-xl font-bold"
+              className="w-14 h-14 mx-auto rounded-full skeuo-enamel-frame flex items-center justify-center font-display text-xl font-bold text-[#231D17]"
               style={{ backgroundColor: activeTurnPlayer.avatarColor }}
             >
               {activeTurnPlayer.name.slice(0, 1).toUpperCase()}
             </div>
-            <h2 id="privacy-curtain-title" className="mt-4 font-display text-2xl font-bold">
+            <h2 id="privacy-curtain-title" className="mt-4 font-display text-2xl font-bold text-[#1B4930]">
               Pass Device to {activeTurnPlayer.name}
             </h2>
-            <p className="mt-2 text-sm text-[#6E6052]">
+            <p className="mt-2 text-sm text-[#5A4D3F]">
               Turn timer is paused until you tap below.
             </p>
             <button
               type="button"
               onClick={() => setRevealedPlayerId(activeTurnPlayer.id)}
-              className="mt-6 w-full min-h-[50px] px-5 py-3 rounded-full btn-orange-3d font-bold text-base cursor-pointer"
+              className="mt-6 w-full min-h-[50px] px-5 py-3 rounded-[16px] skeuo-btn-emerald font-display font-bold text-base cursor-pointer"
             >
               Show {activeTurnPlayer.name}’s Hand
             </button>
             <button
               type="button"
               onClick={onToggleOpenHands}
-              className="mt-3 w-full py-2 text-xs font-semibold text-[#5C4E41] hover:text-[#D95732] cursor-pointer"
+              className="mt-3 w-full py-2 text-xs font-bold text-[#5A4D3F] hover:text-[#1E6B42] cursor-pointer"
             >
               Switch to Open Hands (Testing Mode)
             </button>
@@ -1794,24 +1819,24 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Voluntary Exit Confirmation Modal */}
       {confirmLeave && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1A140E]/60 backdrop-blur-[3px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-exit-title"
           onClick={() => setConfirmLeave(false)}
         >
           <div
-            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#FAF5ED] text-[#261E18] p-6 shadow-2xl"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id="confirm-exit-title" className="font-display text-xl font-bold">
+            <h2 id="confirm-exit-title" className="font-display text-xl font-bold text-[#1B4930]">
               {isFinishedOnlineExit
                 ? 'Leave Ongoing Table?'
                 : isPassAndPlay
                   ? `Exit Game as ${perspectivePlayer.name}?`
                   : 'Exit Game Between Tricks?'}
             </h2>
-            <p className="mt-2 text-sm text-[#5C4E41] leading-relaxed">
+            <p className="mt-2 text-sm text-[#5A4D3F] leading-relaxed">
               {isFinishedOnlineExit
                 ? perspectivePlayer.finished
                   ? 'You have already secured a safe finishing position. Use Finish Game to view results without affecting remaining players, or leave the table now.'
@@ -1828,7 +1853,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmLeave(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EFE6D8] text-[#261E18] text-sm font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] text-sm font-semibold cursor-pointer"
               >
                 {isFinishedOnlineExit ? 'Continue Watching' : 'Keep Playing'}
               </button>
@@ -1838,7 +1863,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   setConfirmLeave(false);
                   onVoluntaryExit(perspectivePlayer.id);
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D95732] text-white text-sm font-bold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-danger text-sm font-bold cursor-pointer"
               >
                 {isFinishedOnlineExit
                   ? 'Leave Table'
@@ -1851,23 +1876,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         </div>
       )}
 
-      {/* Safe-Finished Player: Finish Game Confirmation Dialog (Online & Practice vs Bots) */}
+      {/* Safe-Finished Player: Finish Game Confirmation Dialog */}
       {confirmFinishPractice && canFinishGameNow && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1A140E]/60 backdrop-blur-[3px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="finish-practice-title"
           onClick={() => setConfirmFinishPractice(false)}
         >
           <div
-            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#FAF5ED] text-[#261E18] p-6 shadow-2xl"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id="finish-practice-title" className="font-display text-xl font-bold">
+            <h2 id="finish-practice-title" className="font-display text-xl font-bold text-[#1B4930]">
               Finish Game?
             </h2>
-            <p className="mt-2 text-sm text-[#5C4E41] leading-relaxed">
+            <p className="mt-2 text-sm text-[#5A4D3F] leading-relaxed">
               {otherActiveHumansCount === 0
                 ? `Your safe #${perspectivePlayer.finishOrder ?? 1} position is locked. The remaining bots will finish automatically under standard rules to determine the Last Donkey.`
                 : `Your safe #${perspectivePlayer.finishOrder ?? 1} position is locked. You will go to the Results page while the remaining players continue playing — your stats and history will update automatically once the match ends.`}
@@ -1876,7 +1901,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmFinishPractice(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EFE6D8] hover:bg-[#E5D9C6] text-[#261E18] text-sm font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] text-sm font-semibold cursor-pointer"
               >
                 Continue Watching
               </button>
@@ -1891,7 +1916,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     onFinishPracticeEarly?.();
                   }
                 }}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-[#D95732] hover:bg-[#C44B27] text-white text-sm font-bold cursor-pointer"
+                className="min-h-[44px] px-5 py-2 rounded-xl skeuo-btn-emerald text-sm font-bold cursor-pointer"
               >
                 Finish Game
               </button>

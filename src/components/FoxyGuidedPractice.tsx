@@ -454,16 +454,16 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
 
   return (
     <div className="flex-1 flex flex-col justify-between gap-3 sm:gap-4" data-testid="foxy-guided-practice">
-      {/* Top Status Strip: Unboxed typographic metadata + Practice isolation note */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#D3E7D8]">
+      {/* Top Status Strip: Skeuomorphic ivory bar + practice controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5E5244] px-1">
         <div className="flex items-center gap-2 tabular-nums">
-          <span className="font-semibold text-[#F5C954]">
+          <span className="px-2.5 py-0.5 rounded-full skeuo-card-inset font-bold text-[#1B4930]">
             {language === 'te'
               ? `రౌండ్ ${gameState.currentTrick.trickNumber}`
               : `Round ${gameState.currentTrick.trickNumber}`}
           </span>
           <span aria-hidden="true">·</span>
-          <span>
+          <span className="font-medium">
             {language === 'te'
               ? 'టైమర్ లేదు · స్టాట్స్‌లో నమోదు కాదు'
               : 'No turn timer · Does not affect stats'}
@@ -475,18 +475,18 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
             type="button"
             data-testid="practice-restart-guided"
             onClick={() => handleRestart('deterministic')}
-            className="min-h-[36px] px-3 rounded-xl bg-[#0D331E]/85 hover:bg-[#14472B] border border-white/15 text-xs font-semibold text-[#FAF5ED] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+            className="min-h-[36px] px-3 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#282119] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <RotateCcw className="w-3.5 h-3.5 text-[#1B4930]" aria-hidden="true" />
             <span>{language === 'te' ? 'మళ్ళీ ప్రాక్టీస్' : 'Restart Guided'}</span>
           </button>
           <button
             type="button"
             data-testid="practice-random-deal"
             onClick={() => handleRestart('random')}
-            className="min-h-[36px] px-3 rounded-xl bg-[#0D331E]/85 hover:bg-[#14472B] border border-white/15 text-xs font-semibold text-[#FAF5ED] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+            className="min-h-[36px] px-3 rounded-xl skeuo-btn-silver text-xs font-bold text-[#282119] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
-            <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+            <Shuffle className="w-3.5 h-3.5 text-[#1B4930]" aria-hidden="true" />
             <span>
               {dealMode === 'random'
                 ? language === 'te'
@@ -500,7 +500,7 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
         </div>
       </div>
 
-      {/* Bot Seats Row with Clear Active-Turn Highlight */}
+      {/* Bot Seats Row with Metallic Bevel & Clear Active-Turn Highlight */}
       <section
         aria-label="Practice opponents"
         className="grid grid-cols-2 gap-2.5 sm:gap-4 max-w-xl mx-auto w-full"
@@ -528,14 +528,14 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
               key={bot.id}
               data-testid={`practice-seat-${bot.id}`}
               data-active-turn={isTurn ? 'true' : 'false'}
-              className={`rounded-2xl px-3 py-2.5 border transition-colors flex items-center gap-2.5 ${
+              className={`rounded-2xl px-3 py-2.5 transition-all flex items-center gap-2.5 ${
                 isDonkey
-                  ? 'bg-[#451A03]/80 border-[#F5C954]'
+                  ? 'bg-[#FCEBE8] border-2 border-[#D46B5C] shadow-sm'
                   : bot.finished
-                    ? 'bg-[#0F3D24]/85 border-[#6EE7B7]/60'
+                    ? 'bg-[#EAF5EE] border-2 border-[#7EC197] shadow-sm'
                     : isTurn
-                      ? 'bg-[#174C2E]/90 border-[#F5C954] shadow-[0_0_20px_rgba(245,201,84,0.22)]'
-                      : 'bg-[#0A2918]/75 border-white/12'
+                      ? 'skeuo-panel ring-2 ring-[#C59B43] shadow-md'
+                      : 'skeuo-card-inset'
               }`}
             >
               <PlayerAvatar
@@ -556,28 +556,28 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
                 animated={animationsEnabled}
               />
               <div className="min-w-0 flex-1">
-                <div className="text-xs sm:text-sm font-bold text-[#FAF5ED] truncate">
+                <div className="text-xs sm:text-sm font-bold text-[#282119] truncate">
                   {seatDisplayName(bot.id)}
                 </div>
-                <div className="text-[11px] text-[#CBE2D0] tabular-nums flex flex-wrap items-center gap-1">
-                  <span>
+                <div className="text-[11px] text-[#635648] tabular-nums flex flex-wrap items-center gap-1">
+                  <span className="font-mono font-bold text-[#282119]">
                     {bot.hand.length}{' '}
                     {bot.hand.length === 1
                       ? tText(TUTORIAL_UI.cardUnit, language)
                       : tText(TUTORIAL_UI.cardsUnit, language)}
                   </span>
                   {isTurn && (
-                    <span className="font-bold text-[#F5C954]">
+                    <span className="font-bold text-[#9C6C16]">
                       · {language === 'te' ? 'వంతు' : 'Turn'}
                     </span>
                   )}
                   {bot.finished && (
-                    <span className="font-bold text-[#6EE7B7]">
+                    <span className="font-bold text-[#1A633A]">
                       · {language === 'te' ? 'సేఫ్' : 'Safe'}
                     </span>
                   )}
                   {isDonkey && (
-                    <span className="font-bold text-[#F5C954]">
+                    <span className="font-bold text-[#B52F21]">
                       · {language === 'te' ? 'డాంకీ' : 'Donkey'}
                     </span>
                   )}
@@ -588,13 +588,13 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
         })}
       </section>
 
-      {/* Center Felt Table Arena */}
+      {/* Center Framed Emerald Felt Table Arena */}
       <section
         aria-label="Guided practice table"
-        className="relative rounded-3xl bg-[#0B2D1B]/60 border border-white/12 px-4 py-4 sm:py-5 min-h-[158px] flex flex-col items-center justify-center gap-3 shadow-inner"
+        className="relative rounded-[26px] skeuo-table-well px-4 py-4 sm:py-5 min-h-[164px] flex flex-col items-center justify-center gap-3 text-[#FAF6EE]"
       >
         {activeLedSuit && (
-          <div className="text-xs font-bold tracking-wide text-[#F5EBD8] flex items-center gap-1.5">
+          <div className="text-xs font-bold tracking-wide text-[#F5EBD8] flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/20 border border-white/15">
             <span className="text-[#CBE2D0]">{tText(TUTORIAL_UI.ledSuitLabel, language)}</span>
             <span className={SUIT_LABELS[activeLedSuit].isRed ? 'text-[#FCA5A5]' : 'text-white'}>
               {SUIT_LABELS[activeLedSuit].symbol}{' '}
@@ -619,12 +619,12 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
                   <div className="relative">
                     <PlayingCard card={tp.card} size="md" highlighted={isHighest} />
                     {isCut && (
-                      <span className="pointer-events-none absolute -top-2 -right-2 px-1.5 py-0.5 rounded-md bg-[#DC2626] border border-[#FECACA] text-[10px] font-black text-white shadow-sm">
+                      <span className="pointer-events-none absolute -top-2 -right-2 px-1.5 py-0.5 rounded-md bg-[#C42B1C] border border-[#FECACA] text-[10px] font-black text-white shadow-sm">
                         {language === 'te' ? 'కట్!' : 'CUT!'}
                       </span>
                     )}
                     {isHighest && !isCut && (
-                      <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-[#F5C954] text-[10px] font-black text-[#1D1508] shadow-sm whitespace-nowrap">
+                      <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-[#F2D27A] text-[10px] font-black text-[#2C1E05] shadow-sm whitespace-nowrap">
                         {language === 'te' ? 'పెద్దది' : 'Highest'}
                       </span>
                     )}
@@ -637,7 +637,7 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
             })}
           </div>
         ) : (
-          <p className="text-xs sm:text-sm text-[#B8D5C0] font-medium text-center">
+          <p className="text-xs sm:text-sm text-[#C7DFCE] font-medium text-center">
             {language === 'te'
               ? 'టేబుల్ ఖాళీగా ఉంది — మొదటి కార్డ్ కోసం వేచి ఉంది!'
               : 'Table is clear — ready for the starting card!'}
@@ -657,7 +657,7 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
                 type="button"
                 data-testid="practice-next-round"
                 onClick={handleNextRound}
-                className="min-h-[44px] px-5 py-2 rounded-2xl bg-[#D95732] hover:bg-[#E3613B] text-white text-sm font-bold shadow-lg inline-flex items-center gap-2 cursor-pointer touch-manipulation"
+                className="min-h-[44px] px-5 py-2 rounded-full skeuo-btn-brass text-[#3A2706] text-sm font-bold inline-flex items-center gap-2 cursor-pointer touch-manipulation"
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>{language === 'te' ? 'తర్వాతి రౌండ్' : 'Continue to Next Round'}</span>
@@ -673,16 +673,16 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
               type="button"
               data-testid="practice-play-again"
               onClick={() => handleRestart('deterministic')}
-              className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#0D331E]/90 hover:bg-[#14472B] border border-white/25 text-sm font-bold text-[#FAF5ED] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+              className="min-h-[44px] px-4 py-2 rounded-full skeuo-btn-ivory text-sm font-bold text-[#282119] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
             >
-              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+              <RotateCcw className="w-4 h-4 text-[#1B4930]" aria-hidden="true" />
               <span>{language === 'te' ? 'మళ్ళీ ఆడండి' : 'Play Practice Again'}</span>
             </button>
             <button
               type="button"
               data-testid="practice-finish-home"
               onClick={onExitHome}
-              className="min-h-[44px] px-5 py-2 rounded-2xl bg-[#D95732] hover:bg-[#E3613B] text-white text-sm font-bold shadow-lg inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+              className="min-h-[44px] px-5 py-2 rounded-full skeuo-btn-brass text-[#3A2706] text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
             >
               <Home className="w-4 h-4" aria-hidden="true" />
               <span>{tText(TUTORIAL_UI.exitHome, language)}</span>
@@ -711,9 +711,9 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
             role="status"
             aria-live="polite"
             data-testid="tutorial-subtitle-bar"
-            className="pointer-events-none rounded-xl bg-black/55 border border-white/15 px-3.5 py-2 text-xs sm:text-sm text-[#FAF5ED] leading-snug text-center"
+            className="pointer-events-none rounded-xl skeuo-recessed px-3.5 py-2 text-xs sm:text-sm text-[#282119] leading-snug text-center"
           >
-            <span className="font-bold text-[#F5C954] mr-1.5">
+            <span className="font-bold text-[#1B4930] mr-1.5">
               {tText(TUTORIAL_UI.foxyName, language)}:
             </span>
             <span>{activeSpeech}</span>
@@ -724,10 +724,8 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
       {/* Bottom Human Hand Tray (z-20, always unobstructed) */}
       <section
         aria-label="Your practice hand"
-        className={`relative z-20 rounded-3xl border px-3.5 py-3 sm:px-5 sm:py-4 transition-colors ${
-          isHumanTurn
-            ? 'bg-[#0C311C]/90 border-[#F5C954]/60'
-            : 'bg-[#092415]/80 border-white/12'
+        className={`relative z-20 rounded-[24px] px-3.5 py-3 sm:px-5 sm:py-4 transition-all ${
+          isHumanTurn ? 'skeuo-panel turn-area-active' : 'skeuo-panel'
         }`}
       >
         <div className="flex items-center justify-between gap-2 mb-2">
@@ -737,7 +735,7 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
                 name={seatDisplayName(PRACTICE_HUMAN_ID)}
                 type="human"
                 playerId={PRACTICE_HUMAN_ID}
-                avatarColor="#D98E1F"
+                avatarColor="#1F5C3B"
                 avatarId={humanSeat.avatarId}
                 size="xs"
                 expression={humanFacial.expression}
@@ -751,11 +749,11 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
                 animated={animationsEnabled}
               />
             )}
-            <span className="text-xs sm:text-sm font-bold text-[#FAF5ED] tabular-nums">
+            <span className="text-xs sm:text-sm font-bold text-[#282119] tabular-nums">
               {tText(TUTORIAL_UI.yourHandLabel, language)} ({humanSeat?.hand.length ?? 0})
             </span>
             {isHumanTurn && (
-              <span className="text-xs font-bold text-[#F5C954]">
+              <span className="text-xs font-bold text-[#1B4930]">
                 · {language === 'te' ? 'మీ వంతు' : 'Your Turn'}
               </span>
             )}
@@ -765,7 +763,7 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
             type="button"
             onClick={onBackToSelection}
             data-testid="practice-change-stage"
-            className="text-xs font-semibold text-[#CBE2D0] hover:text-white underline cursor-pointer touch-manipulation"
+            className="text-xs font-bold text-[#1B4930] hover:underline cursor-pointer touch-manipulation"
           >
             {tText(TUTORIAL_UI.allStagesLink, language)}
           </button>
@@ -793,7 +791,7 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
                   {isLegal && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-[#F5C954] text-[#1D1508] text-[9px] font-black shadow-xs whitespace-nowrap"
+                      className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-[#1F613E] text-white text-[9px] font-black shadow-xs whitespace-nowrap"
                     >
                       {tText(TUTORIAL_UI.tapHint, language)}
                     </span>
@@ -813,7 +811,7 @@ export const FoxyGuidedPractice: React.FC<FoxyGuidedPracticeProps> = ({
             })}
           </div>
         ) : (
-          <div className="py-4 text-center text-xs sm:text-sm font-semibold text-[#6EE7B7]">
+          <div className="py-4 text-center text-xs sm:text-sm font-bold text-[#1B4930]">
             {tText(TUTORIAL_UI.emptyHandSafe, language)}
           </div>
         )}

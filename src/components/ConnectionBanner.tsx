@@ -9,10 +9,6 @@ interface ConnectionBannerProps {
   onReturnHome?: () => void;
 }
 
-/**
- * Accessible, non-technical connection status banner shared across Online Lobby,
- * Card Table, and Results screens. Never shows raw tokens or server internals.
- */
 export const ConnectionBanner: React.FC<ConnectionBannerProps> = ({
   connectionInfo,
   variant,
@@ -36,27 +32,17 @@ export const ConnectionBanner: React.FC<ConnectionBannerProps> = ({
   const containerClasses =
     variant === 'table'
       ? isFailed
-        ? 'bg-[#6B1D1D] text-[#FEE2E2] border-b border-[#FCA5A5]/30'
+        ? 'bg-[#FFF0EC] text-[#8E2014] border-b border-[#DC8F80]'
         : isConnecting
-          ? 'bg-[#173D25] text-[#E5F4EA] border-b border-white/10'
-          : 'bg-[#571C1C] text-[#FDE8E8] border-b border-[#FCA5A5]/25'
+          ? 'bg-[#ECF8F0] text-[#154A2C] border-b border-[#96CCA9]'
+          : 'bg-[#FFF6DF] text-[#593B07] border-b border-[#DDB862]'
       : isFailed
-        ? 'rounded-2xl bg-[#FEECE8] text-[#8F2811] border border-[#E59887]'
+        ? 'rounded-2xl bg-[#FFF0EC] text-[#8E2014] border border-[#DC8F80]'
         : isConnecting
-          ? 'rounded-2xl bg-[#EBF5EE] text-[#1E4A2C] border border-[#B2D3BC]'
-          : 'rounded-2xl bg-[#FFF6E0] text-[#4A3508] border border-[#E5B84B]';
+          ? 'rounded-2xl bg-[#ECF8F0] text-[#154A2C] border border-[#96CCA9]'
+          : 'rounded-2xl bg-[#FFF6DF] text-[#593B07] border border-[#DDB862]';
 
-  const retryButtonClasses =
-    variant === 'table'
-      ? 'bg-white/18 hover:bg-white/28 text-white'
-      : isFailed
-        ? 'bg-[#8F2811] hover:bg-[#731F0D] text-white'
-        : 'bg-[#3A2B09] hover:bg-[#241A05] text-white';
-
-  const homeButtonClasses =
-    variant === 'table'
-      ? 'bg-black/25 hover:bg-black/35 text-[#FDE8E8]'
-      : 'bg-white/80 hover:bg-white text-[#261E18] border border-[#D8CBB8]';
+  const retryButtonClasses = isFailed ? 'skeuo-btn-danger' : 'skeuo-btn-emerald';
 
   return (
     <div
@@ -81,7 +67,7 @@ export const ConnectionBanner: React.FC<ConnectionBannerProps> = ({
             <button
               type="button"
               onClick={onRetryNow}
-              className={`min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${retryButtonClasses}`}
+              className={`min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${retryButtonClasses}`}
             >
               <RefreshCw className="w-3 h-3" aria-hidden="true" />
               Retry Now
@@ -91,7 +77,7 @@ export const ConnectionBanner: React.FC<ConnectionBannerProps> = ({
             <button
               type="button"
               onClick={onReturnHome}
-              className={`min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${homeButtonClasses}`}
+              className="min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer skeuo-btn-ivory text-[#231D17]"
             >
               <Home className="w-3 h-3" aria-hidden="true" />
               Home

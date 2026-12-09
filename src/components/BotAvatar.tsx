@@ -1727,20 +1727,20 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     ? getBotReliefMotionStyle(botProfile.id)
     : HUMAN_PERSONA_META[resolvedPersona].motion;
 
-  // Clean, non-conflicting frame border so the actual facial expression remains the visual focus
+  // Enamel-style metallic circular frame border keeping the facial expression the clear visual focus
   const ringClass = isSpeaking
-    ? 'ring-2 ring-[#4ADE80] shadow-[0_0_16px_rgba(74,222,128,0.75)]'
+    ? 'ring-[2.5px] ring-[#22A358] shadow-[0_0_0_2px_rgba(255,255,255,0.85),0_0_14px_rgba(34,163,88,0.65)]'
     : isTauntActive
-      ? 'ring-2 ring-[#FBBF24] shadow-[0_0_18px_rgba(251,191,36,0.7)]'
+      ? 'ring-[2.5px] ring-[#D6A33B] shadow-[0_0_0_2px_rgba(255,250,235,0.9),0_0_16px_rgba(214,163,59,0.65)]'
       : isReliefActive
-        ? 'ring-2 ring-[#6EE7B7]/85 shadow-[0_0_12px_rgba(110,231,183,0.45)]'
+        ? 'ring-[2.5px] ring-[#2E9E5B] shadow-[0_0_0_2px_rgba(255,255,255,0.85),0_0_12px_rgba(46,158,91,0.45)]'
         : expression === 'donkey'
-          ? 'ring-2 ring-[#F5C954] shadow-[0_8px_20px_rgba(0,0,0,0.45)]'
+          ? 'ring-[3px] ring-[#C79A3F] shadow-[0_0_0_2px_rgba(255,252,244,0.92),0_6px_16px_rgba(42,32,18,0.3)]'
           : activeTurn
-            ? 'ring-2 ring-[#F5C954] shadow-[0_0_14px_rgba(245,201,84,0.62)]'
+            ? 'ring-[2.5px] ring-[#C79A3F] shadow-[0_0_0_2px_rgba(255,252,244,0.92),0_0_14px_rgba(199,154,63,0.58)]'
             : effectivePenaltyExpr && expressionIntensity >= 2
-              ? 'ring-2 ring-[#F87171]/60 shadow-xs'
-              : 'ring-2 ring-white/25 shadow-xs';
+              ? 'ring-[2.5px] ring-[#D1493B] shadow-[0_0_0_2px_rgba(255,244,242,0.85),0_2px_8px_rgba(180,40,27,0.28)]'
+              : 'ring-[2px] ring-[#C9BDA7] shadow-[inset_0_1px_1px_rgba(255,255,255,0.8),0_2px_6px_rgba(42,32,18,0.18)]';
 
   const motionAnimClass = !animated
     ? ''

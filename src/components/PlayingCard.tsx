@@ -82,27 +82,45 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
 
   const interactiveClasses = onClick
     ? playable
-      ? 'cursor-pointer hover:-translate-y-3 hover:ring-2 hover:ring-[#F5C954]/85 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C954]'
+      ? 'cursor-pointer hover:-translate-y-2.5 hover:ring-2 hover:ring-[#D9B154] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9B154]'
       : 'cursor-not-allowed'
     : '';
 
+  const surfaceClass = dimmed
+    ? 'card-ivory-dimmed'
+    : waitingMuted
+      ? 'card-ivory-muted'
+      : 'card-ivory';
+
   const borderClass =
-    onClick && playable && !selected ? 'border-[#E8C563]' : 'border-[#DFD6C3]';
+    onClick && playable && !selected
+      ? 'border-[#D4AE52]'
+      : dimmed
+        ? 'border-[#CEC3AE]'
+        : 'border-[#DBD0BC]';
 
   const stateClasses = selected
-    ? '-translate-y-4 sm:-translate-y-5 ring-[3px] ring-[#F5C954] shadow-[0_16px_30px_-6px_rgba(245,201,84,0.55)]'
+    ? '-translate-y-3.5 sm:-translate-y-4 ring-[2.5px] ring-[#D9B154] shadow-[0_14px_26px_-6px_rgba(182,138,44,0.52)]'
     : highlighted
       ? 'ring-2 ring-[#F0CB6B] shadow-[0_0_24px_rgba(240,203,107,0.35)]'
       : onClick && playable
-        ? 'shadow-[0_8px_18px_-5px_rgba(245,201,84,0.34),0_2px_5px_-1px_rgba(0,0,0,0.22)]'
+        ? 'shadow-[0_6px_14px_-4px_rgba(182,138,44,0.32),0_2px_4px_-1px_rgba(0,0,0,0.2)]'
         : '';
 
   const dimClasses = dimmed
-    ? 'opacity-40 saturate-[0.3] brightness-[0.82] translate-y-1.5'
+    ? 'translate-y-1'
+    : '';
+  const colorClass = dimmed
+    ? red
+      ? 'text-[#B57B74]'
+      : 'text-[#7C756A]'
     : waitingMuted
-      ? 'opacity-80 brightness-[0.94]'
-      : '';
-  const colorClass = red ? 'text-[#C81E1E]' : 'text-[#141A21]';
+      ? red
+        ? 'text-[#BE453E]'
+        : 'text-[#393E44]'
+      : red
+        ? 'text-[#C81E1E]'
+        : 'text-[#141A21]';
 
   const Tag = onClick ? 'button' : 'div';
 
@@ -115,7 +133,8 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       aria-label={`${rankLabel} of ${SUIT_NAMES[card.suit]}${selected ? ', selected' : ''}${playable ? ', playable' : onClick ? ', not playable' : ''}`}
       aria-pressed={onClick ? selected : undefined}
       className={[
-        'relative overflow-hidden select-none card-ivory border flex flex-col justify-between transition-[transform,opacity,filter,box-shadow,border-color] duration-150 ease-out will-change-transform',
+        'relative overflow-hidden select-none border flex flex-col justify-between transition-[transform,opacity,filter,box-shadow,border-color] duration-150 ease-out will-change-transform',
+        surfaceClass,
         borderClass,
         cfg.wrapper,
         cfg.padding,
@@ -147,7 +166,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
             <span className={`${cfg.centerSuit} drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)]`}>♠</span>
             {size !== 'xs' && (
               <span
-                className="absolute text-[8px] sm:text-[10px] font-display font-bold text-[#D4A843] translate-y-[1px]"
+                className="absolute text-[7px] sm:text-[8.5px] font-display font-bold text-[#D4A843] translate-y-[1px]"
                 aria-hidden="true"
               >
                 LD
@@ -155,11 +174,13 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
             )}
           </div>
         ) : isCourt && size !== 'xs' ? (
-          <div className="flex flex-col items-center justify-center">
+          <div className="flex flex-col items-center justify-center translate-y-[2px]">
             <span
               className={`${
-                size === 'sm' ? 'text-[7px] sm:text-[9px]' : 'text-[9px] sm:text-[10px]'
-              } font-display font-bold tracking-wider uppercase opacity-70 leading-none`}
+                size === 'sm' || size === 'compact'
+                  ? 'text-[7px] sm:text-[8px] tracking-normal'
+                  : 'text-[8.5px] sm:text-[9.5px] tracking-wider'
+              } font-display font-bold uppercase opacity-70 leading-none`}
               aria-hidden="true"
             >
               {card.rank === 13 ? 'King' : card.rank === 12 ? 'Queen' : 'Jack'}

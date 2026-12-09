@@ -6,12 +6,35 @@
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
+:root {
+  --skeuo-bg-base: #efe7d8;
+  --skeuo-bg-highlight: #f7f2e7;
+  --skeuo-ivory-top: #fbf8f1;
+  --skeuo-ivory-bottom: #f2eadb;
+  --skeuo-border: #d4c7b2;
+  --skeuo-border-strong: #bca98e;
+  --skeuo-ink: #231d17;
+  --skeuo-ink-muted: #5c5043;
+  --skeuo-ink-soft: #7b6e5e;
+  --skeuo-emerald-top: #2f7d53;
+  --skeuo-emerald-mid: #1d5d3b;
+  --skeuo-emerald-bot: #124028;
+  --skeuo-brass-hi: #f4df9f;
+  --skeuo-brass-mid: #d4b05f;
+  --skeuo-brass-lo: #a78234;
+  --skeuo-silver-hi: #faf8f3;
+  --skeuo-silver-mid: #e6e0d4;
+  --skeuo-silver-lo: #ccc3b4;
+}
+
 @layer base {
   html,
   body,
   #root {
     min-height: 100%;
     font-family: var(--font-sans);
+    background-color: var(--skeuo-bg-base);
+    color: var(--skeuo-ink);
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -22,47 +45,483 @@
   }
 }
 
-/* Warm cream parchment canvas for Home, Lobby, Rules, and Settings */
-.cream-surface {
-  background-color: #faf5ed;
-  color: #261e18;
-}
+/* ============================================================================
+   GLOBAL MODERN SKEUOMORPHIC DESIGN SYSTEM
+   Warm ivory & cream surfaces · Subtle vertical beige linen texture ·
+   Brushed silver & brass metallic controls · Raised emerald primary CTAs
+   ============================================================================ */
 
-/* Rich natural dark green wool-felt table surface matching traditional Indian card tables */
-.felt-surface {
-  background-color: #1e5631;
+/* Warm ivory/beige canvas with softened, silky vertical linen texture */
+.cream-surface,
+.skeuo-canvas {
+  background-color: #f0e9db;
+  color: var(--skeuo-ink);
   background-image:
-    radial-gradient(ellipse 80% 70% at 50% 42%, rgba(45, 118, 67, 0.55) 0%, rgba(28, 82, 46, 0.3) 58%, rgba(12, 41, 22, 0.82) 100%),
     repeating-linear-gradient(
-      45deg,
-      rgba(255, 255, 255, 0.018) 0px,
-      rgba(255, 255, 255, 0.018) 1px,
-      transparent 1px,
-      transparent 3px
+      90deg,
+      rgba(148, 130, 102, 0.036) 0px,
+      rgba(148, 130, 102, 0.036) 1px,
+      rgba(255, 253, 248, 0.055) 1px,
+      rgba(255, 253, 248, 0.055) 2px,
+      transparent 2px,
+      transparent 4px
     ),
-    repeating-linear-gradient(
-      -45deg,
-      rgba(0, 0, 0, 0.05) 0px,
-      rgba(0, 0, 0, 0.05) 1px,
-      transparent 1px,
-      transparent 3px
+    radial-gradient(
+      ellipse 115% 85% at 50% 0%,
+      rgba(255, 253, 247, 0.78) 0%,
+      rgba(240, 233, 219, 0.18) 58%,
+      rgba(221, 210, 191, 0.38) 100%
     );
 }
 
-/* Compact oval-inspired inner card-table felt arena */
+/* Brushed metallic silver-linen top bar */
+.skeuo-topbar {
+  background-color: #ebe4d7;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.16) 0px,
+      rgba(255, 255, 255, 0.16) 1px,
+      rgba(130, 118, 98, 0.038) 1px,
+      rgba(130, 118, 98, 0.038) 2.5px
+    ),
+    linear-gradient(180deg, #f8f5ee 0%, #ede6da 48%, #dfd7c8 100%);
+  border: 1px solid #c6bba8;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 1px rgba(138, 124, 102, 0.22),
+    0 6px 16px -5px rgba(54, 42, 26, 0.16),
+    0 1.5px 3px rgba(54, 42, 26, 0.08);
+}
+
+/* Raised warm ivory beveled panel */
+.skeuo-panel {
+  background: linear-gradient(180deg, #fdfbf6 0%, #f8f2e7 56%, #f2eadb 100%);
+  border: 1px solid #d2c5b0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(172, 155, 128, 0.26),
+    0 10px 24px -10px rgba(56, 43, 26, 0.18),
+    0 2.5px 6px -1px rgba(56, 43, 26, 0.08);
+}
+
+/* Subtle secondary cream sub-card */
+.skeuo-card-inset {
+  background: linear-gradient(180deg, #f6efe2 0%, #efe6d6 100%);
+  border: 1px solid #d7cab5;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 2px 5px -2px rgba(56, 43, 26, 0.07);
+}
+
+/* Recessed input field / mechanical well */
+.skeuo-input,
+.skeuo-recessed {
+  background: linear-gradient(180deg, #e6decf 0%, #f0e9db 38%, #f6f1e6 100%);
+  border: 1px solid #c7baa4;
+  box-shadow:
+    inset 0 2px 4px rgba(62, 48, 30, 0.13),
+    inset 0 1px 1px rgba(62, 48, 30, 0.07),
+    0 1px 0 rgba(255, 255, 255, 0.9);
+  color: var(--skeuo-ink);
+}
+
+.skeuo-input:focus {
+  border-color: #1f6440;
+  box-shadow:
+    inset 0 2px 4px rgba(31, 100, 64, 0.12),
+    0 0 0 3px rgba(31, 100, 64, 0.16);
+}
+
+/* Slotted metallic corner screw accent */
+.skeuo-screw {
+  display: block;
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 30%, #f7f3eb 0%, #d2c8b6 55%, #aba08e 100%);
+  border: 1px solid #a89d8a;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.85),
+    0 1px 1px rgba(255, 255, 255, 0.75);
+}
+
+.skeuo-screw::after {
+  content: "";
+  position: absolute;
+  left: 1.5px;
+  right: 1.5px;
+  top: 50%;
+  height: 1.25px;
+  background: rgba(82, 70, 56, 0.65);
+  transform: translateY(-50%) rotate(-36deg);
+  border-radius: 1px;
+}
+
+/* Raised Emerald-Green Primary CTA Button (Sample 1 hero button) */
+.skeuo-btn-emerald,
+.btn-forest-3d {
+  background: linear-gradient(180deg, #338659 0%, #20653f 50%, #13462b 100%);
+  color: #ffffff;
+  border: 1px solid #0e3822;
+  box-shadow:
+    inset 0 1px 0.5px rgba(210, 250, 226, 0.48),
+    inset 0 -2px 2.5px rgba(6, 28, 16, 0.44),
+    0 5px 12px -3px rgba(14, 54, 32, 0.42),
+    0 1.5px 0 #0b2f1c;
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 110ms ease;
+}
+
+.skeuo-btn-emerald:hover:not(:disabled),
+.btn-forest-3d:hover:not(:disabled) {
+  background: linear-gradient(180deg, #399362 0%, #247047 50%, #164f31 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(220, 252, 232, 0.54),
+    inset 0 -2px 2.5px rgba(6, 28, 16, 0.38),
+    0 7px 16px -4px rgba(14, 54, 32, 0.46),
+    0 1.5px 0 #0b2f1c;
+}
+
+.skeuo-btn-emerald:active:not(:disabled),
+.btn-forest-3d:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 2px 5px rgba(5, 24, 14, 0.48),
+    0 1px 2px rgba(15, 58, 34, 0.3);
+}
+
+/* Raised Warm Ivory / Champagne Secondary Button (Sample 1 secondary buttons) */
+.skeuo-btn-ivory {
+  background: linear-gradient(180deg, #fefcf8 0%, #f6efe2 52%, #e9decb 100%);
+  color: #231d17;
+  border: 1px solid #c5b59c;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1.5px 1.5px rgba(158, 140, 112, 0.28),
+    0 4px 10px -3px rgba(58, 45, 28, 0.17),
+    0 1.5px 0 #b8a58a;
+  transition: transform 110ms ease, box-shadow 110ms ease, background 110ms ease;
+}
+
+.skeuo-btn-ivory:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffffff 0%, #f9f3e8 52%, #eee4d2 100%);
+  border-color: #b5a184;
+}
+
+.skeuo-btn-ivory:active:not(:disabled) {
+  transform: translateY(1.5px);
+  background: linear-gradient(180deg, #ece3d2 0%, #f4ede0 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(72, 56, 36, 0.18),
+    0 1px 1px rgba(255, 255, 255, 0.75);
+}
+
+/* Tactile Terracotta / Warm Copper Highlight CTA (preserved for alert/confirm accents) */
+.btn-orange-3d {
+  background: linear-gradient(180deg, #e06a43 0%, #c84f2b 54%, #a63b1c 100%);
+  color: #ffffff;
+  border: 1px solid #8c2e13;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 210, 0.44),
+    inset 0 -2px 2px rgba(110, 32, 10, 0.36),
+    0 4px 10px -2px rgba(140, 46, 19, 0.36),
+    0 2px 0 #7e2810;
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 110ms ease;
+}
+
+.btn-orange-3d:hover:not(:disabled) {
+  background: linear-gradient(180deg, #e8754e 0%, #d25732 54%, #b24120 100%);
+}
+
+.btn-orange-3d:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 2px 4px rgba(96, 26, 8, 0.42),
+    0 1px 2px rgba(140, 46, 19, 0.25);
+}
+
+/* Destructive Crimson Tactile Button */
+.skeuo-btn-danger {
+  background: linear-gradient(180deg, #c93b2b 0%, #a9291c 56%, #881f14 100%);
+  color: #ffffff;
+  border: 1px solid #75180e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 210, 204, 0.38),
+    0 3px 8px -2px rgba(120, 24, 14, 0.36),
+    0 1.5px 0 #66140b;
+  transition: transform 110ms ease, box-shadow 110ms ease;
+}
+
+.skeuo-btn-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #d64535 0%, #b52f21 56%, #942317 100%);
+}
+
+.skeuo-btn-danger:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: inset 0 2px 4px rgba(82, 14, 8, 0.4);
+}
+
+/* Machined Brushed Silver Circular / Pill Metallic Control (Reference-grade bevels & sheen) */
+.skeuo-btn-silver {
+  background:
+    conic-gradient(
+      from 215deg at 50% 50%,
+      rgba(255, 255, 255, 0.28) 0deg,
+      rgba(166, 156, 140, 0.14) 75deg,
+      rgba(255, 255, 255, 0.32) 165deg,
+      rgba(148, 138, 122, 0.18) 255deg,
+      rgba(255, 255, 255, 0.28) 360deg
+    ),
+    radial-gradient(circle at 32% 24%, #fdfbf8 0%, #e9e3d9 48%, #cbc2b3 100%);
+  color: #2c251d;
+  border: 1px solid #afa493;
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96),
+    inset 0 -1.5px 2px rgba(114, 102, 86, 0.3),
+    0 4px 10px -2px rgba(52, 40, 26, 0.22),
+    0 1.5px 3px rgba(52, 40, 26, 0.13);
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 110ms ease;
+}
+
+.skeuo-btn-silver:hover:not(:disabled) {
+  filter: brightness(1.035);
+  border-color: #9b8f7d;
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
+    inset 0 -1.5px 2px rgba(114, 102, 86, 0.26),
+    0 5px 12px -2px rgba(52, 40, 26, 0.25),
+    0 1.5px 3px rgba(52, 40, 26, 0.14);
+}
+
+.skeuo-btn-silver:active:not(:disabled) {
+  transform: translateY(1px) scale(0.97);
+  box-shadow:
+    inset 0 2px 4px rgba(82, 70, 54, 0.28),
+    0 1px 2px rgba(52, 40, 26, 0.14);
+}
+
+/* Machined Satin Brass Metallic Accent Button (Reference '+' button finish) */
+.skeuo-btn-brass {
+  background:
+    conic-gradient(
+      from 210deg at 50% 50%,
+      rgba(255, 248, 220, 0.28) 0deg,
+      rgba(148, 108, 34, 0.14) 85deg,
+      rgba(255, 244, 206, 0.26) 175deg,
+      rgba(136, 98, 28, 0.18) 270deg,
+      rgba(255, 248, 220, 0.28) 360deg
+    ),
+    radial-gradient(circle at 30% 24%, #faecc0 0%, #dab765 50%, #b38a38 100%);
+  color: #2c2008;
+  border: 1px solid #916d24;
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 252, 236, 0.9),
+    inset 0 -1.5px 2px rgba(112, 79, 20, 0.34),
+    0 4px 10px -2px rgba(88, 62, 16, 0.3),
+    0 1.5px 3px rgba(88, 62, 16, 0.16);
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 110ms ease;
+}
+
+.skeuo-btn-brass:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.skeuo-btn-brass:active:not(:disabled) {
+  transform: translateY(1px) scale(0.97);
+  box-shadow:
+    inset 0 2px 4px rgba(92, 66, 18, 0.36),
+    0 1px 2px rgba(92, 66, 18, 0.18);
+}
+
+/* Tactile Segmented Control Track + Active Raised Thumb */
+.skeuo-segment-track {
+  background: linear-gradient(180deg, #e2d8c7 0%, #ece4d5 100%);
+  border: 1px solid #c9bba5;
+  box-shadow:
+    inset 0 2px 4px rgba(68, 54, 36, 0.13),
+    0 1px 0 rgba(255, 255, 255, 0.84);
+}
+
+.skeuo-segment-active {
+  background: linear-gradient(180deg, #ffffff 0%, #f6efe2 100%);
+  color: #1c4e32;
+  border: 1px solid #c5b69e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 5px rgba(58, 44, 26, 0.14);
+}
+
+.skeuo-segment-active-emerald {
+  background: linear-gradient(180deg, #2d7a50 0%, #1b5b38 100%);
+  color: #ffffff;
+  border: 1px solid #0e3822;
+  box-shadow:
+    inset 0 1px 0 rgba(195, 245, 214, 0.35),
+    0 2px 6px rgba(15, 58, 34, 0.28);
+}
+
+/* Enamel-Style Circular Avatar Frame (Brushed Brass Bevel + Subtle Inner Rim) */
+.skeuo-enamel-frame {
+  padding: 2.5px;
+  border-radius: 9999px;
+  background: linear-gradient(140deg, #f3e4b8 0%, #c8a65c 48%, #a37f36 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 252, 238, 0.88),
+    0 3px 8px rgba(54, 42, 24, 0.24);
+}
+
+.skeuo-enamel-frame-silver {
+  padding: 2.5px;
+  border-radius: 9999px;
+  background: linear-gradient(140deg, #f9f6f0 0%, #d4ccc0 48%, #aba293 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    0 3px 7px rgba(54, 42, 24, 0.18);
+}
+
+.skeuo-enamel-badge {
+  background: radial-gradient(circle at 34% 28%, #2e7b51 0%, #1b5837 64%, #103b23 100%);
+  color: #f8f3e6;
+  border: 2px solid #d7b86d;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.25),
+    inset 0 -2px 3px rgba(6, 26, 15, 0.45),
+    0 3px 8px rgba(48, 38, 22, 0.26);
+}
+
+/* Mechanical Odometer Counter Tile (Sample 1 Stats Bar) */
+.skeuo-odometer-tray {
+  background: linear-gradient(180deg, #cfc3ae 0%, #dfd5c4 100%);
+  border: 1px solid #b5a68e;
+  box-shadow:
+    inset 0 2px 4px rgba(52, 40, 24, 0.2),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.skeuo-odometer-digit {
+  background: linear-gradient(
+    180deg,
+    #e4dcd0 0%,
+    #faf7f1 24%,
+    #ffffff 50%,
+    #f1eadf 52%,
+    #e6dfd2 100%
+  );
+  border: 1px solid #b8ab95;
+  color: #201a14;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(102, 86, 62, 0.16),
+    0 1px 2px rgba(46, 36, 22, 0.14);
+  position: relative;
+}
+
+.skeuo-odometer-digit::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(120, 104, 80, 0.22);
+  pointer-events: none;
+}
+
+/* Brand Emblem Plaque (Sample 1 Logo Holder) */
+.skeuo-emblem-plaque {
+  background: linear-gradient(180deg, #fdfaf2 0%, #f3e9d6 55%, #e6d8be 100%);
+  border: 1px solid #c6ae80;
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96),
+    inset 0 -1.5px 2px rgba(148, 122, 76, 0.24),
+    0 6px 16px -6px rgba(22, 44, 30, 0.34),
+    0 2px 4px rgba(22, 44, 30, 0.16);
+}
+
+/* ============================================================================
+   REFINED GAMEPLAY TABLE: IVORY SURROUND + SUBTLE EMERALD PLAYING SURFACE
+   ============================================================================ */
+
+/* Refined subtle emerald playing surface (inside ivory surround) */
+.skeuo-felt-surface,
+.felt-surface {
+  background-color: #22603e;
+  background-image:
+    radial-gradient(
+      ellipse 78% 72% at 50% 44%,
+      rgba(68, 152, 103, 0.56) 0%,
+      rgba(35, 98, 63, 0.38) 54%,
+      rgba(15, 52, 32, 0.82) 100%
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.016) 0px,
+      rgba(255, 255, 255, 0.016) 1px,
+      transparent 1px,
+      transparent 2.5px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.032) 0px,
+      rgba(0, 0, 0, 0.032) 1px,
+      transparent 1px,
+      transparent 2.5px
+    );
+}
+
+/* Framed emerald playing surface recessed into the ivory surround with realistic parlor depth */
+.skeuo-table-well {
+  background-color: #215e3d;
+  background-image:
+    radial-gradient(
+      ellipse 72% 68% at 50% 45%,
+      rgba(74, 160, 110, 0.52) 0%,
+      rgba(36, 102, 66, 0.32) 52%,
+      rgba(14, 49, 30, 0.82) 100%
+    ),
+    radial-gradient(
+      circle at 50% 100%,
+      rgba(7, 26, 15, 0.36) 0%,
+      transparent 55%
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 2.5px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.03) 0px,
+      rgba(0, 0, 0, 0.03) 1px,
+      transparent 1px,
+      transparent 2.5px
+    );
+  border: 1.5px solid #c6b496;
+  box-shadow:
+    inset 0 8px 26px rgba(6, 26, 15, 0.5),
+    inset 0 2px 6px rgba(6, 26, 15, 0.32),
+    inset 0 0 0 1px rgba(242, 224, 178, 0.22),
+    0 1.5px 0 rgba(255, 255, 255, 0.92),
+    0 10px 26px -12px rgba(52, 40, 24, 0.24);
+}
+
+/* Compact oval-inspired inner card-table felt arena (legacy class kept refined) */
 .table-oval-felt {
   border-radius: 2.25rem;
   background: radial-gradient(
     ellipse 86% 80% at 50% 48%,
-    rgba(46, 124, 72, 0.48) 0%,
-    rgba(24, 78, 43, 0.66) 62%,
-    rgba(13, 47, 25, 0.82) 100%
+    rgba(64, 146, 98, 0.5) 0%,
+    rgba(30, 90, 56, 0.68) 62%,
+    rgba(15, 52, 31, 0.86) 100%
   );
-  border: 1.5px solid rgba(245, 201, 84, 0.24);
+  border: 1.5px solid rgba(226, 198, 132, 0.32);
   box-shadow:
-    inset 0 2px 18px rgba(0, 0, 0, 0.28),
-    inset 0 0 0 4px rgba(255, 255, 255, 0.045),
-    0 10px 26px -12px rgba(0, 0, 0, 0.45);
+    inset 0 3px 18px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 4px rgba(255, 255, 255, 0.04),
+    0 10px 26px -12px rgba(0, 0, 0, 0.35);
 }
 
 @media (min-width: 640px) {
@@ -71,48 +530,52 @@
   }
 }
 
-/* Deep wooden / forest navigation header bar for the game table */
+/* Brushed metallic header rail for the game table */
 .walnut-rail {
-  background: linear-gradient(180deg, #1b4328 0%, #14331e 100%);
+  background-color: #ebe3d6;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.16) 0px,
+      rgba(255, 255, 255, 0.16) 1px,
+      rgba(130, 118, 98, 0.038) 1px,
+      rgba(130, 118, 98, 0.038) 2.5px
+    ),
+    linear-gradient(180deg, #f8f5ee 0%, #ece4d7 52%, #dfd6c6 100%);
+  border-bottom: 1px solid #c3b59e;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 6px 20px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(142, 128, 106, 0.18),
+    0 4px 14px -4px rgba(52, 40, 26, 0.16);
 }
 
-/* Crisp white playing card paper surface */
+/* Crisp ivory playing card paper surface */
 .card-ivory {
-  background: linear-gradient(160deg, #ffffff 0%, #fcfaf6 70%, #f5f0e6 100%);
+  background: linear-gradient(160deg, #ffffff 0%, #fdfbf7 68%, #f4eee2 100%);
   box-shadow:
-    0 6px 16px -4px rgba(0, 0, 0, 0.36),
-    0 2px 5px -1px rgba(0, 0, 0, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    0 6px 14px -4px rgba(14, 34, 22, 0.34),
+    0 2px 4px -1px rgba(14, 34, 22, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
 }
 
-/* Tactile button shadows inspired by the reference design */
-.btn-orange-3d {
-  background-color: #d95732;
-  color: #ffffff;
-  box-shadow: 0 4px 0 #a83c1e, 0 8px 18px -6px rgba(168, 60, 30, 0.4);
-}
-.btn-orange-3d:hover {
-  background-color: #e3613b;
-}
-.btn-orange-3d:active {
-  transform: translateY(2px);
-  box-shadow: 0 2px 0 #a83c1e;
+/* Opaque muted card surface for non-playable hand cards — prevents see-through suit bleed */
+.card-ivory-dimmed {
+  background: linear-gradient(165deg, #ebe5d8 0%, #e4dccb 70%, #dcd3bf 100%);
+  box-shadow:
+    0 2px 5px -2px rgba(42, 34, 22, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.62);
 }
 
-.btn-forest-3d {
-  background-color: #365b40;
-  color: #ffffff;
-  box-shadow: 0 4px 0 #233e2a, 0 8px 18px -6px rgba(35, 62, 42, 0.38);
+.card-ivory-muted {
+  background: linear-gradient(165deg, #f7f4ec 0%, #f1ebdf 70%, #eae2d2 100%);
+  box-shadow:
+    0 4px 10px -3px rgba(34, 28, 18, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
-.btn-forest-3d:hover {
-  background-color: #3f6a4b;
-}
-.btn-forest-3d:active {
-  transform: translateY(2px);
-  box-shadow: 0 2px 0 #233e2a;
+
+/* Part the hand slightly after a selected card so its elevated frame never obscures the next card's top-left index */
+.hand-card-selected-gap:not(:last-child) {
+  margin-inline-end: 6px !important;
 }
 
 .tabular-nums {
@@ -127,73 +590,68 @@
   scrollbar-width: none;
 }
 
-/* Slim felt-matched visible scrollbar for large card hands and results trays */
+/* Slim warm scrollbar for large card hands and results trays */
 .hand-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: rgba(245, 201, 84, 0.52) rgba(8, 28, 16, 0.42);
+  scrollbar-color: rgba(182, 152, 92, 0.65) rgba(214, 200, 178, 0.45);
 }
 .hand-scrollbar::-webkit-scrollbar {
   height: 7px;
   width: 7px;
 }
 .hand-scrollbar::-webkit-scrollbar-track {
-  background: rgba(8, 28, 16, 0.42);
+  background: rgba(214, 200, 178, 0.45);
   border-radius: 9999px;
 }
 .hand-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(245, 201, 84, 0.52);
+  background: rgba(182, 152, 92, 0.65);
   border-radius: 9999px;
 }
 .hand-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 201, 84, 0.8);
+  background: rgba(154, 122, 60, 0.85);
 }
 
-/* Clear keyboard focus rings on both warm parchment and dark green felt surfaces */
+/* Clear keyboard focus rings on both ivory and emerald surfaces */
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid #d95732;
+  outline: 2px solid #1d5d3b;
   outline-offset: 2px;
 }
 
 .felt-surface button:focus-visible,
 .felt-surface a:focus-visible,
 .felt-surface [tabindex]:focus-visible,
-.walnut-rail button:focus-visible {
-  outline: 2px solid #f5c954;
+.skeuo-table-well button:focus-visible {
+  outline: 2px solid #f0cb6b;
   outline-offset: 2px;
 }
 
-/* Subtle, tactile active-turn glow for the player's hand area & live turn dot */
+/* Subtle, tactile active-turn highlight for the player's hand bezel */
 .turn-area-active {
-  border-color: rgba(245, 201, 84, 0.85);
-  background: linear-gradient(
-    180deg,
-    rgba(245, 201, 84, 0.13) 0%,
-    rgba(20, 66, 38, 0.58) 38%,
-    rgba(16, 52, 30, 0.72) 100%
-  );
+  border-color: #c79f48;
+  background: linear-gradient(180deg, #fdfaf2 0%, #f6eedf 56%, #efe3cc 100%);
   box-shadow:
-    0 0 0 1px rgba(245, 201, 84, 0.35),
-    0 0 26px -4px rgba(245, 190, 48, 0.38),
-    inset 0 1px 0 rgba(255, 244, 196, 0.22);
+    0 0 0 2px rgba(210, 168, 76, 0.38),
+    0 8px 24px -6px rgba(156, 118, 38, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 
 @keyframes turn-glow-breathe {
   0%,
   100% {
     box-shadow:
-      0 0 0 1px rgba(245, 201, 84, 0.35),
-      0 0 24px -4px rgba(245, 190, 48, 0.34),
-      inset 0 1px 0 rgba(255, 244, 196, 0.22);
+      0 0 0 2px rgba(210, 168, 76, 0.34),
+      0 8px 22px -6px rgba(156, 118, 38, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.96);
   }
   50% {
     box-shadow:
-      0 0 0 2px rgba(245, 201, 84, 0.55),
-      0 0 34px -2px rgba(245, 190, 48, 0.52),
-      inset 0 1px 0 rgba(255, 244, 196, 0.32);
+      0 0 0 2.5px rgba(210, 168, 76, 0.58),
+      0 10px 28px -4px rgba(156, 118, 38, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.98);
   }
 }
 

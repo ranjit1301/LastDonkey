@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/engine/engine.test.ts src/server/roomManager.test.ts src/server/profileStore.test.ts src/server/dockerRuntimeAudit.test.ts src/lib/roomInvite.test.ts src/lib/settings.test.ts src/lib/localExit.test.ts src/lib/turnTimer.test.ts src/lib/multiTabSession.test.ts src/lib/tableTurnState.test.ts src/lib/trickHistory.test.ts src/lib/handLayout.test.ts src/lib/tableSeatLayout.test.ts src/lib/botAvatars.test.ts src/lib/facialExpressions.test.ts src/lib/profileAccordion.test.ts src/lib/foxyTutorial.test.ts src/lib/voiceChatClient.test.ts src/lib/androidProjectAudit.test.ts src/lib/foxyAudioGenerator.test.ts"
+    "test": "tsx --test src/engine/engine.test.ts src/server/roomManager.test.ts src/server/profileStore.test.ts src/server/dockerRuntimeAudit.test.ts src/lib/roomInvite.test.ts src/lib/settings.test.ts src/lib/localExit.test.ts src/lib/turnTimer.test.ts src/lib/multiTabSession.test.ts src/lib/tableTurnState.test.ts src/lib/trickHistory.test.ts src/lib/handLayout.test.ts src/lib/tableSeatLayout.test.ts src/lib/botAvatars.test.ts src/lib/facialExpressions.test.ts src/lib/profileAccordion.test.ts src/lib/foxyTutorial.test.ts src/lib/voiceChatClient.test.ts src/lib/androidProjectAudit.test.ts src/lib/foxyAudioGenerator.test.ts src/lib/skeuoDesignSystem.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
