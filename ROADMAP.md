@@ -1,31 +1,28 @@
-# Last Donkey — pending work
-Updated 2026-12-05. Check actual code before implementation; some verification tasks may already be implemented. Priorities are suggested, not new owner-approved scope.
-## P0 — preserve existing work and release stability
-- [ ] Complete manual English dialogue/audio listening spot-check. Workspace audit reports 51/51 MP3s tracked and live on Render with correct MPEG payloads; confirm on main after source sync.
-- [ ] Verify current Android signing certificate and establish secure persistent signing/update path; preserve existing profiles/settings. Never commit private keys. Owner approval required before changing signing.
-- [ ] Test private-room voice chat on real Android devices across Wi-Fi/mobile networks, including six players, mute/PTT, individual mute and teardown; verify public rooms reject voice.
-- [ ] Test disconnect/rejoin, missed-turn removal, host transfer/AI takeover, home/reserved seats and rematch.
-- [ ] Test WhatsApp invite/app links and APK update without data loss.
-## P1 — stability and launch readiness
-- [ ] Merge and independently verify workspace room-cleanup/WS error/leave-session fixes and five tests. Audit reported four gaps fixed in workspace, but changes were not yet synced to main as of 2026-12-05; then reassess heartbeat/stale seats/timers.
-- [ ] Merge and verify seven workspace Hard bot/endgame/rules regression tests; workspace audit found no rule changes necessary. Real match testing still pending.
-- [ ] Load test gameplay/signaling; measure capacity rather than guess.
-- [ ] Evaluate TURN reliability and cost; configure only with approval.
-- [ ] Add production monitoring/crash reporting with privacy safeguards.
-- [ ] Verify commercial audio licensing, privacy policy, terms and Play Store release requirements.
-## P2 — remaining features
-- [ ] Generate remaining 50 Telugu Foxy recordings only after credit/licensing approval; preserve existing welcome and EN clips.
-- [ ] Plan privacy-conscious install/active-user/game analytics and secured admin dashboard; confirm scope before implementation.
-## Completed baseline
+# Last Donkey — release roadmap
+Updated 2026-12-09. Owner priority: Google Play release first; defer nonessential enhancements. Recommended closed beta first, production after eligibility and feedback. Do not repeat completed audits. Verify actual account-specific Play Console requirements before submission.
+## P0 — prepare closed beta
+- [ ] Confirm/create Google Play developer account, identity verification and applicable device/account verification.
+- [ ] Confirm package com.lastdonkey.game, current signing certificate, release versionCode/versionName and secure upload key strategy; enroll in Play App Signing. Preserve existing app data where certificates permit; explain debug-to-release incompatibility if applicable. Never commit keys or passwords. Obtain owner approval before signing changes.
+- [ ] Configure reproducible signed release Android App Bundle (.aab) CI using protected secrets; verify current target API, SDK, native dependencies and Play requirements.
+- [ ] Prepare store listing: app name, short/full descriptions, icon, feature graphic, real mobile screenshots, support contact and distribution settings.
+- [ ] Prepare accurate privacy policy, Data Safety declaration, content rating, target audience, ads declaration and app access instructions; review voice chat, player names/emojis, moderation/report/block requirements, child safety and applicable user-generated content policies. Address mandatory gaps before submission.
+- [ ] Verify commercial distribution rights for ElevenLabs audio and other assets; replace or disable unlicensed assets before distribution if needed.
+- [ ] Smoke test release build on real devices: install/update, home and 2–6 player table visual acceptance, private/public multiplayer, reconnect/rematch/host transfer, voice across networks, permissions and teardown, WhatsApp links, offline modes and English dialogue spot-check. Fix release-blocking defects only.
+- [ ] Confirm Render deployment and backend readiness; basic capacity/reliability checks and monitoring sufficient for invited beta. Re-run full tests, TypeScript, lint and production build on release commit.
+- [ ] Upload signed AAB to internal testing if useful, then closed testing; recruit genuine testers and collect feedback. For applicable new personal accounts, at least 12 opted-in testers continuously for 14 days; verify current Console requirements. Keep testers informed and record feedback.
+## P1 — production launch
+- [ ] Resolve beta-blocking defects, verify voice reliability (including TURN needs), signing/update path and server capacity; expand load testing and monitoring before wider rollout.
+- [ ] Apply for production access if required; complete review, store declarations and release approval. Publish only with owner approval; consider staged rollout where available.
+## Deferred enhancements — after beta / production as appropriate
+- [ ] Generate remaining 50 Telugu Foxy recordings only with credit and licensing approval; preserve existing clips.
+- [ ] Privacy-conscious install/active-user/game analytics and secured admin dashboard; confirm scope.
+- [ ] Additional visual polish, noncritical animation improvements and feature enhancements based on beta feedback.
+- [ ] Further scalability/load testing, TURN infrastructure and advanced crash reporting beyond release needs; paid infrastructure requires approval.
+- [ ] Further room cleanup, heartbeat/stale-seat/timer and Hard bot improvements only for newly confirmed issues; no repeated completed audits.
+## Completed / synced baseline
 - [x] Stage 3 repetitive dialogue fix (owner confirmed).
-- [x] Recovery test import mismatch fix (AI Studio reported).
-- [x] 293 tests, type check and production build passed (AI Studio reported).
-- [x] Recover 50 English MP3s without extra TTS spend (artifact exists; permanent integration verification pending).
-- [x] Full-app modern skeuomorphic UI redesign across all screens and shared `SkeuoUI` design system (workspace verified 2026-12-08: 313/313 tests, clean TypeScript, build, lint, and mobile/desktop visual checks across Home, Lobby, Table, Results, and Foxy Tutorial; pending commit/sync to `main`).
-- [x] Live gameplay table skeuomorphic refinement: opaque non-bleeding dimmed cards, selected-card hand parting, compact 2–6 player opponent plaques, spacious recessed emerald baize surface, softened linen texture, and refined metallic bevels (workspace verified 2026-12-08: 313/313 tests, clean TypeScript, build, lint, and mobile/desktop visual checks across 2P Medium, 4P Easy, and 6P Easy; pending commit/sync to `main`).
-## Unmerged workspace work — 2026-12-05 & 2026-12-08
-- [ ] Sync source changes and tests for room cleanup, WebSocket errors, HTTP leave-session detachment, Hard bot regression cases, and the 2026-12-08 modern skeuomorphic UI redesign + gameplay table refinement from the AI Studio workspace; do not reconstruct from prose.
-- [ ] Re-run full checks after merge (workspace verified 313/313 across 73 suites, clean TypeScript, lint, and build).
-- [ ] Confirm actual main commit and update PROJECT_STATUS.md with merge SHA.
-## Handoff rule
-For each task record date, commit, what changed, actual automated/manual results and remaining blockers in PROJECT_STATUS.md. Check off only verified work. Keep unfinished tasks here; do not silently remove them.
+- [x] Recover 50 English MP3s without extra TTS spend; all 51 EN files confirmed on main. Manual listening still pending.
+- [x] Room cleanup, WebSocket error and leave-session fixes plus Hard bot regression tests synced in 6d76366; 305 tests reported by AI Studio.
+- [x] Full-app skeuomorphic redesign and gameplay refinement synced; main 88accfde before this docs update, shared SkeuoUI and regression tests present, APK workflow passed. AI Studio reported 313/313 tests across 73 suites, clean TypeScript/lint/build and mobile/desktop visual checks. Real-device acceptance pending.
+## Handoff
+Record actual commits, test results and blockers in PROJECT_STATUS.md. Do not claim release approval, deployment or independently rerun tests without evidence. Do not spend credits or change signing without approval. Preserve all existing game rules and functionality. Prioritize release blockers; do not silently drop deferred tasks.
