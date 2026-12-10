@@ -1,9 +1,9 @@
 # Last Donkey — release roadmap
 Updated 2026-12-09. Owner priority: Google Play release first; defer nonessential enhancements. Recommended closed beta first, production after eligibility and feedback. Do not repeat completed audits. Verify actual account-specific Play Console requirements before submission.
 ## P0 — prepare closed beta
-- [ ] Confirm/create Google Play developer account, identity verification and applicable device/account verification.
+- [x] Google Play developer account setup completed (owner reported); verify any remaining Console-specific checks.
 - [ ] Confirm package com.lastdonkey.game, current signing certificate, release versionCode/versionName and secure upload key strategy; enroll in Play App Signing. Preserve existing app data where certificates permit; explain debug-to-release incompatibility if applicable. Never commit keys or passwords. Obtain owner approval before signing changes.
-- [ ] Configure reproducible signed release Android App Bundle (.aab) CI using protected secrets; verify current target API, SDK, native dependencies and Play requirements.
+- [ ] Signed AAB CI workflow added in 489893e; target/compile SDK 36 confirmed. Configure play-release environment and four signing secrets, run workflow, verify signed AAB and Play native/policy requirements.
 - [ ] Prepare store listing: app name, short/full descriptions, icon, feature graphic, real mobile screenshots, support contact and distribution settings.
 - [ ] Prepare accurate privacy policy, Data Safety declaration, content rating, target audience, ads declaration and app access instructions; review voice chat, player names/emojis, moderation/report/block requirements, child safety and applicable user-generated content policies. Address mandatory gaps before submission.
 - [ ] Verify commercial distribution rights for ElevenLabs audio and other assets; replace or disable unlicensed assets before distribution if needed.
@@ -19,8 +19,8 @@ Updated 2026-12-09. Owner priority: Google Play release first; defer nonessentia
 - [ ] Additional visual polish, noncritical animation improvements and feature enhancements based on beta feedback.
 - [ ] Further scalability/load testing, TURN infrastructure and advanced crash reporting beyond release needs; paid infrastructure requires approval.
 - [ ] Further room cleanup, heartbeat/stale-seat/timer and Hard bot improvements only for newly confirmed issues; no repeated completed audits.
-## Pending integration to main — 2026-12-09
-- [ ] Sync and merge the restored emerald (`#0C3724`) Last Donkey · Rang Vapas animated startup splash screen and 6 startup regression tests (`src/lib/startupSplash.ts`, `src/components/StartupSplashScreen.tsx`, `src/lib/startupSplash.test.ts`, `src/index.css`, `src/App.tsx`, `index.html`, `package.json`, `android-shell/index.html`, `android/app/src/main/assets/public/index.html`) onto `main`; workspace verified 319/319 tests across 74 suites, clean TypeScript/lint/production build and mobile/desktop visual checks. Record final merge SHA in `PROJECT_STATUS.md` and include cold-launch / WhatsApp deep-link splash verification in real-device smoke testing.
+## Startup integration — 2026-12-09
+- [x] Synced restored emerald (`#0C3724`) Last Donkey · Rang Vapas animated startup splash screen and 6 startup regression tests (`src/lib/startupSplash.ts`, `src/components/StartupSplashScreen.tsx`, `src/lib/startupSplash.test.ts`, `src/index.css`, `src/App.tsx`, `index.html`, `package.json`, `android-shell/index.html`, `android/app/src/main/assets/public/index.html`) onto `main` (469aa06); workspace verified 319/319 tests across 74 suites, clean TypeScript/lint/production build and mobile/desktop visual checks. Cold-launch / WhatsApp deep-link splash verification remains in real-device smoke testing.
 ## Completed / synced baseline
 - [x] Stage 3 repetitive dialogue fix (owner confirmed).
 - [x] Recover 50 English MP3s without extra TTS spend; all 51 EN files confirmed on main. Manual listening still pending.
