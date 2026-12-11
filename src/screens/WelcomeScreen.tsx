@@ -117,6 +117,23 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const [capacityFilter, setCapacityFilter] = useState<number | 'all'>('all');
   const [openOnlyFilter, setOpenOnlyFilter] = useState(false);
   const [confirmLeaveRejoin, setConfirmLeaveRejoin] = useState(false);
+  const [isDesktopLayout, setIsDesktopLayout] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(min-width: 1024px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsDesktopLayout(mq.matches);
+    update();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', update);
+      return () => mq.removeEventListener('change', update);
+    }
+    mq.addListener(update);
+    return () => mq.removeListener(update);
+  }, []);
 
   const selectedAvatarProfile = getBotAvatarById(selectedAvatarId);
   const chosenAvatarOrUndefined = selectedAvatarProfile?.id;
@@ -312,6 +329,42 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     if (openOnlyFilter && !r.joinable) return false;
     return true;
   });
+
+  const joinByCodeForm = (
+    <form onSubmit={handleJoinSubmit} className="space-y-2.5">
+      <h2 className="font-display text-base sm:text-lg font-bold text-[#1B4930] flex items-center gap-1.5 leading-tight">
+        <Lock className="w-4 h-4 text-[#A47A2A] shrink-0" aria-hidden="true" />
+        Join by Code
+      </h2>
+
+      <div className="flex flex-row max-[319px]:flex-col items-stretch gap-2">
+        <input
+          type="text"
+          maxLength={6}
+          value={roomCode}
+          onChange={(e) => {
+            setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+            if (joinError) setJoinError(null);
+          }}
+          placeholder="Enter 6-char code"
+          aria-label="6-character room code"
+          className="min-w-0 flex-1 min-h-[44px] sm:min-h-[46px] px-3.5 rounded-xl skeuo-input font-mono text-sm sm:text-base font-bold tracking-[0.16em] uppercase text-[#231D17] placeholder:font-sans placeholder:font-medium placeholder:tracking-normal placeholder:normal-case placeholder:text-xs sm:placeholder:text-sm placeholder:text-[#8E7F6F]"
+        />
+        <button
+          type="submit"
+          className="min-h-[44px] sm:min-h-[46px] px-4 sm:px-5 py-2 rounded-xl skeuo-btn-emerald font-bold text-xs sm:text-sm cursor-pointer whitespace-nowrap shrink-0"
+        >
+          Join Room
+        </button>
+      </div>
+
+      {joinError && (
+        <p role="alert" className="text-xs font-semibold text-[#B4281B]">
+          {joinError}
+        </p>
+      )}
+    </form>
+  );
 
   return (
     <div className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
@@ -824,118 +877,99 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-start">
-          {/* Left Column — Four Gameplay Modes */}
-          <div className="lg:col-span-6 w-full max-w-lg mx-auto lg:max-w-none">
-            <SkeuoPanel screws className="px-5 py-5 space-y-2.5">
-              {/* Primary Emerald CTA — Public Online Games */}
-              <button
-                type="button"
-                onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')}
-                className="w-full min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-emerald text-left flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/14 border border-white/25 flex items-center justify-center shrink-0 shadow-inner">
-                    <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current text-[#F8FFF9] ml-0.5" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-display text-lg sm:text-xl font-bold text-[#F9FFF9] leading-tight">
-                      Play Online
-                    </div>
-                    <div className="text-xs text-[#D5EFE0] leading-snug mt-0.5">
-                      Host or join public tables
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="w-5 h-5 text-[#D5EFE0] shrink-0" aria-hidden="true" />
-              </button>
-
-              {/* Secondary Warm Ivory CTA — Private Games with Friends */}
-              <button
-                type="button"
-                onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')}
-                className="w-full min-h-[56px] sm:min-h-[60px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-ivory text-left flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#EFE5D2] border border-[#D4C4A8] flex items-center justify-center shrink-0 shadow-inner text-[#6D532B]">
-                    <Users className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-display text-lg sm:text-xl font-bold text-[#231D17] leading-tight">
-                      Play with Friends
-                    </div>
-                    <div className="text-xs text-[#645748] leading-snug mt-0.5">
-                      Create a private room and invite
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="w-5 h-5 text-[#7A6B5A] shrink-0" aria-hidden="true" />
-              </button>
-
-              {/* 2-Column Tactile Ivory Modes — Practice vs Bots & Pass & Play */}
-              <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-start lg:items-stretch">
+          {/* Left Column — Four Gameplay Modes (+ Join by Code merged on desktop, separate panel on mobile) */}
+          <div className="lg:col-span-6 lg:self-start w-full max-w-lg mx-auto lg:max-w-none space-y-3">
+            <SkeuoPanel screws className="px-5 py-5">
+              <div className="space-y-2.5 lg:space-y-3">
+                {/* Primary Emerald CTA — Public Online Games */}
                 <button
                   type="button"
-                  onClick={() => onOpenPractice(safeName(), chosenAvatarOrUndefined)}
-                  className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
+                  onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')}
+                  className="w-full min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-emerald text-left flex items-center justify-between gap-3 cursor-pointer"
                 >
-                  <Bot className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] shrink-0" aria-hidden="true" />
-                  <span className="whitespace-nowrap">Practice vs Bots</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/14 border border-white/25 flex items-center justify-center shrink-0 shadow-inner">
+                      <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current text-[#F8FFF9] ml-0.5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-display text-lg sm:text-xl font-bold text-[#F9FFF9] leading-tight">
+                        Play Online
+                      </div>
+                      <div className="text-xs text-[#D5EFE0] leading-snug mt-0.5">
+                        Host or join public tables
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#D5EFE0] shrink-0" aria-hidden="true" />
                 </button>
 
+                {/* Secondary Warm Ivory CTA — Private Games with Friends */}
                 <button
                   type="button"
-                  onClick={() => onOpenPassAndPlay(safeName(), chosenAvatarOrUndefined)}
-                  className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
+                  onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')}
+                  className="w-full min-h-[56px] sm:min-h-[60px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-ivory text-left flex items-center justify-between gap-3 cursor-pointer"
                 >
-                  <Users className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] shrink-0" aria-hidden="true" />
-                  <span className="whitespace-nowrap">Pass &amp; Play</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#EFE5D2] border border-[#D4C4A8] flex items-center justify-center shrink-0 shadow-inner text-[#6D532B]">
+                      <Users className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-display text-lg sm:text-xl font-bold text-[#231D17] leading-tight">
+                        Play with Friends
+                      </div>
+                      <div className="text-xs text-[#645748] leading-snug mt-0.5">
+                        Create a private room and invite
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#7A6B5A] shrink-0" aria-hidden="true" />
                 </button>
-              </div>
-            </SkeuoPanel>
-          </div>
 
-          {/* Right Column — Join by Code above Public Rooms */}
-          <div className="lg:col-span-6 w-full max-w-lg mx-auto lg:max-w-none space-y-3 sm:space-y-3.5">
-            {/* Join by Room Code Panel */}
-            <SkeuoPanel screws className="px-5 py-[18px]">
-              <form onSubmit={handleJoinSubmit} className="space-y-2.5">
-                <h2 className="font-display text-base sm:text-lg font-bold text-[#1B4930] flex items-center gap-1.5 leading-tight">
-                  <Lock className="w-4 h-4 text-[#A47A2A] shrink-0" aria-hidden="true" />
-                  Join by Code
-                </h2>
-
-                <div className="flex flex-row max-[319px]:flex-col items-stretch gap-2">
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={roomCode}
-                    onChange={(e) => {
-                      setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
-                      if (joinError) setJoinError(null);
-                    }}
-                    placeholder="Enter 6-char code"
-                    aria-label="6-character room code"
-                    className="min-w-0 flex-1 min-h-[44px] sm:min-h-[46px] px-3.5 rounded-xl skeuo-input font-mono text-sm sm:text-base font-bold tracking-[0.16em] uppercase text-[#231D17] placeholder:font-sans placeholder:font-medium placeholder:tracking-normal placeholder:normal-case placeholder:text-xs sm:placeholder:text-sm placeholder:text-[#8E7F6F]"
-                  />
+                {/* 2-Column Tactile Ivory Modes — Practice vs Bots & Pass & Play */}
+                <div className="grid grid-cols-2 gap-2.5 lg:gap-3">
                   <button
-                    type="submit"
-                    className="min-h-[44px] sm:min-h-[46px] px-4 sm:px-5 py-2 rounded-xl skeuo-btn-emerald font-bold text-xs sm:text-sm cursor-pointer whitespace-nowrap shrink-0"
+                    type="button"
+                    onClick={() => onOpenPractice(safeName(), chosenAvatarOrUndefined)}
+                    className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
                   >
-                    Join Room
+                    <Bot className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] shrink-0" aria-hidden="true" />
+                    <span className="whitespace-nowrap">Practice vs Bots</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenPassAndPlay(safeName(), chosenAvatarOrUndefined)}
+                    className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
+                  >
+                    <Users className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] shrink-0" aria-hidden="true" />
+                    <span className="whitespace-nowrap">Pass &amp; Play</span>
                   </button>
                 </div>
+              </div>
 
-                {joinError && (
-                  <p role="alert" className="text-xs font-semibold text-[#B4281B]">
-                    {joinError}
-                  </p>
-                )}
-              </form>
+              {/* Desktop-only merged Join by Code section */}
+              {isDesktopLayout && (
+                <div
+                  data-testid="desktop-merged-join-by-code"
+                  className="mt-4 pt-3.5 border-t border-[#D8CBB5]/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]"
+                >
+                  {joinByCodeForm}
+                </div>
+              )}
             </SkeuoPanel>
 
-            {/* Public Rooms Discovery Panel */}
-            <SkeuoPanel screws className="px-5 py-[18px]">
+            {/* Mobile-only separate Join by Room Code Panel */}
+            {!isDesktopLayout && (
+              <SkeuoPanel screws className="px-5 py-[18px]">
+                {joinByCodeForm}
+              </SkeuoPanel>
+            )}
+          </div>
+
+          {/* Right Column — Public Rooms Discovery */}
+          <div className="lg:col-span-6 w-full max-w-lg mx-auto lg:max-w-none lg:flex lg:flex-col">
+            <SkeuoPanel screws className="px-5 py-[18px] lg:py-5 lg:flex-1 lg:flex lg:flex-col">
               <div className="flex items-center justify-between gap-2.5">
                 <h2 className="font-display text-lg sm:text-xl font-bold text-[#1B4930] flex items-center gap-2 flex-wrap leading-tight">
                   <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-[#1E6B42] shrink-0" aria-hidden="true" />
@@ -1010,9 +1044,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               )}
 
               {/* Public Room List */}
-              <div className="mt-2.5 sm:mt-3 space-y-2">
+              <div className="mt-2.5 sm:mt-3 space-y-2 lg:flex-1 lg:flex lg:flex-col">
                 {!hasLoadedRooms && loadingRooms ? (
-                  <div className="rounded-2xl skeuo-card-inset px-4 py-5 text-center">
+                  <div className="rounded-2xl skeuo-card-inset px-4 py-5 text-center lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center">
                     <RefreshCw className="w-5 h-5 text-[#1E6B42] animate-spin mx-auto" />
                     <p className="mt-2 text-sm font-semibold text-[#3C3126]">
                       Loading public rooms...
@@ -1021,7 +1055,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 ) : roomsError ? (
                   <div
                     role="alert"
-                    className="rounded-2xl bg-[#FFF0EC] border border-[#DC8F80] px-4 py-5 text-center space-y-2"
+                    className="rounded-2xl bg-[#FFF0EC] border border-[#DC8F80] px-4 py-5 text-center space-y-2 lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center"
                   >
                     <AlertCircle className="w-5 h-5 text-[#B4281B] mx-auto" />
                     <p className="text-sm font-semibold text-[#8E2014]">{roomsError}</p>
@@ -1034,7 +1068,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     </button>
                   </div>
                 ) : filteredPublicRooms.length === 0 ? (
-                  <div className="rounded-2xl skeuo-card-inset border-dashed px-4 py-4 sm:py-5 text-center space-y-1.5">
+                  <div className="rounded-2xl skeuo-card-inset border-dashed px-4 py-4 sm:py-5 text-center space-y-1.5 lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center">
                     <p className="text-sm font-bold text-[#2D251C]">
                       {publicRooms.length === 0
                         ? 'No public rooms right now'
