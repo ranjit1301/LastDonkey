@@ -79,7 +79,7 @@ import {
   shouldHidePassAndPlayHand,
   shouldShowPassAndPlayPrivacyCurtain,
 } from '../lib/localExit';
-import { computeMobileTableLayout } from '../lib/tableSeatLayout';
+import { computeMobileTableLayout, getOpponentBadgeAlignment } from '../lib/tableSeatLayout';
 import { deriveTableTurnState } from '../lib/tableTurnState';
 import {
   buildTurnKey,
@@ -1368,7 +1368,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             className="relative z-20 shrink-0 w-full max-w-5xl mx-auto"
           >
             <div className={mobileLayout.opponentContainerClass}>
-              {opponents.map((opp) => {
+              {opponents.map((opp, oppIdx) => {
                 const isTurn =
                   gameState.phase === 'playing' && gameState.currentTurnPlayerId === opp.id;
                 const hasPlayedThisTrick = gameState.currentTrick.plays.some(
@@ -1453,6 +1453,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         trickRole={oppTrickRole}
                         disconnected={!opp.connected && opp.type === 'human' && !opp.finished}
                         penaltyDelta={penaltyDelta}
+                        badgeAlign={getOpponentBadgeAlignment(oppIdx, opponents.length)}
                         animated={animationsActive}
                       />
                     </div>
@@ -1942,6 +1943,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                   activeTurn={turnState.canActNow}
                                   trickRole={localTrickRole}
                                   penaltyDelta={getPlayerPenaltyDelta(perspectivePlayer.id)}
+                                  badgeAlign="left"
                                   animated={animationsActive}
                                 />
                               </>

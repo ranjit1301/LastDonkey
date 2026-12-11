@@ -18,6 +18,8 @@ export interface RoomSeat {
   avatarColor: string;
   avatarId?: string;
   botAvatarId?: string;
+  /** True when the seated human player is authenticated with a verified registered account */
+  isVerifiedRegistered?: boolean;
   joinedAt: number;
 }
 
@@ -102,6 +104,12 @@ export interface PublicRoomSummary {
   turnTimerSeconds: TurnTimerSeconds;
   aiHostActive: boolean;
   vacancyExpiresAt: number | null;
+  /** True when the public room currently satisfies or started with Ranked eligibility rules */
+  isRankedEligible?: boolean;
+  /** Human-readable explanation of Ranked / Unranked status */
+  rankedStatusReason?: string;
+  registeredPlayerCount?: number;
+  hasBots?: boolean;
 }
 
 /**
@@ -157,6 +165,12 @@ export interface ClientRoomState {
   createdAt?: number;
   /** Monotonic server state sequence number incremented on every room state mutation/broadcast */
   stateVersion?: number;
+  /** True when this room/match is eligible for competitive Ranked leaderboard points */
+  isRankedEligible?: boolean;
+  /** Locked starting player count category (2–6) for ranked scoring */
+  rankedPlayerCount?: number | null;
+  /** Human-readable explanation of Ranked or Unranked status */
+  rankedStatusReason?: string;
   removedFromOngoingGame: boolean;
   closeReason: string | null;
 }
@@ -206,6 +220,7 @@ export type ClientMessage =
       savedAvatarId?: string;
       profilePlayerId?: string;
       profileSecret?: string;
+      authSessionToken?: string;
     }
   | {
       type: 'join_room';
@@ -216,6 +231,7 @@ export type ClientMessage =
       savedAvatarId?: string;
       profilePlayerId?: string;
       profileSecret?: string;
+      authSessionToken?: string;
     }
   | {
       type: 'reconnect';

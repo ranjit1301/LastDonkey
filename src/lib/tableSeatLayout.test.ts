@@ -4,7 +4,9 @@ import {
   assignOvalOpponentSeats,
   computeMobileTableLayout,
   estimateFlatMobileViewportBudget,
+  estimateOpponentBadgeBounds,
   estimateOvalViewportBudget,
+  getOpponentBadgeAlignment,
 } from './tableSeatLayout.ts';
 
 describe('Oval Card-Table Dynamic Opponent Arrangement (2 to 6 Players)', () => {
@@ -228,5 +230,38 @@ describe('Flat Mobile Card-Table Shared Viewport Layout (2P–6P)', () => {
       assert.equal(desktop.opponentAvatarSize, totalPlayers - 1 >= 4 ? 'sm' : 'md');
     }
   });
+
+  it('aligns collection and CUT badges inward on edge seats so zero clipping occurs in 2P–6P mobile and desktop', () => {
+    assert.equal(getOpponentBadgeAlignment(0, 1), 'center');
+    assert.equal(getOpponentBadgeAlignment(0, 5), 'left');
+    assert.equal(getOpponentBadgeAlignment(1, 5), 'center');
+    assert.equal(getOpponentBadgeAlignment(2, 5), 'center');
+    assert.equal(getOpponentBadgeAlignment(3, 5), 'center');
+    assert.equal(getOpponentBadgeAlignment(4, 5), 'right');
+
+    const viewports = [360, 375, 390, 412, 768, 1280];
+    const badgeWidths = [42, 64, 78]; // CUT!, +5 CARDS, +14 CARDS
+    for (const viewportWidth of viewports) {
+      for (const totalPlayers of [2, 3, 4, 5, 6]) {
+        const opponentCount = totalPlayers - 1;
+        for (let seatIndex = 0; seatIndex < opponentCount; seatIndex += 1) {
+          for (const badgeWidthPx of badgeWidths) {
+            const bounds = estimateOpponentBadgeBounds({
+              viewportWidth,
+              opponentCount,
+              seatIndex,
+              badgeWidthPx,
+            });
+            assert.equal(
+              bounds.withinViewport,
+              true,
+              `Badge clipped at ${viewportWidth}px (${totalPlayers}P, seat ${seatIndex}, width=${badgeWidthPx}px): left=${bounds.badgeLeftPx}, right=${bounds.badgeRightPx}`
+            );
+          }
+        }
+      }
+    }
+  });
 });
+
 

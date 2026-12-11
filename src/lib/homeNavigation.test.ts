@@ -16,10 +16,14 @@ describe('Home responsive header navigation architecture', () => {
 
     // Only functional features are enabled right now (no future placeholders or monetization)
     const enabledIds = HOME_NAV_REGISTRY.filter((item) => item.enabled).map((item) => item.id);
-    assert.deepEqual(enabledIds, ['tutorial', 'themes']);
+    assert.deepEqual(enabledIds, ['tutorial', 'themes', 'leaderboard']);
 
     const themesItem = HOME_NAV_REGISTRY.find((item) => item.id === 'themes');
     assert.equal(themesItem?.icon, 'palette');
+
+    const leaderboardItem = HOME_NAV_REGISTRY.find((item) => item.id === 'leaderboard');
+    assert.equal(leaderboardItem?.icon, 'trophy');
+    assert.equal(leaderboardItem?.menuLabel, 'Leaderboard');
   });
 
   it('returns 0 inline items on mobile so no empty navigation row is rendered', () => {
@@ -30,7 +34,7 @@ describe('Home responsive header navigation architecture', () => {
     assert.equal(getInlineNavCapacity(1280, 976), 5);
   });
 
-  it('keeps Tutorial and Themes inline on desktop and avoids duplicating them in hamburger overflow', () => {
+  it('keeps Tutorial, Themes, and Leaderboard inline on wide desktop and avoids duplicating them in hamburger overflow', () => {
     const noop = () => {};
     const desktop = partitionHomeNavItems({
       availableHandlers: {
@@ -46,22 +50,22 @@ describe('Home responsive header navigation architecture', () => {
 
     assert.deepEqual(
       desktop.inlineItems.map((i) => i.id),
-      ['tutorial', 'themes']
+      ['tutorial', 'themes', 'leaderboard']
     );
     assert.deepEqual(desktop.overflowItems, []);
   });
 
-  it('routes all active items into hamburger overflow on mobile with zero inline items', () => {
+  it('routes all active items including Leaderboard into hamburger overflow on mobile with zero inline items', () => {
     const noop = () => {};
     const mobile = partitionHomeNavItems({
-      availableHandlers: { tutorial: noop, themes: noop },
+      availableHandlers: { tutorial: noop, themes: noop, leaderboard: noop },
       maxInlineItems: getInlineNavCapacity(390),
     });
 
     assert.deepEqual(mobile.inlineItems, []);
     assert.deepEqual(
       mobile.overflowItems.map((i) => i.id),
-      ['tutorial', 'themes']
+      ['tutorial', 'themes', 'leaderboard']
     );
   });
 

@@ -403,3 +403,93 @@ export function estimateFlatMobileViewportBudget(
     hasHorizontalOverflow,
   };
 }
+
+export type SeatBadgeAlignment = 'left' | 'center' | 'right';
+
+/**
+ * Computes horizontal alignment for avatar overlay badges (such as "+N CARDS",
+ * "CUT!", and Rang Vapas taunts) so edge seats expand inward instead of clipping
+ * outside the viewport or horizontal overflow container on narrow mobile screens.
+ */
+export function getOpponentBadgeAlignment(
+  seatIndex: number,
+  opponentCount: number
+): SeatBadgeAlignment {
+  if (opponentCount <= 1) return 'center';
+  if (seatIndex <= 0) return 'left';
+  if (seatIndex >= opponentCount - 1) return 'right';
+  return 'center';
+}
+
+export interface EdgeBadgeBoundsEstimate {
+  alignment: SeatBadgeAlignment;
+  badgeLeftPx: number;
+  badgeRightPx: number;
+  clippedLeft: boolean;
+  clippedRight: boolean;
+  withinViewport: boolean;
+}
+
+/**
+ * Estimates the exact viewport-relative horizontal bounds of an opponent's
+ * collection/CUT badge on mobile or desktop so tests can guarantee zero clipping.
+ */
+export function estimateOpponentBadgeBounds(params: {
+  viewportWidth: number;
+  opponentCount: number;
+  seatIndex: number;
+  badgeWidthPx: number;
+}): EdgeBadgeBoundsEstimate {
+  const { viewportWidth, opponentCount, seatIndex, badgeWidthPx } = params;
+  const isMobile = viewportWidth < 640;
+  const mainPad = isMobile ? 8 : 20;
+  const usableWidth = Math.min(isMobile ? viewportWidth - mainPad * 2 : 1024, viewportWidth - mainPad * 2);
+  const rowLeft = (viewportWidth - usableWidth) / 2;
+  const gap = isMobile ? (opponentCount >= 4 ? 4 : 6) : 12;
+  const seatWidth =
+    opponentCount <= 1
+      ? Math.min(200, usableWidth)
+      : (usableWidth - (opponentCount - 1) * gap) / opponentCount;
+
+  const seatLeft =
+    opponentCount <= 1
+      ? (viewportWidth - seatWidth) / 2
+      : rowLeft + seatIndex * (seatWidth + gap);
+
+  const avatarSize = isMobile ? (opponentCount >= 4 ? 28 : 36) : 40;
+  const avatarLeft =
+    isMobile && opponentCount >= 3
+      ? seatLeft + (seatWidth - avatarSize) / 2
+      : seatLeft + 10;
+  const avatarRight = avatarLeft + avatarSize;
+  const avatarCenter = avatarLeft + avatarSize / 2;
+
+  const alignment = getOpponentBadgeAlignment(seatIndex, opponentCount);
+  const edgeOffset = isMobile && opponentCount >= 4 ? 4 : 0;
+
+  let badgeLeftPx: number;
+  let badgeRightPx: number;
+  if (alignment === 'left') {
+    badgeLeftPx = avatarLeft - edgeOffset;
+    badgeRightPx = badgeLeftPx + badgeWidthPx;
+  } else if (alignment === 'right') {
+    badgeRightPx = avatarRight + edgeOffset;
+    badgeLeftPx = badgeRightPx - badgeWidthPx;
+  } else {
+    badgeLeftPx = avatarCenter - badgeWidthPx / 2;
+    badgeRightPx = avatarCenter + badgeWidthPx / 2;
+  }
+
+  const clippedLeft = badgeLeftPx < mainPad;
+  const clippedRight = badgeRightPx > viewportWidth - mainPad;
+
+  return {
+    alignment,
+    badgeLeftPx,
+    badgeRightPx,
+    clippedLeft,
+    clippedRight,
+    withinViewport: !clippedLeft && !clippedRight,
+  };
+}
+

@@ -41,25 +41,28 @@ import {
   type ProfileAccordionSectionId,
   type ProfileHistorySectionId,
 } from '../lib/profileAccordion';
+import { AccountAuthPanel, type AccountPanelMode } from '../components/AccountAuthPanel';
 import {
+  ensureGuestProfile,
   fetchMyProfile,
   recoverProfileByCode,
   rotateMyRecoveryCode,
   updateMyProfile,
+  type ProfileWithAccount,
 } from '../lib/profileClient';
 import { copyTextWithFallback } from '../lib/roomInvite';
 import type {
   GameHistoryEntry,
   PlayerModeStats,
   PlayerProfileSummary,
-  ProfileWithHistory,
 } from '../server/profileStore';
 
 interface ProfileScreenProps {
-  initialData: ProfileWithHistory | null;
+  initialData: ProfileWithAccount | null;
   initialRecoveryCode?: string;
+  initialAuthMode?: AccountPanelMode;
   defaultExpandedSection?: ProfileAccordionSectionId | null;
-  onProfileSynced: (data: ProfileWithHistory, recoveryCode?: string) => void;
+  onProfileSynced: (data: ProfileWithAccount, recoveryCode?: string) => void;
   onBack: () => void;
 }
 
@@ -314,11 +317,12 @@ const HistoryCard: React.FC<{
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   initialData,
   initialRecoveryCode,
+  initialAuthMode = 'overview',
   defaultExpandedSection = DEFAULT_EXPANDED_PROFILE_SECTION,
   onProfileSynced,
   onBack,
 }) => {
-  const [data, setData] = useState<ProfileWithHistory | null>(initialData);
+  const [data, setData] = useState<ProfileWithAccount | null>(initialData);
   const [recoveryCode, setRecoveryCode] = useState<string>(initialRecoveryCode ?? '');
   const [showRecoveryCode, setShowRecoveryCode] = useState(false);
   const [nicknameInput, setNicknameInput] = useState(initialData?.profile.nickname ?? '');
@@ -484,7 +488,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
       <SkeuoTopBar
         title="Player Profile"
-        subtitle="Guest profile · Saved across refreshes & devices with Recovery Code"
+        subtitle={
+          data?.account?.isVerifiedRegistered
+            ? 'Verified Player · Ranked Leaderboards & Cross-Device Sync'
+            : 'Guest profile · Sign in or create a profile for Ranked Leaderboards'
+        }
         onBack={onBack}
         backLabel="Back to home"
         rightSlot={
@@ -515,6 +523,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </div>
         )}
 
+        {/* Account Registration, Sign In, Verification & Management */}
+        <AccountAuthPanel
+          account={data?.account ?? null}
+          currentNickname={profile?.nickname ?? ''}
+          currentAvatarId={profile?.avatarId}
+          initialMode={initialAuthMode}
+          onAccountUpdated={(updated) => {
+            setData(updated);
+            setNicknameInput(updated.profile.nickname);
+            onProfileSynced(updated, recoveryCode || undefined);
+          }}
+          onSignedOutOrDeleted={async () => {
+            const loaded = await fetchMyProfile();
+            if (loaded.ok) {
+              setData(loaded.data);
+              setNicknameInput(loaded.data.profile.nickname);
+              onProfileSynced(loaded.data, loaded.cachedRecoveryCode);
+              return;
+            }
+            const guest = await ensureGuestProfile();
+            if (guest.ok) {
+              setData(guest.data);
+              setNicknameInput(guest.data.profile.nickname);
+              setRecoveryCode(guest.recoveryCode ?? '');
+              onProfileSynced(guest.data, guest.recoveryCode);
+            }
+          }}
+          onContinueAsGuest={onBack}
+        />
+
         {/* Identity Card */}
         <SkeuoPanel
           screws
@@ -536,10 +574,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <span className="font-display text-xl font-bold text-[#282119] dark:text-[#F4F6FA] truncate">
                     {profile?.nickname ?? 'Guest Player'}
                   </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full skeuo-recessed text-[11px] font-semibold text-[#4E4235] dark:text-[#CBD5E1]">
-                    <UserCheck className="w-3 h-3 text-[#1B4930] dark:text-[#6EE7B7]" />
-                    Guest Profile
-                  </span>
+                  {data?.account?.isVerifiedRegistered ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#E6F3EA] dark:bg-[#133322] border border-[#8EC8A3] dark:border-[#2A7C4F] text-[11px] font-bold text-[#166534] dark:text-[#4ADE80]">
+                      <ShieldCheck className="w-3 h-3" />
+                      Verified Player
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full skeuo-recessed text-[11px] font-semibold text-[#4E4235] dark:text-[#CBD5E1]">
+                      <UserCheck className="w-3 h-3 text-[#1B4930] dark:text-[#6EE7B7]" />
+                      Guest Profile
+                    </span>
+                  )}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#635648] dark:text-[#9AA5B8]">
                   <span className="font-mono" data-testid="profile-player-id">

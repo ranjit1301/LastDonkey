@@ -5,10 +5,15 @@ import {
   Clock,
   Crown,
   Home,
+  Info,
+  Loader2,
   LogOut,
+  Minus,
   Play,
   RefreshCw,
   RotateCcw,
+  TrendingDown,
+  TrendingUp,
   Trophy,
   User,
   UserMinus,
@@ -32,7 +37,8 @@ import { DIFFICULTY_META, sortHand, type GameState } from '../engine';
 import { shouldPlayGameAnimations } from '../lib/gameAnimations';
 import { shouldUseCompactResultsHand } from '../lib/handLayout';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
-import { fetchMatchStatus } from '../lib/profileClient';
+import { fetchMatchRankingSummary, fetchMatchStatus } from '../lib/profileClient';
+import type { PostGameRankingSummary } from '../server/leaderboardService';
 import type { GameHistoryEntry } from '../server/profileStore';
 import type {
   ClientGameStateView,
@@ -51,6 +57,7 @@ interface GameResultsScreenProps {
   onBackToLobby?: () => void;
   onMainMenu: () => void;
   onViewProfile?: () => void;
+  onOpenLeaderboard?: () => void;
   // Online rematch, temporary Home navigation & host-only room management actions
   onOnlineNavigateHome?: () => void;
   onOnlineLeaveRoomPermanently?: () => void;
@@ -65,6 +72,240 @@ interface GameResultsScreenProps {
   connectionInfo?: ConnectionStatusInfo;
   onRetryReconnect?: () => void;
 }
+
+const PostGameRankingCard: React.FC<{
+  isOnline: boolean;
+  summary: PostGameRankingSummary | null;
+  loading: boolean;
+  localReason?: string;
+  onViewProfile?: () => void;
+  onOpenLeaderboard?: () => void;
+}> = ({ isOnline, summary, loading, localReason, onViewProfile, onOpenLeaderboard }) => {
+  if (!isOnline) {
+    return (
+      <div
+        data-testid="post-game-ranking-summary"
+        data-ranking-status="unranked"
+        className="rounded-2xl skeuo-card-inset px-4 py-2.5 flex items-center gap-2.5 text-xs text-[#635648] dark:text-[#9AA7BD]"
+      >
+        <Info className="w-4 h-4 text-[#8C7D6B] dark:text-[#7E8CA4] shrink-0" aria-hidden="true" />
+        <span>
+          <strong className="text-[#3A3025] dark:text-[#DCE6F5]">Unranked Match</strong> ·{' '}
+          {localReason || 'Practice vs Bots and Pass & Play games do not affect global leaderboard rankings.'}
+        </span>
+      </div>
+    );
+  }
+
+  if (loading && !summary) {
+    return (
+      <div
+        data-testid="post-game-ranking-summary"
+        data-ranking-status="pending"
+        className="rounded-2xl skeuo-card-inset px-4 py-3 flex items-center gap-2.5 text-xs text-[#635648] dark:text-[#9AA7BD]"
+      >
+        <Loader2 className="w-4 h-4 animate-spin text-[#A97822] dark:text-[#FBBF24] shrink-0" aria-hidden="true" />
+        <span>Calculating competitive ranking update...</span>
+      </div>
+    );
+  }
+
+  if (!summary) {
+    return null;
+  }
+
+  if (summary.status === 'pending') {
+    return (
+      <div
+        data-testid="post-game-ranking-summary"
+        data-ranking-status="pending"
+        className="rounded-2xl skeuo-card-inset px-4 py-3 flex items-center gap-2.5 text-xs text-[#635648] dark:text-[#9AA7BD]"
+      >
+        <Loader2 className="w-4 h-4 animate-spin text-[#A97822] dark:text-[#FBBF24] shrink-0" aria-hidden="true" />
+        <span>Finalizing server-verified ranking points...</span>
+      </div>
+    );
+  }
+
+  if (summary.status === 'guest_ineligible') {
+    return (
+      <div
+        data-testid="post-game-ranking-summary"
+        data-ranking-status="guest_ineligible"
+        className="rounded-2xl skeuo-card-inset px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#5E5143] dark:text-[#A4B2C7]"
+      >
+        <div className="flex items-start gap-2.5">
+          <Trophy className="w-4 h-4 text-[#A97822] dark:text-[#FBBF24] shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            <strong className="text-[#282119] dark:text-[#F4F6FA]">Guest Match (Unranked for You)</strong> ·{' '}
+            {summary.reason ||
+              'Guest players can join any table, but only verified registered accounts earn leaderboard points.'}
+          </span>
+        </div>
+        {onViewProfile && (
+          <button
+            type="button"
+            onClick={onViewProfile}
+            className="self-start sm:self-center shrink-0 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-emerald text-[11px] font-bold cursor-pointer"
+          >
+            Create Profile
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (summary.status === 'unranked') {
+    return (
+      <div
+        data-testid="post-game-ranking-summary"
+        data-ranking-status="unranked"
+        className="rounded-2xl skeuo-card-inset px-4 py-2.5 flex items-center gap-2.5 text-xs text-[#635648] dark:text-[#9AA7BD]"
+      >
+        <Info className="w-4 h-4 text-[#8C7D6B] dark:text-[#7E8CA4] shrink-0" aria-hidden="true" />
+        <span>
+          <strong className="text-[#3A3025] dark:text-[#DCE6F5]">Unranked Match</strong> ·{' '}
+          {summary.reason || 'This match did not affect global leaderboard rankings.'}
+        </span>
+      </div>
+    );
+  }
+
+  const delta = summary.pointsDelta ?? 0;
+  const deltaText = delta > 0 ? `+${delta}` : `${delta}`;
+  const deltaClass =
+    delta > 0
+      ? 'text-[#15623A] dark:text-[#4ADE80]'
+      : delta < 0
+        ? 'text-[#B52F21] dark:text-[#FCA5A5]'
+        : 'text-[#635648] dark:text-[#9AA7BD]';
+
+  const prevRank = summary.previousRank;
+  const nextRank = summary.updatedRank;
+  const rankDelta = summary.rankDelta;
+
+  return (
+    <SkeuoPanel
+      screws
+      data-testid="post-game-ranking-summary"
+      data-ranking-status="ranked_awarded"
+      className="p-4 sm:p-5 space-y-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="w-9 h-9 rounded-full skeuo-btn-brass inline-flex items-center justify-center shrink-0">
+            <Trophy className="w-4 h-4 text-[#3A2706]" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#282119] dark:text-[#F4F6FA] leading-tight">
+              Competitive Ranking Update
+            </h2>
+            <p className="text-[11px] font-semibold text-[#6E6051] dark:text-[#9AA7BD]">
+              {summary.playerCountCategory ? `${summary.playerCountCategory}P Public Ranked` : 'Public Ranked'} · All Time Standing
+            </p>
+          </div>
+        </div>
+
+        {onOpenLeaderboard && (
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            className="min-h-[36px] px-3.5 py-1 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#1B4930] dark:text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+            Leaderboard
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="rounded-xl skeuo-card-inset px-3 py-2.5 text-center">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6051] dark:text-[#9AA7BD]">
+            Final Position
+          </div>
+          <div className="mt-1 font-display text-sm sm:text-base font-bold text-[#282119] dark:text-[#F4F6FA] truncate">
+            {summary.finalPositionLabel || (summary.isDonkey ? 'Last Donkey' : 'Safe')}
+          </div>
+        </div>
+
+        <div className="rounded-xl skeuo-card-inset px-3 py-2.5 text-center">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6051] dark:text-[#9AA7BD]">
+            Previous Pts
+          </div>
+          <div className="mt-1 font-mono text-base font-bold text-[#4A3E32] dark:text-[#CBD5E1] tabular-nums">
+            {summary.pointsBefore ?? 0}
+          </div>
+        </div>
+
+        <div className="rounded-xl skeuo-card-inset px-3 py-2.5 text-center">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6051] dark:text-[#9AA7BD]">
+            Points Change
+          </div>
+          <div
+            data-testid="ranking-points-delta"
+            className={`mt-1 font-mono text-base font-extrabold tabular-nums ${deltaClass}`}
+          >
+            {deltaText}
+          </div>
+        </div>
+
+        <div className="rounded-xl skeuo-card-inset px-3 py-2.5 text-center">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6051] dark:text-[#9AA7BD]">
+            Updated Pts
+          </div>
+          <div
+            data-testid="ranking-points-after"
+            className="mt-1 font-mono text-base font-extrabold text-[#1B4930] dark:text-[#F4F6FA] tabular-nums"
+          >
+            {summary.pointsAfter ?? 0}
+          </div>
+        </div>
+      </div>
+
+      {/* Rank Movement Row */}
+      <div className="rounded-xl skeuo-recessed px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 font-semibold text-[#4A3E32] dark:text-[#DCE6F5] tabular-nums">
+          <span className="text-[#6E6051] dark:text-[#9AA7BD]">Leaderboard Rank:</span>
+          <span>{prevRank ? `#${prevRank}` : 'Unranked'}</span>
+          <span aria-hidden="true" className="text-[#9B8C79] dark:text-[#64748B]">→</span>
+          <span className="font-mono font-extrabold text-[#1B4930] dark:text-[#F4F6FA]">
+            {nextRank ? `#${nextRank}` : '—'}
+          </span>
+        </div>
+
+        <div className="inline-flex items-center gap-1 font-bold tabular-nums">
+          {rankDelta !== null && rankDelta !== undefined && rankDelta > 0 ? (
+            <span className="inline-flex items-center gap-1 text-[#15623A] dark:text-[#4ADE80]">
+              <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+              Moved up {rankDelta}
+            </span>
+          ) : rankDelta !== null && rankDelta !== undefined && rankDelta < 0 ? (
+            <span className="inline-flex items-center gap-1 text-[#B52F21] dark:text-[#FCA5A5]">
+              <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
+              Dropped {Math.abs(rankDelta)}
+            </span>
+          ) : prevRank === null && nextRank ? (
+            <span className="inline-flex items-center gap-1 text-[#15623A] dark:text-[#4ADE80]">
+              <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+              Ranked #{nextRank}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[#6E6051] dark:text-[#9AA7BD]">
+              <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+              No change
+            </span>
+          )}
+        </div>
+      </div>
+
+      {summary.isAbandonmentPenalty && (
+        <p className="text-[11px] font-medium text-[#96281B] dark:text-[#FCA5A5]">
+          Abandonment penalty applied due to repeated missed turns or match forfeit.
+        </p>
+      )}
+    </SkeuoPanel>
+  );
+};
 
 const RankMedal: React.FC<{ rank: number | 'last' | 'lost' | 'dash' }> = ({ rank }) => {
   if (rank === 1) {
@@ -147,6 +388,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
   onBackToLobby,
   onMainMenu,
   onViewProfile,
+  onOpenLeaderboard,
   onOnlineNavigateHome,
   onOnlineLeaveRoomPermanently,
   onOnlineRequestRematch,
@@ -164,6 +406,8 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
   const [showWinConfetti, setShowWinConfetti] = useState(false);
   const [polledMatch, setPolledMatch] = useState<GameHistoryEntry | null>(null);
   const [pollingStatus, setPollingStatus] = useState(false);
+  const [rankingSummary, setRankingSummary] = useState<PostGameRankingSummary | null>(null);
+  const [rankingLoading, setRankingLoading] = useState(false);
   const [confirmHostTargetId, setConfirmHostTargetId] = useState<string | null>(null);
   const [showHomeConfirmModal, setShowHomeConfirmModal] = useState(false);
   const [confirmHostAction, setConfirmHostAction] = useState<
@@ -210,6 +454,52 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
       window.clearInterval(id);
     };
   }, [departedSafeSnapshot?.matchId, gameState, polledMatch]);
+
+  // Fetch server-authoritative competitive ranking summary for finished online matches
+  const rankingMatchId =
+    onlineRoom && gameState?.phase === 'finished'
+      ? onlineRoom.matchId
+      : !gameState && departedSafeSnapshot && (polledMatch?.status ?? departedSafeSnapshot.matchStatus) !== 'ongoing'
+        ? departedSafeSnapshot.matchId
+        : null;
+
+  useEffect(() => {
+    if (!rankingMatchId) {
+      setRankingSummary(null);
+      setRankingLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    let attempts = 0;
+    let retryTimer: number | null = null;
+    setRankingLoading(true);
+
+    const loadSummary = async () => {
+      attempts += 1;
+      const res = await fetchMatchRankingSummary(rankingMatchId);
+      if (cancelled) return;
+      if (res.ok) {
+        setRankingSummary(res.summary);
+        if (res.summary.status === 'pending' && attempts < 6) {
+          retryTimer = window.setTimeout(() => {
+            void loadSummary();
+          }, 700);
+          return;
+        }
+      }
+      setRankingLoading(false);
+    };
+
+    void loadSummary();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
+    };
+  }, [rankingMatchId]);
 
   useEffect(() => {
     if (!onlineRoom?.rematch) return;
@@ -343,6 +633,16 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               </button>
             )}
           </section>
+
+          {!isStillOngoing && (
+            <PostGameRankingCard
+              isOnline={true}
+              summary={rankingSummary}
+              loading={rankingLoading}
+              onViewProfile={onViewProfile}
+              onOpenLeaderboard={onOpenLeaderboard}
+            />
+          )}
 
           <SkeuoPanel screws className="p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2 mb-3">
@@ -657,6 +957,20 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
             )}
           </section>
         )}
+
+        {/* Competitive Ranking Summary / Unranked Match Notice */}
+        <PostGameRankingCard
+          isOnline={isOnline}
+          summary={rankingSummary}
+          loading={rankingLoading}
+          localReason={
+            isEarlyPracticeFinish
+              ? 'Practice sessions are unranked and do not affect global leaderboard standings.'
+              : 'Practice vs Bots and Pass & Play matches are unranked.'
+          }
+          onViewProfile={onViewProfile}
+          onOpenLeaderboard={onOpenLeaderboard}
+        />
 
         {/* Online Room Seats & Capacity-Preserving Rematch Panel */}
         {isOnline && onlineRoom && (

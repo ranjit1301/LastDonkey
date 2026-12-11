@@ -1,0 +1,451 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  Info,
+  Medal,
+  RefreshCw,
+  ShieldCheck,
+  Trophy,
+  UserPlus,
+} from 'lucide-react';
+import { PlayerAvatar } from '../components/BotAvatar';
+import { HowPointsWorkModal } from '../components/HowPointsWorkModal';
+import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
+import { fetchLeaderboard } from '../lib/profileClient';
+import {
+  RANKED_PLAYER_COUNTS,
+  formatSignedPoints,
+  type LeaderboardPeriod,
+  type RankedPlayerCount,
+} from '../lib/rankingConfig';
+import type { AuthenticatedAccountDetails } from '../server/authService';
+import type { LeaderboardEntry, LeaderboardPageResponse } from '../server/leaderboardService';
+
+interface LeaderboardScreenProps {
+  account: AuthenticatedAccountDetails | null;
+  onOpenRegistration: () => void;
+  onBack: () => void;
+}
+
+const PERIOD_LABELS: ReadonlyArray<{ id: LeaderboardPeriod; label: string }> = [
+  { id: 'weekly', label: 'Weekly' },
+  { id: 'monthly', label: 'Monthly' },
+  { id: 'all_time', label: 'All Time' },
+];
+
+const PAGE_SIZE = 25;
+
+const RankBadge: React.FC<{ rank: number }> = ({ rank }) => {
+  if (rank === 1) {
+    return (
+      <span
+        data-testid="leaderboard-medal-gold"
+        className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-black text-[#3B2504] shrink-0 tabular-nums"
+        style={{
+          background: 'radial-gradient(circle at 32% 28%, #FCE9A4 0%, #D9A73E 62%, #A67418 100%)',
+          border: '1px solid #8F6312',
+          boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.8), 0 2px 6px rgba(133,90,14,0.35)',
+        }}
+        title="1st Place"
+      >
+        #1
+      </span>
+    );
+  }
+  if (rank === 2) {
+    return (
+      <span
+        data-testid="leaderboard-medal-silver"
+        className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-black text-[#262930] shrink-0 tabular-nums"
+        style={{
+          background: 'radial-gradient(circle at 32% 28%, #FFFFFF 0%, #D5DCE6 62%, #A5B0BF 100%)',
+          border: '1px solid #8793A4',
+          boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.9), 0 2px 6px rgba(38,44,58,0.24)',
+        }}
+        title="2nd Place"
+      >
+        #2
+      </span>
+    );
+  }
+  if (rank === 3) {
+    return (
+      <span
+        data-testid="leaderboard-medal-bronze"
+        className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-black text-[#3A1D0A] shrink-0 tabular-nums"
+        style={{
+          background: 'radial-gradient(circle at 32% 28%, #F0C49E 0%, #C27B46 64%, #8F5225 100%)',
+          border: '1px solid #75401B',
+          boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.65), 0 2px 6px rgba(84,42,14,0.28)',
+        }}
+        title="3rd Place"
+      >
+        #3
+      </span>
+    );
+  }
+  return (
+    <span className="w-8 h-8 rounded-full inline-flex items-center justify-center font-mono text-xs font-bold text-[#4F4336] dark:text-[#BCC7DA] skeuo-recessed shrink-0 tabular-nums">
+      #{rank}
+    </span>
+  );
+};
+
+const LeaderboardRow: React.FC<{
+  entry: LeaderboardEntry;
+  isCurrentUser: boolean;
+}> = ({ entry, isCurrentUser }) => {
+  const top3Border =
+    entry.rank === 1
+      ? 'border-[#D4A63E] dark:border-[#EAB308]/60 bg-[#FFFDF5] dark:bg-[#231D11]'
+      : entry.rank === 2
+        ? 'border-[#B8C0CC] dark:border-[#94A3B8]/45 bg-[#FAFBFD] dark:bg-[#1B2230]'
+        : entry.rank === 3
+          ? 'border-[#CE9367] dark:border-[#D97706]/45 bg-[#FDF8F3] dark:bg-[#221A14]'
+          : 'border-[#E0D4BE] dark:border-[#2B3548]';
+
+  return (
+    <div
+      data-testid={`leaderboard-row-${entry.rank}`}
+      data-current-user={isCurrentUser ? 'true' : 'false'}
+      className={`rounded-2xl border px-3 sm:px-4 py-2.5 flex items-center gap-2.5 sm:gap-3.5 transition-colors ${
+        isCurrentUser
+          ? 'ring-2 ring-[#1F7A47] dark:ring-[#F97316] bg-[#EDF8F1] dark:bg-[#192822] border-[#7EC199] dark:border-[#F97316]/70'
+          : `skeuo-card-inset ${top3Border}`
+      }`}
+    >
+      <RankBadge rank={entry.rank} />
+
+      <PlayerAvatar
+        name={entry.displayName}
+        type="human"
+        avatarColor="#1F5C3B"
+        avatarId={entry.avatarId}
+        playerId={entry.playerId}
+        size="sm"
+        animated={false}
+      />
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-display text-sm sm:text-base font-bold text-[#231D17] dark:text-[#F4F7FC] truncate">
+            {entry.displayName}
+          </span>
+          {isCurrentUser && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-[#1B683E] text-white dark:bg-[#F97316] shrink-0">
+              You
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[#645748] dark:text-[#9AA7BD] tabular-nums">
+          <span>{entry.gamesPlayed} {entry.gamesPlayed === 1 ? 'game' : 'games'}</span>
+          <span className="text-[#166534] dark:text-[#4ADE80] font-semibold">
+            {entry.safePercentage}% Safe
+          </span>
+          <span className="text-[#B91C1C] dark:text-[#F87171] font-semibold">
+            {entry.donkeyPercentage}% Donkey
+          </span>
+        </div>
+      </div>
+
+      <div className="text-right shrink-0 tabular-nums">
+        <div
+          className={`font-mono text-sm sm:text-base font-extrabold ${
+            entry.points >= 0
+              ? 'text-[#166534] dark:text-[#4ADE80]'
+              : 'text-[#B91C1C] dark:text-[#F87171]'
+          }`}
+        >
+          {formatSignedPoints(entry.points)}
+        </div>
+        <div className="text-[10px] font-bold uppercase tracking-wider text-[#7A6B5C] dark:text-[#8A98B0]">
+          pts
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
+  account,
+  onOpenRegistration,
+  onBack,
+}) => {
+  const [playerCount, setPlayerCount] = useState<RankedPlayerCount>(4);
+  const [period, setPeriod] = useState<LeaderboardPeriod>('weekly');
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [data, setData] = useState<LeaderboardPageResponse | null>(null);
+  const [showHowPointsWork, setShowHowPointsWork] = useState(false);
+
+  const loadLeaderboard = useCallback(
+    async (targetCount: RankedPlayerCount, targetPeriod: LeaderboardPeriod, targetPage: number) => {
+      setLoading(true);
+      setError(null);
+      const res = await fetchLeaderboard({
+        playerCount: targetCount,
+        period: targetPeriod,
+        page: targetPage,
+        pageSize: PAGE_SIZE,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        setLoading(false);
+        return;
+      }
+      setData(res.data);
+      setLoading(false);
+    },
+    []
+  );
+
+  useEffect(() => {
+    void loadLeaderboard(playerCount, period, page);
+  }, [playerCount, period, page, loadLeaderboard]);
+
+  const isVerifiedPlayer = Boolean(account?.isVerifiedRegistered);
+  const viewerInVisiblePage = Boolean(
+    data?.viewerEntry && data.entries.some((e) => e.playerId === data.viewerEntry?.playerId)
+  );
+  const totalPages = data ? Math.max(1, Math.ceil(data.totalPlayers / data.pageSize)) : 1;
+
+  return (
+    <div
+      data-testid="leaderboard-screen"
+      className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]"
+    >
+      <SkeuoTopBar
+        title="Leaderboard"
+        subtitle="Global Ranked Standings"
+        onBack={onBack}
+        backLabel="Home"
+        rightSlot={
+          <button
+            type="button"
+            data-testid="how-points-work-button"
+            onClick={() => setShowHowPointsWork(true)}
+            className="skeuo-btn-ivory min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-bold text-[#1B4930] dark:text-[#FBBF24] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>How Points Work</span>
+          </button>
+        }
+      />
+
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] space-y-4">
+        {/* Non-intrusive Guest Invitation Banner */}
+        {!isVerifiedPlayer && (
+          <SkeuoPanel
+            data-testid="leaderboard-guest-banner"
+            className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[#D4B46A] dark:border-[#9A6F26]/65"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-full bg-[#FDF3D7] dark:bg-[#2F2414] border border-[#D4AF54] dark:border-[#9A6F26] flex items-center justify-center text-[#9A6512] dark:text-[#FBBF24] shrink-0">
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="font-display text-sm font-bold text-[#231D17] dark:text-[#F4F7FC]">
+                  Compete on the Global Leaderboard
+                </div>
+                <p className="text-xs text-[#645748] dark:text-[#9AA7BD] leading-relaxed">
+                  Guests can browse standings and play all modes freely. Create and verify a player
+                  profile to earn ranking points in ranked public tables.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="leaderboard-create-profile-cta"
+              onClick={onOpenRegistration}
+              className="min-h-[40px] px-4 py-2 rounded-xl skeuo-btn-emerald midnight-action-orange text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+              Create Profile
+            </button>
+          </SkeuoPanel>
+        )}
+
+        {/* Controls Panel: Player-Count Category Tabs (2P–6P) + Time Period Filters */}
+        <SkeuoPanel screws className="p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-[#A6781E] dark:text-[#FBBF24]" aria-hidden="true" />
+              <span className="font-display text-sm sm:text-base font-bold text-[#231D17] dark:text-[#F4F7FC]">
+                {playerCount}-Player Rankings
+              </span>
+              {data && (
+                <span className="text-xs font-mono text-[#645748] dark:text-[#9AA7BD] tabular-nums">
+                  ({data.totalPlayers} ranked)
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void loadLeaderboard(playerCount, period, page)}
+              disabled={loading}
+              aria-label="Refresh leaderboard"
+              className="skeuo-btn-silver w-9 h-9 rounded-full flex items-center justify-center text-[#2C241B] dark:text-[#E6ECF7] cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* 2P–6P Category Selector */}
+          <div
+            role="tablist"
+            aria-label="Player count category"
+            className="grid grid-cols-5 gap-1.5"
+          >
+            {RANKED_PLAYER_COUNTS.map((count) => {
+              const active = playerCount === count;
+              return (
+                <button
+                  key={count}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`leaderboard-tab-${count}p`}
+                  onClick={() => {
+                    setPlayerCount(count);
+                    setPage(1);
+                  }}
+                  className={`min-h-[40px] rounded-xl text-xs sm:text-sm font-display font-bold transition-all cursor-pointer ${
+                    active
+                      ? 'skeuo-btn-emerald midnight-action-orange'
+                      : 'skeuo-btn-ivory text-[#3A2E25] dark:text-[#DCE5F4]'
+                  }`}
+                >
+                  {count}P
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Weekly / Monthly / All Time Filter */}
+          <div
+            role="tablist"
+            aria-label="Ranking time period"
+            className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl skeuo-recessed"
+          >
+            {PERIOD_LABELS.map((item) => {
+              const active = period === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`leaderboard-period-${item.id}`}
+                  onClick={() => {
+                    setPeriod(item.id);
+                    setPage(1);
+                  }}
+                  className={`min-h-[38px] rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                    active
+                      ? 'skeuo-panel text-[#1B4930] dark:text-[#FBBF24] shadow-sm'
+                      : 'text-[#645748] dark:text-[#9AA7BD] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </SkeuoPanel>
+
+        {/* Pinned Current Player Rank Card when outside current page / outside Top 100 */}
+        {data?.viewerEntry && !viewerInVisiblePage && (
+          <SkeuoPanel data-testid="leaderboard-your-rank-card" className="p-3.5 space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#1B4930] dark:text-[#FBBF24] flex items-center gap-1.5">
+              <Medal className="w-3.5 h-3.5" aria-hidden="true" />
+              Your Current Standing ({playerCount}P ·{' '}
+              {PERIOD_LABELS.find((p) => p.id === period)?.label})
+            </div>
+            <LeaderboardRow entry={data.viewerEntry} isCurrentUser />
+          </SkeuoPanel>
+        )}
+
+        {/* Standings List */}
+        <SkeuoPanel className="p-3.5 sm:p-4 space-y-2.5">
+          {loading ? (
+            <div className="py-12 text-center space-y-2" data-testid="leaderboard-loading">
+              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-[#1B4930] dark:text-[#FBBF24]" />
+              <p className="text-sm font-semibold text-[#5E5244] dark:text-[#9AA7BD]">
+                Loading verified rankings...
+              </p>
+            </div>
+          ) : error ? (
+            <div className="py-10 text-center space-y-3" data-testid="leaderboard-error">
+              <AlertCircle className="w-7 h-7 mx-auto text-[#B91C1C] dark:text-[#F87171]" />
+              <p className="text-sm font-semibold text-[#9A2511] dark:text-[#FCA5A5]">{error}</p>
+              <button
+                type="button"
+                onClick={() => void loadLeaderboard(playerCount, period, page)}
+                className="min-h-[40px] px-4 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold cursor-pointer"
+              >
+                Try Again
+              </button>
+            </div>
+          ) : !data || data.entries.length === 0 ? (
+            <div className="py-10 px-4 text-center space-y-2.5" data-testid="leaderboard-empty">
+              <span className="w-12 h-12 rounded-full mx-auto bg-[#F5ECD9] dark:bg-[#1E2635] border border-[#D8C6A2] dark:border-[#344056] flex items-center justify-center text-[#9A6512] dark:text-[#FBBF24]">
+                <Trophy className="w-6 h-6" aria-hidden="true" />
+              </span>
+              <h3 className="font-display text-base font-bold text-[#231D17] dark:text-[#F4F7FC]">
+                No Ranked {playerCount}P Matches Yet
+              </h3>
+              <p className="text-xs sm:text-sm text-[#645748] dark:text-[#9AA7BD] max-w-md mx-auto leading-relaxed">
+                Complete an eligible ranked {playerCount}-player public online match with verified
+                players (no bots) to claim the #1 spot for this period.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-2">
+                {data.entries.map((entry) => (
+                  <LeaderboardRow
+                    key={entry.playerId}
+                    entry={entry}
+                    isCurrentUser={Boolean(account && entry.playerId === account.playerId)}
+                  />
+                ))}
+              </div>
+
+              {totalPages > 1 && (
+                <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#E0D4BE] dark:border-[#2B3548]">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl skeuo-btn-ivory text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Previous
+                  </button>
+                  <span className="text-xs font-mono font-bold text-[#5E5244] dark:text-[#9AA7BD] tabular-nums">
+                    Page {page} of {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!data.hasMore}
+                    onClick={() => setPage((p) => p + 1)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl skeuo-btn-ivory text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                  >
+                    Next
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </SkeuoPanel>
+      </main>
+
+      <HowPointsWorkModal open={showHowPointsWork} onClose={() => setShowHowPointsWork(false)} />
+    </div>
+  );
+};

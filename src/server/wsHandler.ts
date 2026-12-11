@@ -1,6 +1,8 @@
 import { WebSocket, type WebSocketServer } from 'ws';
 import { RoomManager, type InternalRoom, type RoomManagerOptions } from './roomManager.ts';
 import type { ProfileStore } from './profileStore.ts';
+import type { AuthService } from './authService.ts';
+import type { LeaderboardService } from './leaderboardService.ts';
 import type { ClientMessage, LeaveRoomReason, ServerMessage } from './roomTypes.ts';
 
 export interface SocketMeta {
@@ -16,6 +18,8 @@ export interface SocketMeta {
 export interface MultiplayerRuntimeOptions {
   roomManagerOptions?: RoomManagerOptions;
   profileStore?: ProfileStore;
+  authService?: AuthService;
+  leaderboardService?: LeaderboardService;
   heartbeatIntervalMs?: number; // Default: 25_000ms
   maxMissedPongs?: number; // Default: 2 (~50s tolerance so temporary latency never disconnects players)
   maxRoomCreatesPerMinute?: number; // Default: 6 per socket
@@ -133,6 +137,10 @@ export function createMultiplayerRuntime(
             roomCode: room.roomCode,
             tableName: room.tableName,
             difficulty: room.difficulty,
+            visibility: room.visibility,
+            isRanked: room.matchIsRanked,
+            rankedPlayerCount: room.matchRankedPlayerCount,
+            rankedReason: room.matchRankedReason,
             participants,
             startedAt: room.matchStartedAt ?? Date.now(),
           })
@@ -161,26 +169,56 @@ export function createMultiplayerRuntime(
           });
       },
       onMatchCompleted(room) {
-        if (!options.profileStore || !room.matchId || !room.gameState) return;
-        void options.profileStore
-          .recordMatchCompleted({
-            matchId: room.matchId,
-            mode: 'online',
-            roomCode: room.roomCode,
-            tableName: room.tableName,
-            difficulty: room.difficulty,
-            gameState: room.gameState,
-            participantProfiles: new Map(room.matchParticipantProfiles),
-            departedSafeIds: new Set(room.departedSafePlayerIds),
-            startedAt: room.matchStartedAt ?? undefined,
-            completedAt: room.finishedAt ?? Date.now(),
-          })
-          .catch((err) => {
-            console.error(
-              '[profileStore] Failed to record match completion:',
-              err instanceof Error ? err.message : err
-            );
-          });
+        if (!room.matchId || !room.gameState) return;
+        const matchId = room.matchId;
+        const gameState = room.gameState;
+        const participantProfiles = new Map(room.matchParticipantProfiles);
+        const verifiedProfiles = new Set(room.matchVerifiedProfileIds);
+        const departedSafeIds = new Set(room.departedSafePlayerIds);
+        const abandonedSeatIds = new Set(room.removedPlayerIds);
+        const completedAt = room.finishedAt ?? Date.now();
+        const isRankedMatch = room.matchIsRanked;
+        const rankedPlayerCount = room.matchRankedPlayerCount ?? gameState.players.length;
+        const rankedReason = room.matchRankedReason;
+        const visibility = room.visibility;
+
+        const recordAndRank = async () => {
+          if (options.profileStore) {
+            await options.profileStore.recordMatchCompleted({
+              matchId,
+              mode: 'online',
+              roomCode: room.roomCode,
+              tableName: room.tableName,
+              difficulty: room.difficulty,
+              gameState,
+              participantProfiles,
+              departedSafeIds,
+              startedAt: room.matchStartedAt ?? undefined,
+              completedAt,
+            });
+          }
+          if (options.leaderboardService) {
+            await options.leaderboardService.processRankedMatchCompletion({
+              matchId,
+              visibility,
+              isRankedMatch,
+              rankedPlayerCount,
+              rankedReason,
+              gameState,
+              participantProfiles,
+              verifiedRegisteredProfileIds: verifiedProfiles,
+              abandonedSeatIds,
+              completedAt,
+            });
+          }
+        };
+
+        void recordAndRank().catch((err) => {
+          console.error(
+            '[profileStore/leaderboard] Failed to record match completion:',
+            err instanceof Error ? err.message : err
+          );
+        });
       },
       onMatchAbandoned(room, reason) {
         if (!options.profileStore || !room.matchId) return;
@@ -357,16 +395,33 @@ export function createMultiplayerRuntime(
             }
 
             let verifiedProfileId: string | undefined;
-            if (options.profileStore && msg.profilePlayerId && msg.profileSecret) {
-              try {
+            let isVerifiedRegistered = false;
+            try {
+              if (options.authService && msg.authSessionToken) {
+                const account = await options.authService.authenticateRequest(
+                  `Bearer ${String(msg.authSessionToken)}`
+                );
+                if (account) {
+                  verifiedProfileId = account.playerId;
+                  isVerifiedRegistered = account.isVerifiedRegistered;
+                }
+              } else if (options.authService && msg.profilePlayerId && msg.profileSecret) {
+                const account = await options.authService.authenticateRequest(
+                  `Bearer ${String(msg.profilePlayerId)}:${String(msg.profileSecret)}`
+                );
+                if (account) {
+                  verifiedProfileId = account.playerId;
+                  isVerifiedRegistered = account.isVerifiedRegistered;
+                }
+              } else if (options.profileStore && msg.profilePlayerId && msg.profileSecret) {
                 const profile = await options.profileStore.authenticateProfile(
                   String(msg.profilePlayerId),
                   String(msg.profileSecret)
                 );
                 if (profile) verifiedProfileId = profile.playerId;
-              } catch {
-                // Continue gracefully as guest if DB lookup temporarily fails
               }
+            } catch {
+              // Continue gracefully as guest if DB lookup temporarily fails
             }
 
             if (ws.readyState !== WebSocket.OPEN || (meta.roomCode && meta.playerId)) {
@@ -383,6 +438,7 @@ export function createMultiplayerRuntime(
               avatarId: msg.avatarId ? String(msg.avatarId) : undefined,
               savedAvatarId: msg.savedAvatarId ? String(msg.savedAvatarId) : undefined,
               profilePlayerId: verifiedProfileId,
+              isVerifiedRegistered,
             });
             if (!res.ok) return fail(res.error);
 
@@ -411,16 +467,33 @@ export function createMultiplayerRuntime(
             if (!consumeAuthAttempt()) return;
 
             let verifiedProfileId: string | undefined;
-            if (options.profileStore && msg.profilePlayerId && msg.profileSecret) {
-              try {
+            let isVerifiedRegistered = false;
+            try {
+              if (options.authService && msg.authSessionToken) {
+                const account = await options.authService.authenticateRequest(
+                  `Bearer ${String(msg.authSessionToken)}`
+                );
+                if (account) {
+                  verifiedProfileId = account.playerId;
+                  isVerifiedRegistered = account.isVerifiedRegistered;
+                }
+              } else if (options.authService && msg.profilePlayerId && msg.profileSecret) {
+                const account = await options.authService.authenticateRequest(
+                  `Bearer ${String(msg.profilePlayerId)}:${String(msg.profileSecret)}`
+                );
+                if (account) {
+                  verifiedProfileId = account.playerId;
+                  isVerifiedRegistered = account.isVerifiedRegistered;
+                }
+              } else if (options.profileStore && msg.profilePlayerId && msg.profileSecret) {
                 const profile = await options.profileStore.authenticateProfile(
                   String(msg.profilePlayerId),
                   String(msg.profileSecret)
                 );
                 if (profile) verifiedProfileId = profile.playerId;
-              } catch {
-                // Continue gracefully if DB lookup temporarily fails
               }
+            } catch {
+              // Continue gracefully if DB lookup temporarily fails
             }
 
             if (ws.readyState !== WebSocket.OPEN || (meta.roomCode && meta.playerId)) {
@@ -434,6 +507,7 @@ export function createMultiplayerRuntime(
               avatarId: msg.avatarId ? String(msg.avatarId) : undefined,
               savedAvatarId: msg.savedAvatarId ? String(msg.savedAvatarId) : undefined,
               profilePlayerId: verifiedProfileId,
+              isVerifiedRegistered,
             });
             if (!res.ok) return fail(res.error);
 

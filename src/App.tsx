@@ -44,6 +44,7 @@ import {
   getProfileAuthCredentials,
   submitPracticeMatch,
   updateMyProfile,
+  type ProfileWithAccount,
 } from './lib/profileClient';
 import { parseInviteFromLocation } from './lib/roomInvite';
 import {
@@ -58,7 +59,6 @@ import {
   type AppSettings,
   type LocalLobbyConfig,
 } from './lib/settings';
-import type { ProfileWithHistory } from './server/profileStore';
 import type {
   ClientRoomState,
   FinishedGameSnapshot,
@@ -77,12 +77,14 @@ import {
   type VoiceClientSnapshot,
   type VoiceInputMode,
 } from './lib/voiceChatClient';
+import type { AccountPanelMode } from './components/AccountAuthPanel';
 import { CardTableScreen } from './screens/CardTableScreen';
 import { CreateGameScreen, type CreateRoomMode } from './screens/CreateGameScreen';
 import { FoxyTutorialScreen } from './screens/FoxyTutorialScreen';
 import { GameLobbyScreen } from './screens/GameLobbyScreen';
 import { GameResultsScreen } from './screens/GameResultsScreen';
 import { HowToPlayScreen } from './screens/HowToPlayScreen';
+import { LeaderboardScreen } from './screens/LeaderboardScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -110,6 +112,7 @@ import {
 type AppScreen =
   | 'welcome'
   | 'tutorial'
+  | 'leaderboard'
   | 'create'
   | 'lobby'
   | 'table'
@@ -211,9 +214,10 @@ export default function App() {
   const [localGame, setLocalGame] = useState<GameState | null>(null);
   const [practiceEndedEarly, setPracticeEndedEarly] = useState(false);
 
-  // Guest-first Player Profile & Game History state
-  const [profileData, setProfileData] = useState<ProfileWithHistory | null>(null);
+  // Guest-first Player Profile, Registered Account & Game History state
+  const [profileData, setProfileData] = useState<ProfileWithAccount | null>(null);
   const [profileRecoveryCode, setProfileRecoveryCode] = useState<string | undefined>(undefined);
+  const [profileAuthMode, setProfileAuthMode] = useState<AccountPanelMode>('overview');
   const [departedSafeSnapshot, setDepartedSafeSnapshot] = useState<FinishedGameSnapshot | null>(
     null
   );
@@ -1581,6 +1585,7 @@ export default function App() {
             setScreen('tutorial');
           }}
           onOpenThemes={() => setThemeModalOpen(true)}
+          onOpenLeaderboard={() => setScreen('leaderboard')}
           showLearnToPlayPrompt={
             showLearnPrompt && !incomingInvite && !restoringRoomCode && !onlineRoom && !rejoinableRoom
           }
@@ -1595,6 +1600,7 @@ export default function App() {
           }}
           onSettings={() => openSettingsFrom('welcome')}
           onOpenProfile={() => {
+            setProfileAuthMode('overview');
             setReturnScreen('welcome');
             setScreen('profile');
           }}
@@ -1614,11 +1620,26 @@ export default function App() {
       );
     }
 
+    if (screen === 'leaderboard') {
+      return (
+        <LeaderboardScreen
+          account={profileData?.account ?? null}
+          onOpenRegistration={() => {
+            setProfileAuthMode('register');
+            setReturnScreen('leaderboard');
+            setScreen('profile');
+          }}
+          onBack={() => setScreen('welcome')}
+        />
+      );
+    }
+
     if (screen === 'profile') {
       return (
         <ProfileScreen
           initialData={profileData}
           initialRecoveryCode={profileRecoveryCode}
+          initialAuthMode={profileAuthMode}
           onProfileSynced={(nextData, nextRecoveryCode) => {
             setProfileData(nextData);
             if (nextRecoveryCode) setProfileRecoveryCode(nextRecoveryCode);
@@ -1628,7 +1649,10 @@ export default function App() {
               selectedAvatarId: nextData.profile.avatarId,
             });
           }}
-          onBack={() => setScreen('welcome')}
+          onBack={() => {
+            setProfileAuthMode('overview');
+            setScreen(returnScreen === 'leaderboard' || returnScreen === 'results' ? returnScreen : 'welcome');
+          }}
         />
       );
     }
@@ -1921,6 +1945,7 @@ export default function App() {
             onViewProfile={() => {
               setPracticeEndedEarly(false);
               setDepartedSafeSnapshot(null);
+              setProfileAuthMode('overview');
               if (onlineRoom) {
                 // Keep the player seated in the finished room while checking Profile & History
                 setReturnScreen('results');
@@ -1930,6 +1955,14 @@ export default function App() {
                 setReturnScreen('welcome');
                 setScreen('profile');
               }
+            }}
+            onOpenLeaderboard={() => {
+              setPracticeEndedEarly(false);
+              setDepartedSafeSnapshot(null);
+              if (!onlineRoom) {
+                setLocalGame(null);
+              }
+              setScreen('leaderboard');
             }}
             onMainMenu={() => {
               setPracticeEndedEarly(false);

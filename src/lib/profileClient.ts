@@ -1,17 +1,29 @@
 import type { DifficultyMode } from '../engine';
+import type { LeaderboardPeriod, RankedPlayerCount } from './rankingConfig';
+import type { AuthenticatedAccountDetails } from '../server/authService';
+import type {
+  LeaderboardPageResponse,
+  PostGameRankingSummary,
+} from '../server/leaderboardService';
 import type {
   GameHistoryEntry,
   MatchStandingEntry,
   PlayerProfileSummary,
   ProfileWithHistory,
 } from '../server/profileStore';
+import type { VerificationProviderStatus } from '../server/verificationProviders';
 
 const PROFILE_STORAGE_KEY = 'last_donkey_profile_v1';
 
 export interface StoredProfileCredentials {
   playerId: string;
-  profileSecret: string;
+  profileSecret?: string;
+  sessionToken?: string;
   recoveryCode?: string;
+}
+
+export interface ProfileWithAccount extends ProfileWithHistory {
+  account?: AuthenticatedAccountDetails | null;
 }
 
 export function readStoredProfileCredentials(): StoredProfileCredentials | null {
@@ -20,15 +32,21 @@ export function readStoredProfileCredentials(): StoredProfileCredentials | null 
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredProfileCredentials>;
-    if (
-      typeof parsed.playerId === 'string' &&
-      parsed.playerId.trim().length > 0 &&
-      typeof parsed.profileSecret === 'string' &&
-      parsed.profileSecret.trim().length > 0
-    ) {
+    const playerId = typeof parsed.playerId === 'string' ? parsed.playerId.trim() : '';
+    const profileSecret =
+      typeof parsed.profileSecret === 'string' && parsed.profileSecret.trim()
+        ? parsed.profileSecret.trim()
+        : undefined;
+    const sessionToken =
+      typeof parsed.sessionToken === 'string' && parsed.sessionToken.trim()
+        ? parsed.sessionToken.trim()
+        : undefined;
+
+    if (playerId && (sessionToken || profileSecret)) {
       return {
-        playerId: parsed.playerId.trim(),
-        profileSecret: parsed.profileSecret.trim(),
+        playerId,
+        ...(profileSecret ? { profileSecret } : {}),
+        ...(sessionToken ? { sessionToken } : {}),
         ...(typeof parsed.recoveryCode === 'string' && parsed.recoveryCode.trim()
           ? { recoveryCode: parsed.recoveryCode.trim() }
           : {}),
@@ -54,29 +72,37 @@ export function writeStoredProfileCredentials(creds: StoredProfileCredentials | 
 }
 
 export function getProfileAuthCredentials(): {
-  profilePlayerId: string;
-  profileSecret: string;
+  profilePlayerId?: string;
+  profileSecret?: string;
+  authSessionToken?: string;
 } | null {
   const stored = readStoredProfileCredentials();
   if (!stored) return null;
   return {
     profilePlayerId: stored.playerId,
-    profileSecret: stored.profileSecret,
+    ...(stored.profileSecret ? { profileSecret: stored.profileSecret } : {}),
+    ...(stored.sessionToken ? { authSessionToken: stored.sessionToken } : {}),
   };
 }
 
-function buildAuthHeader(creds: StoredProfileCredentials): Record<string, string> {
-  return {
-    Authorization: `Bearer ${creds.playerId}:${creds.profileSecret}`,
-  };
+function buildAuthHeader(creds: StoredProfileCredentials | null): Record<string, string> {
+  if (!creds) return {};
+  if (creds.sessionToken) {
+    return { Authorization: `Bearer ${creds.sessionToken}` };
+  }
+  if (creds.profileSecret) {
+    return { Authorization: `Bearer ${creds.playerId}:${creds.profileSecret}` };
+  }
+  return {};
 }
 
 export async function fetchMyProfile(): Promise<
-  { ok: true; data: ProfileWithHistory; cachedRecoveryCode?: string } | { ok: false; status: number; error: string }
+  | { ok: true; data: ProfileWithAccount; cachedRecoveryCode?: string }
+  | { ok: false; status: number; error: string }
 > {
   const creds = readStoredProfileCredentials();
   if (!creds) {
-    return { ok: false, status: 401, error: 'No local guest profile found.' };
+    return { ok: false, status: 401, error: 'No local player profile found.' };
   }
   try {
     const res = await fetch('/api/profile/me', {
@@ -84,7 +110,7 @@ export async function fetchMyProfile(): Promise<
       cache: 'no-store',
     });
     const json = (await res.json()) as
-      | ({ ok: true } & ProfileWithHistory)
+      | ({ ok: true } & ProfileWithAccount)
       | { ok: false; error?: string };
     if (!res.ok || !json.ok) {
       return {
@@ -101,6 +127,7 @@ export async function fetchMyProfile(): Promise<
         practiceStats: json.practiceStats,
         ongoingGames: json.ongoingGames,
         completedGames: json.completedGames,
+        account: json.account ?? null,
       },
       cachedRecoveryCode: creds.recoveryCode,
     };
@@ -113,7 +140,7 @@ export async function ensureGuestProfile(seed: {
   nickname?: string;
   avatarId?: string;
 } = {}): Promise<
-  { ok: true; data: ProfileWithHistory; recoveryCode?: string } | { ok: false; error: string }
+  { ok: true; data: ProfileWithAccount; recoveryCode?: string } | { ok: false; error: string }
 > {
   const existing = readStoredProfileCredentials();
   if (existing) {
@@ -121,7 +148,6 @@ export async function ensureGuestProfile(seed: {
     if (loaded.ok) {
       return { ok: true, data: loaded.data, recoveryCode: loaded.cachedRecoveryCode };
     }
-    // Only recreate if credentials were explicitly rejected (401/404); keep existing on transient network errors
     if (loaded.status !== 401 && loaded.status !== 404) {
       return { ok: false, error: loaded.error };
     }
@@ -142,6 +168,7 @@ export async function ensureGuestProfile(seed: {
           profile: PlayerProfileSummary;
           profileSecret: string;
           recoveryCode: string;
+          account?: AuthenticatedAccountDetails | null;
         }
       | { ok: false; error?: string };
 
@@ -166,6 +193,7 @@ export async function ensureGuestProfile(seed: {
         practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
         ongoingGames: [],
         completedGames: [],
+        account: json.account ?? null,
       },
       recoveryCode: json.recoveryCode,
     };
@@ -233,7 +261,7 @@ export async function rotateMyRecoveryCode(): Promise<
 }
 
 export async function recoverProfileByCode(recoveryCode: string): Promise<
-  { ok: true; data: ProfileWithHistory; recoveryCode: string } | { ok: false; error: string }
+  { ok: true; data: ProfileWithAccount; recoveryCode: string } | { ok: false; error: string }
 > {
   try {
     const cleanInput = recoveryCode.trim().toUpperCase();
@@ -274,6 +302,643 @@ export async function recoverProfileByCode(recoveryCode: string): Promise<
       };
     }
     return { ok: true, data: full.data, recoveryCode: cleanInput };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+// =========================================================================
+// PLAYER REGISTRATION, VERIFICATION & AUTHENTICATION CLIENT
+// =========================================================================
+
+export async function fetchVerificationProviders(): Promise<VerificationProviderStatus | null> {
+  try {
+    const res = await fetch('/api/auth/providers', { cache: 'no-store' });
+    const json = (await res.json()) as
+      | { ok: true; providers: VerificationProviderStatus }
+      | { ok: false };
+    if (!res.ok || !json.ok) return null;
+    return json.providers;
+  } catch {
+    return null;
+  }
+}
+
+export async function registerPlayerAccount(payload: {
+  displayName: string;
+  email: string;
+  countryCode?: string;
+  mobileNumber?: string;
+  password: string;
+  avatarId?: string;
+  ageConfirmed18Plus: boolean;
+  acceptedTermsAndPrivacy: boolean;
+}): Promise<
+  | {
+      ok: true;
+      account: AuthenticatedAccountDetails;
+      data: ProfileWithAccount;
+      emailDelivery?: { sent: boolean; code?: string; message?: string };
+      smsDelivery?: { sent: boolean; code?: string; message?: string };
+    }
+  | { ok: false; code?: string; error: string }
+> {
+  const existing = readStoredProfileCredentials();
+  try {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(existing),
+      },
+      body: JSON.stringify(payload),
+    });
+    const json = (await res.json()) as
+      | {
+          ok: true;
+          account: AuthenticatedAccountDetails;
+          sessionToken: string;
+          emailDelivery?: { sent: boolean; code?: string; message?: string };
+          smsDelivery?: { sent: boolean; code?: string; message?: string };
+        }
+      | { ok: false; code?: string; error?: string };
+
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Could not complete registration.',
+      };
+    }
+
+    writeStoredProfileCredentials({
+      playerId: json.account.playerId,
+      sessionToken: json.sessionToken,
+      ...(existing?.playerId === json.account.playerId && existing.profileSecret
+        ? { profileSecret: existing.profileSecret }
+        : {}),
+      ...(existing?.playerId === json.account.playerId && existing.recoveryCode
+        ? { recoveryCode: existing.recoveryCode }
+        : {}),
+    });
+
+    const loaded = await fetchMyProfile();
+    const fallbackData: ProfileWithAccount = {
+      profile: {
+        playerId: json.account.playerId,
+        nickname: json.account.nickname,
+        avatarId: json.account.avatarId,
+        isGuest: json.account.isGuest,
+        authProvider: json.account.authProvider,
+        createdAt: json.account.createdAt,
+        updatedAt: json.account.updatedAt,
+      },
+      onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+      practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+      ongoingGames: [],
+      completedGames: [],
+      account: json.account,
+    };
+
+    return {
+      ok: true,
+      account: json.account,
+      data: loaded.ok ? loaded.data : fallbackData,
+      emailDelivery: json.emailDelivery,
+      smsDelivery: json.smsDelivery,
+    };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function sendEmailVerificationCode(): Promise<
+  { ok: true; message: string } | { ok: false; code?: string; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Please sign in first.' };
+  try {
+    const res = await fetch('/api/auth/verify/email/send', {
+      method: 'POST',
+      headers: buildAuthHeader(creds),
+    });
+    const json = (await res.json()) as
+      | { ok: true; message?: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Failed to send email verification code.',
+      };
+    }
+    return { ok: true, message: json.message || 'Verification code sent to your email.' };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function confirmEmailVerificationCode(
+  code: string
+): Promise<
+  | { ok: true; account: AuthenticatedAccountDetails; message: string }
+  | { ok: false; code?: string; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Please sign in first.' };
+  try {
+    const res = await fetch('/api/auth/verify/email/confirm', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(creds),
+      },
+      body: JSON.stringify({ code }),
+    });
+    const json = (await res.json()) as
+      | { ok: true; account: AuthenticatedAccountDetails; message?: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Email verification failed.',
+      };
+    }
+    return { ok: true, account: json.account, message: json.message || 'Email verified.' };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function sendMobileOtpCode(): Promise<
+  { ok: true; message: string } | { ok: false; code?: string; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Please sign in first.' };
+  try {
+    const res = await fetch('/api/auth/verify/phone/send', {
+      method: 'POST',
+      headers: buildAuthHeader(creds),
+    });
+    const json = (await res.json()) as
+      | { ok: true; message?: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Failed to send mobile OTP.',
+      };
+    }
+    return { ok: true, message: json.message || 'OTP sent to your mobile number.' };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function confirmMobileOtpCode(
+  code: string
+): Promise<
+  | { ok: true; account: AuthenticatedAccountDetails; message: string }
+  | { ok: false; code?: string; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Please sign in first.' };
+  try {
+    const res = await fetch('/api/auth/verify/phone/confirm', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(creds),
+      },
+      body: JSON.stringify({ code }),
+    });
+    const json = (await res.json()) as
+      | { ok: true; account: AuthenticatedAccountDetails; message?: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Mobile OTP verification failed.',
+      };
+    }
+    return { ok: true, account: json.account, message: json.message || 'Mobile verified.' };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function signInPlayerAccount(params: {
+  identifier: string;
+  password: string;
+}): Promise<
+  { ok: true; account: AuthenticatedAccountDetails; data: ProfileWithAccount } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch('/api/auth/signin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = (await res.json()) as
+      | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Sign in failed.' };
+    }
+
+    writeStoredProfileCredentials({
+      playerId: json.account.playerId,
+      sessionToken: json.sessionToken,
+    });
+
+    const loaded = await fetchMyProfile();
+    if (!loaded.ok) {
+      return {
+        ok: true,
+        account: json.account,
+        data: {
+          profile: {
+            playerId: json.account.playerId,
+            nickname: json.account.nickname,
+            avatarId: json.account.avatarId,
+            isGuest: json.account.isGuest,
+            authProvider: json.account.authProvider,
+            createdAt: json.account.createdAt,
+            updatedAt: json.account.updatedAt,
+          },
+          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          ongoingGames: [],
+          completedGames: [],
+          account: json.account,
+        },
+      };
+    }
+    return { ok: true, account: json.account, data: loaded.data };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function startGoogleSignInPopup(): Promise<
+  | { ok: true; account: AuthenticatedAccountDetails; data: ProfileWithAccount }
+  | { ok: false; cancelled?: boolean; code?: string; error: string }
+> {
+  if (typeof window === 'undefined') {
+    return { ok: false, error: 'Google Sign-In is only available in the browser.' };
+  }
+
+  const existing = readStoredProfileCredentials();
+  let authUrl: string;
+  try {
+    const res = await fetch('/api/auth/google/url', {
+      headers: buildAuthHeader(existing),
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | { ok: true; url: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok || !json.url) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Google Sign-In is currently unavailable.',
+      };
+    }
+    authUrl = json.url;
+  } catch {
+    return { ok: false, error: 'Unable to connect to server for Google Sign-In.' };
+  }
+
+  const width = 520;
+  const height = 640;
+  const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+  const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+  const popup = window.open(
+    authUrl,
+    'last_donkey_google_oauth',
+    `width=${width},height=${height},left=${left},top=${top},popup=yes,noopener=no`
+  );
+
+  if (!popup) {
+    return {
+      ok: false,
+      error: 'Popup was blocked by your browser. Please allow popups for this site and try again.',
+    };
+  }
+
+  const popupResult = await new Promise<
+    { ok: true } | { ok: false; cancelled?: boolean; error: string }
+  >((resolve) => {
+    let settled = false;
+    const finish = (outcome: { ok: true } | { ok: false; cancelled?: boolean; error: string }) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onMessage);
+      window.clearInterval(pollTimer);
+      window.clearTimeout(timeoutTimer);
+      resolve(outcome);
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.source && event.source !== popup) return;
+      const data = event.data as { type?: unknown; error?: unknown } | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'OAUTH_AUTH_SUCCESS') {
+        finish({ ok: true });
+      } else if (data.type === 'OAUTH_AUTH_ERROR') {
+        finish({
+          ok: false,
+          error:
+            typeof data.error === 'string' && data.error.trim()
+              ? data.error
+              : 'Google sign-in could not be completed.',
+        });
+      }
+    };
+
+    const pollTimer = window.setInterval(() => {
+      if (popup.closed) {
+        finish({ ok: false, cancelled: true, error: 'Google sign-in was cancelled.' });
+      }
+    }, 400);
+
+    const timeoutTimer = window.setTimeout(() => {
+      try {
+        if (!popup.closed) popup.close();
+      } catch {
+        // ignore close errors
+      }
+      finish({ ok: false, error: 'Google sign-in timed out. Please try again.' });
+    }, 3 * 60_000);
+
+    window.addEventListener('message', onMessage);
+  });
+
+  if (!popupResult.ok) {
+    return popupResult;
+  }
+
+  try {
+    const exchangeRes = await fetch('/api/auth/google/exchange', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const json = (await exchangeRes.json()) as
+      | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+      | { ok: false; code?: string; error?: string };
+    if (!exchangeRes.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Could not finalize Google Sign-In session.',
+      };
+    }
+
+    writeStoredProfileCredentials({
+      playerId: json.account.playerId,
+      sessionToken: json.sessionToken,
+      ...(existing?.playerId === json.account.playerId && existing.profileSecret
+        ? { profileSecret: existing.profileSecret }
+        : {}),
+      ...(existing?.playerId === json.account.playerId && existing.recoveryCode
+        ? { recoveryCode: existing.recoveryCode }
+        : {}),
+    });
+
+    const loaded = await fetchMyProfile();
+    if (!loaded.ok) {
+      return {
+        ok: true,
+        account: json.account,
+        data: {
+          profile: {
+            playerId: json.account.playerId,
+            nickname: json.account.nickname,
+            avatarId: json.account.avatarId,
+            isGuest: json.account.isGuest,
+            authProvider: json.account.authProvider,
+            createdAt: json.account.createdAt,
+            updatedAt: json.account.updatedAt,
+          },
+          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          ongoingGames: [],
+          completedGames: [],
+          account: json.account,
+        },
+      };
+    }
+
+    return { ok: true, account: json.account, data: loaded.data };
+  } catch {
+    return { ok: false, error: 'Unable to complete Google Sign-In with server.' };
+  }
+}
+
+export async function signOutPlayerAccount(): Promise<void> {
+  const creds = readStoredProfileCredentials();
+  try {
+    if (creds) {
+      await fetch('/api/auth/signout', {
+        method: 'POST',
+        headers: buildAuthHeader(creds),
+      });
+    }
+  } catch {
+    // Clear local session regardless of network state
+  }
+  writeStoredProfileCredentials(null);
+}
+
+export async function requestAccountRecoveryCode(
+  identifier: string
+): Promise<{ ok: true; message: string } | { ok: false; code?: string; error: string }> {
+  try {
+    const res = await fetch('/api/auth/recovery/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier }),
+    });
+    const json = (await res.json()) as
+      | { ok: true; message?: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Could not request recovery code.',
+      };
+    }
+    return { ok: true, message: json.message || 'Recovery code sent if account exists.' };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function completeAccountRecoveryFlow(params: {
+  identifier: string;
+  code: string;
+  newPassword: string;
+}): Promise<
+  { ok: true; account: AuthenticatedAccountDetails; data: ProfileWithAccount } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch('/api/auth/recovery/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = (await res.json()) as
+      | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Account recovery failed.' };
+    }
+    writeStoredProfileCredentials({
+      playerId: json.account.playerId,
+      sessionToken: json.sessionToken,
+    });
+    const loaded = await fetchMyProfile();
+    if (!loaded.ok) {
+      return {
+        ok: true,
+        account: json.account,
+        data: {
+          profile: {
+            playerId: json.account.playerId,
+            nickname: json.account.nickname,
+            avatarId: json.account.avatarId,
+            isGuest: json.account.isGuest,
+            authProvider: json.account.authProvider,
+            createdAt: json.account.createdAt,
+            updatedAt: json.account.updatedAt,
+          },
+          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          ongoingGames: [],
+          completedGames: [],
+          account: json.account,
+        },
+      };
+    }
+    return { ok: true, account: json.account, data: loaded.data };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function deleteMyAccount(
+  password?: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'No active account session.' };
+  try {
+    const res = await fetch('/api/auth/account', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(creds),
+      },
+      body: JSON.stringify({ password }),
+    });
+    const json = (await res.json()) as { ok: true } | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Could not delete account.' };
+    }
+    writeStoredProfileCredentials(null);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+// =========================================================================
+// LEADERBOARD & POST-GAME RANKING SUMMARY CLIENT
+// =========================================================================
+
+export async function fetchLeaderboard(params: {
+  playerCount: RankedPlayerCount;
+  period: LeaderboardPeriod;
+  page?: number;
+  pageSize?: number;
+}): Promise<{ ok: true; data: LeaderboardPageResponse } | { ok: false; error: string }> {
+  const creds = readStoredProfileCredentials();
+  const qs = new URLSearchParams({
+    playerCount: String(params.playerCount),
+    period: params.period,
+    page: String(params.page ?? 1),
+    pageSize: String(params.pageSize ?? 25),
+  });
+  try {
+    const res = await fetch(`/api/leaderboard?${qs.toString()}`, {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | ({ ok: true } & LeaderboardPageResponse)
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        error: (!json.ok && json.error) || 'Failed to load leaderboard.',
+      };
+    }
+    return {
+      ok: true,
+      data: {
+        playerCount: json.playerCount,
+        period: json.period,
+        periodKey: json.periodKey,
+        page: json.page,
+        pageSize: json.pageSize,
+        totalPlayers: json.totalPlayers,
+        hasMore: json.hasMore,
+        entries: json.entries,
+        viewerEntry: json.viewerEntry,
+      },
+    };
+  } catch {
+    return { ok: false, error: 'Unable to load leaderboard right now.' };
+  }
+}
+
+export async function fetchMatchRankingSummary(
+  matchId: string
+): Promise<{ ok: true; summary: PostGameRankingSummary } | { ok: false; error: string }> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) {
+    return {
+      ok: true,
+      summary: {
+        matchId,
+        status: 'guest_ineligible',
+        playerCountCategory: null,
+        reason: 'Guest players are not eligible for competitive ranking points.',
+      },
+    };
+  }
+  try {
+    const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/ranking-summary`, {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | { ok: true; summary: PostGameRankingSummary }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        error: (!json.ok && json.error) || 'Could not load ranking summary.',
+      };
+    }
+    return { ok: true, summary: json.summary };
   } catch {
     return { ok: false, error: 'Unable to reach server.' };
   }

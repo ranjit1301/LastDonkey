@@ -49,10 +49,30 @@ export function isDuplicateColumnError(err: unknown): boolean {
   return DUPLICATE_COLUMN_PATTERNS.some((pattern) => lower.includes(pattern));
 }
 
-const MATCHES_OWNERSHIP_COLUMNS: ReadonlyArray<{ name: string; definition: string }> = [
+const MATCHES_MIGRATION_COLUMNS: ReadonlyArray<{ name: string; definition: string }> = [
   { name: 'owner_deployment_id', definition: 'TEXT' },
   { name: 'owner_instance_id', definition: 'TEXT' },
   { name: 'lease_expires_at', definition: 'INTEGER' },
+  { name: 'visibility', definition: 'TEXT' },
+  { name: 'is_ranked', definition: 'INTEGER NOT NULL DEFAULT 0' },
+  { name: 'ranked_player_count', definition: 'INTEGER' },
+  { name: 'ranked_reason', definition: 'TEXT' },
+  { name: 'ranking_processed_at', definition: 'INTEGER' },
+];
+
+const PLAYERS_MIGRATION_COLUMNS: ReadonlyArray<{ name: string; definition: string }> = [
+  { name: 'account_status', definition: "TEXT NOT NULL DEFAULT 'guest'" },
+  { name: 'email_normalized', definition: 'TEXT' },
+  { name: 'email_masked', definition: 'TEXT' },
+  { name: 'email_verified_at', definition: 'INTEGER' },
+  { name: 'phone_e164', definition: 'TEXT' },
+  { name: 'phone_masked', definition: 'TEXT' },
+  { name: 'phone_verified_at', definition: 'INTEGER' },
+  { name: 'password_hash', definition: 'TEXT' },
+  { name: 'age_confirmed_18_at', definition: 'INTEGER' },
+  { name: 'terms_accepted_at', definition: 'INTEGER' },
+  { name: 'privacy_accepted_at', definition: 'INTEGER' },
+  { name: 'deleted_at', definition: 'INTEGER' },
 ];
 
 export async function withDbRetry<T>(
@@ -125,6 +145,27 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     return withDbRetry(() => client.batch(statements, 'write'));
   };
 
+  const migrateTableColumns = async (
+    tableName: 'matches' | 'players',
+    columns: ReadonlyArray<{ name: string; definition: string }>
+  ): Promise<void> => {
+    const tableInfo = await execute(`PRAGMA table_info(${tableName})`);
+    const existingColumns = new Set(
+      tableInfo.rows.map((row) => String((row as Record<string, unknown>).name ?? ''))
+    );
+
+    for (const column of columns) {
+      if (existingColumns.has(column.name)) continue;
+      try {
+        await execute(`ALTER TABLE ${tableName} ADD COLUMN ${column.name} ${column.definition}`);
+      } catch (err) {
+        if (!isDuplicateColumnError(err)) {
+          throw err;
+        }
+      }
+    }
+  };
+
   const init = async (): Promise<void> => {
     const ddl: InStatement[] = [
       `CREATE TABLE IF NOT EXISTS players (
@@ -137,6 +178,18 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
         auth_provider TEXT,
         auth_subject TEXT,
         linked_at INTEGER,
+        account_status TEXT NOT NULL DEFAULT 'guest',
+        email_normalized TEXT,
+        email_masked TEXT,
+        email_verified_at INTEGER,
+        phone_e164 TEXT,
+        phone_masked TEXT,
+        phone_verified_at INTEGER,
+        password_hash TEXT,
+        age_confirmed_18_at INTEGER,
+        terms_accepted_at INTEGER,
+        privacy_accepted_at INTEGER,
+        deleted_at INTEGER,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )`,
@@ -159,7 +212,12 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
         updated_at INTEGER NOT NULL,
         owner_deployment_id TEXT,
         owner_instance_id TEXT,
-        lease_expires_at INTEGER
+        lease_expires_at INTEGER,
+        visibility TEXT,
+        is_ranked INTEGER NOT NULL DEFAULT 0,
+        ranked_player_count INTEGER,
+        ranked_reason TEXT,
+        ranking_processed_at INTEGER
       )`,
       `CREATE TABLE IF NOT EXISTS match_participants (
         match_id TEXT NOT NULL,
@@ -177,35 +235,83 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
         departed_at INTEGER,
         PRIMARY KEY (match_id, seat_player_id)
       )`,
+      `CREATE TABLE IF NOT EXISTS auth_sessions (
+        token_hash TEXT PRIMARY KEY,
+        player_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        revoked_at INTEGER,
+        user_agent TEXT
+      )`,
+      `CREATE TABLE IF NOT EXISTS verification_challenges (
+        id TEXT PRIMARY KEY,
+        player_id TEXT,
+        purpose TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        target_value TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 5,
+        consumed_at INTEGER,
+        created_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS ranking_point_transactions (
+        id TEXT PRIMARY KEY,
+        match_id TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        player_count_category INTEGER NOT NULL,
+        finish_rank INTEGER,
+        finish_label TEXT NOT NULL,
+        is_safe INTEGER NOT NULL,
+        is_donkey INTEGER NOT NULL,
+        is_abandonment_penalty INTEGER NOT NULL DEFAULT 0,
+        points_delta INTEGER NOT NULL,
+        points_before_all_time INTEGER NOT NULL,
+        points_after_all_time INTEGER NOT NULL,
+        rank_before_all_time INTEGER,
+        rank_after_all_time INTEGER,
+        weekly_period_key TEXT NOT NULL,
+        monthly_period_key TEXT NOT NULL,
+        collusion_flagged INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        UNIQUE(match_id, player_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS leaderboard_stats (
+        player_id TEXT NOT NULL,
+        player_count_category INTEGER NOT NULL,
+        period_type TEXT NOT NULL,
+        period_key TEXT NOT NULL,
+        points INTEGER NOT NULL DEFAULT 0,
+        games_played INTEGER NOT NULL DEFAULT 0,
+        safe_finishes INTEGER NOT NULL DEFAULT 0,
+        donkey_finishes INTEGER NOT NULL DEFAULT 0,
+        abandonment_penalties INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (player_id, player_count_category, period_type, period_key)
+      )`,
       `CREATE INDEX IF NOT EXISTS idx_players_recovery_hash ON players(recovery_code_hash)`,
       `CREATE INDEX IF NOT EXISTS idx_matches_status_updated ON matches(status, updated_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_participants_profile ON match_participants(profile_player_id, match_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_auth_sessions_player ON auth_sessions(player_id, revoked_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_verification_lookup ON verification_challenges(player_id, purpose, channel, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_ranking_tx_player ON ranking_point_transactions(player_id, player_count_category, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_ranking_tx_match ON ranking_point_transactions(match_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_leaderboard_rank_lookup ON leaderboard_stats(player_count_category, period_type, period_key, points DESC)`,
     ];
 
     await batchWrite(ddl);
 
-    // Idempotent, concurrency-safe migration for existing databases created before
-    // server-instance ownership & lease columns were added.
-    const tableInfo = await execute(`PRAGMA table_info(matches)`);
-    const existingColumns = new Set(
-      tableInfo.rows.map((row) => String((row as Record<string, unknown>).name ?? ''))
-    );
+    // Idempotent, concurrency-safe column migrations for existing databases.
+    await migrateTableColumns('matches', MATCHES_MIGRATION_COLUMNS);
+    await migrateTableColumns('players', PLAYERS_MIGRATION_COLUMNS);
 
-    for (const column of MATCHES_OWNERSHIP_COLUMNS) {
-      if (existingColumns.has(column.name)) continue;
-      try {
-        await execute(`ALTER TABLE matches ADD COLUMN ${column.name} ${column.definition}`);
-      } catch (err) {
-        // Safe under concurrent server startup: another booting instance added the column first.
-        if (!isDuplicateColumnError(err)) {
-          throw err;
-        }
-      }
-    }
-
-    await execute(
-      `CREATE INDEX IF NOT EXISTS idx_matches_owner_lease ON matches(mode, status, owner_deployment_id, lease_expires_at)`
-    );
+    await batchWrite([
+      `CREATE INDEX IF NOT EXISTS idx_matches_owner_lease ON matches(mode, status, owner_deployment_id, lease_expires_at)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_players_verified_email ON players(email_normalized) WHERE email_normalized IS NOT NULL AND email_verified_at IS NOT NULL AND deleted_at IS NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_players_verified_phone ON players(phone_e164) WHERE phone_e164 IS NOT NULL AND phone_verified_at IS NOT NULL AND deleted_at IS NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_players_auth_subject ON players(auth_provider, auth_subject) WHERE auth_provider IS NOT NULL AND auth_subject IS NOT NULL AND deleted_at IS NULL`,
+    ]);
   };
 
   const close = (): void => {
@@ -226,3 +332,4 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     close,
   };
 }
+

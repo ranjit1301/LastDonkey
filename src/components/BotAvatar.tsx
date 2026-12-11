@@ -1578,6 +1578,8 @@ export interface PlayerAvatarProps {
   trickRole?: 'cutter' | 'collector' | null;
   disconnected?: boolean;
   penaltyDelta?: number | null;
+  /** Horizontal alignment for overlay badges (+N CARDS / CUT! / taunts) to avoid clipping on edge seats */
+  badgeAlign?: 'left' | 'center' | 'right';
   animated?: boolean;
   className?: string;
 }
@@ -1609,10 +1611,21 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   trickRole = null,
   disconnected = false,
   penaltyDelta = null,
+  badgeAlign = 'center',
   animated = true,
   className = '',
 }) => {
   const dims = SIZE_CLASSES[size];
+  const badgePositionClass =
+    badgeAlign === 'left'
+      ? size === 'xs'
+        ? '-left-1'
+        : 'left-0'
+      : badgeAlign === 'right'
+        ? size === 'xs'
+          ? '-right-1'
+          : 'right-0'
+        : 'left-1/2 -translate-x-1/2';
   const effectiveAvatarId = avatarId ?? botAvatarId;
   const botProfile: BotAvatarProfile | null = resolveCharacterAvatar({
     type,
@@ -1952,7 +1965,8 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           role="status"
           aria-live="polite"
           data-testid="cutter-badge"
-          className={`pointer-events-none absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded-full bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#DC2626] border border-[#FED7AA] text-white font-display font-black tracking-wider uppercase shadow-[0_4px_12px_rgba(220,38,38,0.58)] ${
+          data-badge-align={badgeAlign}
+          className={`pointer-events-none absolute -bottom-2.5 ${badgePositionClass} z-30 whitespace-nowrap rounded-full bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#DC2626] border border-[#FED7AA] text-white font-display font-black tracking-wider uppercase shadow-[0_4px_12px_rgba(220,38,38,0.58)] ${
             animated ? 'trick-badge-pop' : ''
           } ${dims.badge}`}
         >
@@ -1966,6 +1980,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           role="status"
           aria-live="polite"
           data-testid="rang-vapas-taunt-badge"
+          data-badge-align={badgeAlign}
           initial={animated ? { opacity: 0, y: 6, scale: 0.72 } : false}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={animated ? { opacity: 0, y: -6, scale: 0.9 } : undefined}
@@ -1975,7 +1990,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
             borderColor: tauntMeta.badgeBorder,
             color: tauntMeta.badgeText,
           }}
-          className={`pointer-events-none absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded-full border font-display font-extrabold shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${dims.badge}`}
+          className={`pointer-events-none absolute -bottom-2.5 ${badgePositionClass} z-30 whitespace-nowrap rounded-full border font-display font-extrabold shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${dims.badge}`}
         >
           {tauntCaption ?? tauntMeta.caption}
         </motion.div>
@@ -1988,7 +2003,8 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           aria-live="polite"
           data-testid="penalty-cards-delta"
           data-collector-cards={penaltyDelta}
-          className={`pointer-events-none absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded-full bg-gradient-to-r from-[#B45309] via-[#D97706] to-[#CA8A04] border border-[#FEF08A] text-white font-mono font-extrabold uppercase tracking-tight shadow-[0_4px_12px_rgba(217,119,6,0.58)] tabular-nums ${
+          data-badge-align={badgeAlign}
+          className={`pointer-events-none absolute -bottom-2.5 ${badgePositionClass} z-30 whitespace-nowrap rounded-full bg-gradient-to-r from-[#B45309] via-[#D97706] to-[#CA8A04] border border-[#FEF08A] text-white font-mono font-extrabold uppercase tracking-tight shadow-[0_4px_12px_rgba(217,119,6,0.58)] tabular-nums ${
             animated ? 'trick-badge-pop' : ''
           } ${dims.badge}`}
         >

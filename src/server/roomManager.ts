@@ -88,9 +88,14 @@ export interface InternalRoom {
   seats: RoomSeat[];
   sessionTokens: Map<string, string>; // sessionToken -> playerId
   seatProfileIds: Map<string, string>; // seatPlayerId -> permanent profilePlayerId
+  seatVerifiedRegistered: Map<string, boolean>; // seatPlayerId -> verified registered account flag
   matchId: string | null;
   matchStartedAt: number | null;
   matchParticipantProfiles: Map<string, string>; // snapshotted at match start
+  matchVerifiedProfileIds: Set<string>; // snapshotted at match start
+  matchIsRanked: boolean;
+  matchRankedPlayerCount: number | null;
+  matchRankedReason: string;
   departedSafePlayerIds: Set<string>;
   removedPlayerIds: Set<string>;
   gameState: GameState | null;
@@ -280,6 +285,81 @@ export class RoomManager {
     return room.seats.some((s) => s.playerId === playerId && s.type === 'human' && s.connected);
   }
 
+  private evaluateRoomRankedStatus(
+    room: InternalRoom,
+    seatsOverride?: readonly RoomSeat[]
+  ): {
+    isRankedEligible: boolean;
+    rankedPlayerCount: number | null;
+    registeredPlayerCount: number;
+    hasBots: boolean;
+    reason: string;
+  } {
+    const seats = seatsOverride ?? room.seats;
+    const hasBots = seats.some((s) => s.type === 'bot');
+    const registeredPlayerCount = seats.filter(
+      (s) => s.type === 'human' && room.seatVerifiedRegistered.get(s.playerId) === true
+    ).length;
+
+    if (room.visibility !== 'public') {
+      return {
+        isRankedEligible: false,
+        rankedPlayerCount: null,
+        registeredPlayerCount,
+        hasBots,
+        reason: 'Private rooms are unranked.',
+      };
+    }
+
+    if (hasBots) {
+      return {
+        isRankedEligible: false,
+        rankedPlayerCount: seats.length >= 2 && seats.length <= 6 ? seats.length : null,
+        registeredPlayerCount,
+        hasBots,
+        reason: 'Unranked — bot-filled seats are not eligible for ranked play.',
+      };
+    }
+
+    if (room.status === 'waiting') {
+      // While waiting in lobby: a public table with no bots is Ranked-eligible once >=2 verified registered players start (or currently seated)
+      if (registeredPlayerCount >= 2) {
+        return {
+          isRankedEligible: true,
+          rankedPlayerCount: room.capacity,
+          registeredPlayerCount,
+          hasBots: false,
+          reason: `Ranked ${room.capacity}P Public Match (${registeredPlayerCount} verified players)`,
+        };
+      }
+      if (seats.length < 2 && registeredPlayerCount >= 1) {
+        return {
+          isRankedEligible: true,
+          rankedPlayerCount: room.capacity,
+          registeredPlayerCount,
+          hasBots: false,
+          reason: 'Ranked eligible — starts Ranked once at least 2 verified players join with no bots.',
+        };
+      }
+      return {
+        isRankedEligible: false,
+        rankedPlayerCount: room.capacity,
+        registeredPlayerCount,
+        hasBots: false,
+        reason: 'Unranked — requires at least 2 verified registered players and no bots to count toward leaderboards.',
+      };
+    }
+
+    // Once playing or finished, preserve the exact locked match-start determination
+    return {
+      isRankedEligible: room.matchIsRanked,
+      rankedPlayerCount: room.matchRankedPlayerCount,
+      registeredPlayerCount,
+      hasBots,
+      reason: room.matchRankedReason,
+    };
+  }
+
   private buildPublicRoomSummary(room: InternalRoom): PublicRoomSummary {
     const hostSeat = room.hostPlayerId
       ? room.seats.find((s) => s.playerId === room.hostPlayerId)
@@ -292,6 +372,7 @@ export class RoomManager {
     const availableSeats = Math.max(0, room.capacity - room.seats.length);
     const isFull = room.seats.length >= room.capacity;
     const joinable = room.status === 'waiting' && !isFull;
+    const rankedInfo = this.evaluateRoomRankedStatus(room);
 
     return {
       roomCode: room.roomCode,
@@ -307,6 +388,10 @@ export class RoomManager {
       turnTimerSeconds: room.turnTimerSeconds,
       aiHostActive: room.aiHostActive,
       vacancyExpiresAt: room.vacancyExpiresAt,
+      isRankedEligible: rankedInfo.isRankedEligible,
+      rankedStatusReason: rankedInfo.reason,
+      registeredPlayerCount: rankedInfo.registeredPlayerCount,
+      hasBots: rankedInfo.hasBots,
     };
   }
 
@@ -534,13 +619,19 @@ export class RoomManager {
       turnDeadlineAt: room.turnDeadlineAt,
       vacancyExpiresAt: room.vacancyExpiresAt,
       hostGraceExpiresAt: room.hostGraceExpiresAt,
-      seats: room.seats.map((s) => ({ ...s })),
+      seats: room.seats.map((s) => ({
+        ...s,
+        isVerifiedRegistered: room.seatVerifiedRegistered.get(s.playerId) === true,
+      })),
       gameState: sanitizedGame,
       rematch: room.rematch ? { ...room.rematch, votes: { ...room.rematch.votes } } : null,
       yourPlayerId: viewerPlayerId,
       matchId: room.matchId,
       createdAt: room.createdAt,
       stateVersion: room.stateVersion,
+      isRankedEligible: this.evaluateRoomRankedStatus(room).isRankedEligible,
+      rankedPlayerCount: this.evaluateRoomRankedStatus(room).rankedPlayerCount,
+      rankedStatusReason: this.evaluateRoomRankedStatus(room).reason,
       removedFromOngoingGame: room.removedPlayerIds.has(viewerPlayerId),
       closeReason: room.closeReason,
     };
@@ -556,6 +647,7 @@ export class RoomManager {
     avatarId?: string;
     savedAvatarId?: string;
     profilePlayerId?: string;
+    isVerifiedRegistered?: boolean;
   }):
     | { ok: true; room: InternalRoom; playerId: string; sessionToken: string }
     | { ok: false; error: string } {
@@ -639,9 +731,14 @@ export class RoomManager {
       seatProfileIds: params.profilePlayerId
         ? new Map([[playerId, params.profilePlayerId]])
         : new Map(),
+      seatVerifiedRegistered: new Map([[playerId, Boolean(params.isVerifiedRegistered)]]),
       matchId: null,
       matchStartedAt: null,
       matchParticipantProfiles: new Map(),
+      matchVerifiedProfileIds: new Set(),
+      matchIsRanked: false,
+      matchRankedPlayerCount: null,
+      matchRankedReason: params.visibility === 'public' ? 'Waiting for players...' : 'Private rooms are unranked.',
       departedSafePlayerIds: new Set(),
       removedPlayerIds: new Set(),
       gameState: null,
@@ -673,6 +770,7 @@ export class RoomManager {
     avatarId?: string;
     savedAvatarId?: string;
     profilePlayerId?: string;
+    isVerifiedRegistered?: boolean;
   }):
     | { ok: true; room: InternalRoom; playerId: string; sessionToken: string }
     | { ok: false; error: string } {
@@ -728,6 +826,7 @@ export class RoomManager {
     if (params.profilePlayerId) {
       room.seatProfileIds.set(playerId, params.profilePlayerId);
     }
+    room.seatVerifiedRegistered.set(playerId, Boolean(params.isVerifiedRegistered));
     this.touchRoom(room);
 
     // Clear public vacancy timeout if a replacement joined!
@@ -1909,12 +2008,46 @@ export class RoomManager {
     room.matchId = crypto.randomUUID();
     room.matchStartedAt = Date.now();
     room.matchParticipantProfiles = new Map();
+    room.matchVerifiedProfileIds = new Set();
+    let verifiedCountAtStart = 0;
+    let botCountAtStart = 0;
     for (const s of seatsToPlay) {
+      if (s.type === 'bot') {
+        botCountAtStart += 1;
+        continue;
+      }
       const pid = room.seatProfileIds.get(s.playerId);
       if (pid) {
         room.matchParticipantProfiles.set(s.playerId, pid);
+        if (room.seatVerifiedRegistered.get(s.playerId) === true) {
+          room.matchVerifiedProfileIds.add(pid);
+          verifiedCountAtStart += 1;
+        }
       }
     }
+
+    // Server-authoritative ranked eligibility locked at match start;
+    // preserves original starting player_count category even if players disconnect or are removed later.
+    const startingSeatCount = seatsToPlay.length;
+    if (room.visibility !== 'public') {
+      room.matchIsRanked = false;
+      room.matchRankedPlayerCount = null;
+      room.matchRankedReason = 'Private rooms are unranked.';
+    } else if (botCountAtStart > 0) {
+      room.matchIsRanked = false;
+      room.matchRankedPlayerCount = startingSeatCount;
+      room.matchRankedReason = 'Unranked — public match started with bot-filled seats.';
+    } else if (verifiedCountAtStart < 2 || startingSeatCount < 2 || startingSeatCount > 6) {
+      room.matchIsRanked = false;
+      room.matchRankedPlayerCount = startingSeatCount;
+      room.matchRankedReason =
+        'Unranked — ranked public matches require at least 2 verified registered players and no bots.';
+    } else {
+      room.matchIsRanked = true;
+      room.matchRankedPlayerCount = startingSeatCount;
+      room.matchRankedReason = `Ranked ${startingSeatCount}P public match`;
+    }
+
     this.touchRoom(room);
 
     const playerConfigs: PlayerConfig[] = seatsToPlay.map((s) => {

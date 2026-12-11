@@ -563,17 +563,21 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               data-testid="open-profile-button"
               onClick={() => {
                 setMenuOpen(false);
-                setProfileEditorOpen(true);
+                if (onOpenProfile) {
+                  onOpenProfile();
+                } else {
+                  setProfileEditorOpen(true);
+                }
               }}
-              aria-label="Edit player name and avatar"
-              title="Edit Player Name & Avatar"
+              aria-label="Player profile, stats, and account"
+              title="Player Profile, Stats & Account"
               className="skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0"
             >
               {getInitials(greetingName)}
             </button>
           </div>
 
-          {/* Consolidated Navigation Menu (Overflow Nav Items + Stats, Settings & Quick Rules) */}
+          {/* Consolidated Navigation Menu (Overflow Nav Items + Settings & Quick Rules) */}
           {menuOpen && (
             <div
               role="menu"
@@ -614,31 +618,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     </button>
                   );
                 })}
-
-                {onOpenProfile && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid="menu-stats-button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onOpenProfile();
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
-                  >
-                    <span className="w-9 h-9 rounded-full bg-[#EFE5D2] dark:bg-[#242D3E] border border-[#D4C4A8] dark:border-[#39455D] flex items-center justify-center text-[#6D532B] dark:text-[#C4D0E3] shrink-0">
-                      <BarChart3 className="w-4 h-4" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="font-display text-sm font-bold text-[#231D17] dark:text-[#F2F5FA] leading-tight">
-                        Stats
-                      </div>
-                      <div className="text-[11px] text-[#645748] dark:text-[#9AA7BD] leading-tight mt-0.5">
-                        Games, wins &amp; match history
-                      </div>
-                    </div>
-                  </button>
-                )}
 
                 <button
                   type="button"
@@ -1329,6 +1308,27 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                             >
                               {statusLabel}
                             </span>
+                            {room.isRankedEligible ? (
+                              <span
+                                data-testid="public-room-ranked-badge"
+                                title={room.rankedStatusReason || 'Eligible for competitive leaderboard points'}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold shrink-0 text-[#7A5106] bg-[#FFF5D6] border-[#DFB958] dark:text-[#FCD34D] dark:bg-[#33240C] dark:border-[#A1741E]"
+                              >
+                                <Trophy className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                Ranked
+                              </span>
+                            ) : (
+                              <span
+                                data-testid="public-room-unranked-badge"
+                                title={
+                                  room.rankedStatusReason ||
+                                  'Unranked table — requires 2+ verified players and no bots'
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 text-[#6A5D4F] bg-[#EFE8DA] border-[#D3C6B2] dark:text-[#9AA7BD] dark:bg-[#1B2230] dark:border-[#303B50]"
+                              >
+                                Unranked
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5A4D3F] dark:text-[#A4B1C6] tabular-nums">

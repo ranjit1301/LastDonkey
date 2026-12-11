@@ -103,6 +103,10 @@ export interface RecordMatchStartedInput {
   roomCode?: string | null;
   tableName?: string | null;
   difficulty: DifficultyMode;
+  visibility?: 'public' | 'private' | null;
+  isRanked?: boolean;
+  rankedPlayerCount?: number | null;
+  rankedReason?: string | null;
   participants: MatchParticipantSeed[];
   startedAt?: number;
 }
@@ -797,10 +801,11 @@ export class ProfileStore {
       {
         sql: `INSERT INTO matches (
           id, mode, status, room_code, table_name, difficulty, player_count,
+          visibility, is_ranked, ranked_player_count, ranked_reason,
           donkey_seat_player_id, donkey_name, end_reason, tricks_played,
           standings_json, finish_groups_json, started_at, completed_at, updated_at,
           owner_deployment_id, owner_instance_id, lease_expires_at
-        ) VALUES (?, ?, 'ongoing', ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, '[]', ?, NULL, ?, ?, ?, ?)
+        ) VALUES (?, ?, 'ongoing', ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, '[]', ?, NULL, ?, ?, ?, ?)
         ON CONFLICT(id) DO NOTHING`,
         args: [
           input.matchId,
@@ -809,6 +814,10 @@ export class ProfileStore {
           input.tableName ?? null,
           input.difficulty,
           input.participants.length,
+          input.visibility ?? (isOnline ? 'private' : 'private'),
+          input.isRanked ? 1 : 0,
+          input.rankedPlayerCount ?? null,
+          input.rankedReason ?? null,
           JSON.stringify(
             input.participants.map((p) => ({
               seatPlayerId: p.seatPlayerId,

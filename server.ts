@@ -5,7 +5,27 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { isDifficultyMode } from './src/engine/index.ts';
+import {
+  isRankedPlayerCount,
+  type LeaderboardPeriod,
+} from './src/lib/rankingConfig.ts';
 import { createLastDonkeyDb } from './src/server/db.ts';
+import { AuthService, type AuthenticatedAccountDetails } from './src/server/authService.ts';
+import {
+  OAUTH_EXCHANGE_COOKIE,
+  OAUTH_NONCE_COOKIE,
+  buildOAuthCookieHeader,
+  consumeGoogleExchangeTicket,
+  consumeGoogleOAuthState,
+  createGoogleAuthorizationRequest,
+  exchangeGoogleCodeForProfile,
+  isAllowedRequestOrigin,
+  isHttpsAppUrl,
+  issueGoogleExchangeTicket,
+  parseCookies,
+  renderOAuthCallbackHtml,
+} from './src/server/googleOAuth.ts';
+import { LeaderboardService } from './src/server/leaderboardService.ts';
 import {
   ProfileStore,
   resolveServerOwnershipIdentity,
@@ -30,13 +50,14 @@ const PORT =
 const isProduction = process.env.NODE_ENV === 'production';
 
 function resolveTrustProxy(raw: string | undefined, prod: boolean): boolean | number {
-  if (!raw || raw.trim() === '') return prod ? 1 : false;
+  const defaultValue = prod || isHttpsAppUrl() ? 1 : false;
+  if (!raw || raw.trim() === '') return defaultValue;
   const normalized = raw.trim().toLowerCase();
   if (normalized === 'false' || normalized === '0') return false;
   if (normalized === 'true') return true;
   const hops = Number(normalized);
   if (Number.isInteger(hops) && hops > 0) return hops;
-  return prod ? 1 : false;
+  return defaultValue;
 }
 
 const MATCH_LEASE_RENEW_INTERVAL_MS = 30_000;
@@ -47,7 +68,9 @@ const SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS = 1_500;
 const serverOwnership = resolveServerOwnershipIdentity();
 const db = createLastDonkeyDb();
 const profileStore = new ProfileStore(db, serverOwnership);
-const runtime = createMultiplayerRuntime({ profileStore });
+const authService = new AuthService(db, profileStore);
+const leaderboardService = new LeaderboardService(db);
+const runtime = createMultiplayerRuntime({ profileStore, authService, leaderboardService });
 const { roomManager } = runtime;
 const startedAtMs = Date.now();
 let isShuttingDown = false;
@@ -77,17 +100,7 @@ function createIpRateLimiter(opts: {
   };
 }
 
-function parseProfileBearer(req: express.Request): { playerId: string; secret: string } | null {
-  const auth = req.header('authorization');
-  if (!auth || !auth.startsWith('Bearer ')) return null;
-  const token = auth.slice('Bearer '.length).trim();
-  const sep = token.indexOf(':');
-  if (sep <= 0 || sep >= token.length - 1) return null;
-  const playerId = token.slice(0, sep).trim();
-  const secret = token.slice(sep + 1).trim();
-  if (!playerId || !secret) return null;
-  return { playerId, secret };
-}
+// Supports both registered session tokens (lds_...) and legacy guest tokens (ply_...:secret) via AuthService.
 
 async function startServer() {
   await db.init();
@@ -343,22 +356,515 @@ async function startServer() {
   // PLAYER PROFILES & GAME HISTORY REST API (Guest-first + Recovery Codes)
   // =========================================================================
 
+  const requireAuthenticatedAccount = async (
+    req: express.Request,
+    res: express.Response
+  ): Promise<AuthenticatedAccountDetails | null> => {
+    const account = await authService.authenticateRequest(req.header('authorization'));
+    if (!account) {
+      res.status(401).json({ ok: false, error: 'Authentication required.' });
+      return null;
+    }
+    return account;
+  };
+
   const requireAuthenticatedProfile = async (
     req: express.Request,
     res: express.Response
   ): Promise<string | null> => {
-    const creds = parseProfileBearer(req);
-    if (!creds) {
-      res.status(401).json({ ok: false, error: 'Missing profile credentials.' });
-      return null;
-    }
-    const profile = await profileStore.authenticateProfile(creds.playerId, creds.secret);
-    if (!profile) {
-      res.status(401).json({ ok: false, error: 'Invalid or expired profile credentials.' });
-      return null;
-    }
-    return profile.playerId;
+    const account = await requireAuthenticatedAccount(req, res);
+    return account ? account.playerId : null;
   };
+
+  const allowAuthMutation = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 25 });
+  const allowVerificationSend = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 15 });
+  const allowLeaderboardRead = createIpRateLimiter({ windowMs: 60_000, maxRequests: 90 });
+
+  // =========================================================================
+  // PLAYER REGISTRATION, VERIFICATION & AUTHENTICATION API
+  // =========================================================================
+
+  app.get('/api/auth/providers', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, providers: authService.getProviderStatus() });
+  });
+
+  app.get('/api/auth/google/url', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many sign-in attempts. Please wait a moment before trying again.',
+        });
+        return;
+      }
+
+      const existing = await authService.authenticateRequest(req.header('authorization'));
+      const guestPlayerId = existing && existing.isGuest ? existing.playerId : null;
+      const authReq = createGoogleAuthorizationRequest({ guestPlayerId });
+      if (!authReq.ok) {
+        res.status(503).json({ ok: false, code: authReq.code, error: authReq.message });
+        return;
+      }
+
+      const secureCookie = req.secure || isHttpsAppUrl();
+      res.setHeader(
+        'Set-Cookie',
+        buildOAuthCookieHeader({
+          name: OAUTH_NONCE_COOKIE,
+          value: authReq.nonce,
+          path: '/auth/callback',
+          maxAgeSeconds: 600,
+          secure: secureCookie,
+        })
+      );
+      res.json({ ok: true, url: authReq.url });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const handleGoogleOAuthCallback: express.RequestHandler = async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    const secureCookie = req.secure || isHttpsAppUrl();
+    const clearNonceCookie = buildOAuthCookieHeader({
+      name: OAUTH_NONCE_COOKIE,
+      value: '',
+      path: '/auth/callback',
+      maxAgeSeconds: 0,
+      secure: secureCookie,
+    });
+
+    try {
+      const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
+      if (oauthError) {
+        res.setHeader('Set-Cookie', clearNonceCookie);
+        res.status(400).send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            error:
+              oauthError === 'access_denied'
+                ? 'Google sign-in was cancelled.'
+                : 'Google sign-in could not be completed. Please try again.',
+          })
+        );
+        return;
+      }
+
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      const cookies = parseCookies(req.header('cookie'));
+      const stateResult = consumeGoogleOAuthState(state, cookies[OAUTH_NONCE_COOKIE]);
+
+      if (!code || !stateResult.ok) {
+        res.setHeader('Set-Cookie', clearNonceCookie);
+        res.status(400).send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            error: stateResult.ok
+              ? 'Missing Google authorization code.'
+              : stateResult.message,
+          })
+        );
+        return;
+      }
+
+      const profileResult = await exchangeGoogleCodeForProfile({
+        code,
+        codeVerifier: stateResult.codeVerifier,
+      });
+      if (!profileResult.ok) {
+        res.setHeader('Set-Cookie', clearNonceCookie);
+        res.status(400).send(renderOAuthCallbackHtml({ ok: false, error: profileResult.message }));
+        return;
+      }
+
+      const signInResult = await authService.completeGoogleSignIn({
+        googleSubject: profileResult.profile.sub,
+        email: profileResult.profile.email,
+        displayName: profileResult.profile.name,
+        existingGuestPlayerId: stateResult.guestPlayerId,
+        userAgent: req.header('user-agent') ?? null,
+      });
+      if (!signInResult.ok) {
+        res.setHeader('Set-Cookie', clearNonceCookie);
+        res.status(400).send(renderOAuthCallbackHtml({ ok: false, error: signInResult.message }));
+        return;
+      }
+
+      const ticket = issueGoogleExchangeTicket(
+        signInResult.sessionToken,
+        signInResult.account.playerId
+      );
+      const setExchangeCookie = buildOAuthCookieHeader({
+        name: OAUTH_EXCHANGE_COOKIE,
+        value: ticket,
+        path: '/api/auth/google/exchange',
+        maxAgeSeconds: 120,
+        secure: secureCookie,
+      });
+
+      res.setHeader('Set-Cookie', [clearNonceCookie, setExchangeCookie]);
+      res.status(200).send(renderOAuthCallbackHtml({ ok: true }));
+    } catch {
+      res.setHeader('Set-Cookie', clearNonceCookie);
+      res.status(500).send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: 'An unexpected error occurred while signing in with Google. Please try again.',
+        })
+      );
+    }
+  };
+
+  app.get('/auth/callback', handleGoogleOAuthCallback);
+  app.get('/auth/callback/', handleGoogleOAuthCallback);
+
+  app.post('/api/auth/google/exchange', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const secureCookie = req.secure || isHttpsAppUrl();
+    const clearExchangeCookie = buildOAuthCookieHeader({
+      name: OAUTH_EXCHANGE_COOKIE,
+      value: '',
+      path: '/api/auth/google/exchange',
+      maxAgeSeconds: 0,
+      secure: secureCookie,
+    });
+
+    try {
+      const origin = req.header('origin');
+      if (origin && !isAllowedRequestOrigin(origin)) {
+        res.setHeader('Set-Cookie', clearExchangeCookie);
+        res.status(403).json({ ok: false, code: 'FORBIDDEN_ORIGIN', error: 'Invalid request origin.' });
+        return;
+      }
+
+      const cookies = parseCookies(req.header('cookie'));
+      const ticket = consumeGoogleExchangeTicket(cookies[OAUTH_EXCHANGE_COOKIE]);
+      res.setHeader('Set-Cookie', clearExchangeCookie);
+
+      if (!ticket) {
+        res.status(401).json({
+          ok: false,
+          code: 'GOOGLE_EXCHANGE_EXPIRED',
+          error: 'Google sign-in session expired. Please try signing in again.',
+        });
+        return;
+      }
+
+      const account = await authService.getAccountDetails(ticket.playerId);
+      if (!account) {
+        res.status(404).json({ ok: false, code: 'ACCOUNT_NOT_FOUND', error: 'Account not found.' });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        account,
+        sessionToken: ticket.sessionToken,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/register', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many registration attempts. Please wait before trying again.',
+        });
+        return;
+      }
+
+      const existing = await authService.authenticateRequest(req.header('authorization'));
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.registerAccount({
+        displayName: typeof body.displayName === 'string' ? body.displayName : '',
+        email: typeof body.email === 'string' ? body.email : '',
+        countryCode: typeof body.countryCode === 'string' ? body.countryCode : undefined,
+        mobileNumber: typeof body.mobileNumber === 'string' ? body.mobileNumber : undefined,
+        password: typeof body.password === 'string' ? body.password : '',
+        avatarId: typeof body.avatarId === 'string' ? body.avatarId : undefined,
+        ageConfirmed18Plus: body.ageConfirmed18Plus === true,
+        acceptedTermsAndPrivacy: body.acceptedTermsAndPrivacy === true,
+        existingGuestPlayerId: existing && existing.isGuest ? existing.playerId : null,
+        userAgent: req.header('user-agent') ?? null,
+      });
+
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/verify/email/send', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowVerificationSend(req)) {
+        res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many verification requests.' });
+        return;
+      }
+      const account = await requireAuthenticatedAccount(req, res);
+      if (!account) return;
+      const result = await authService.sendEmailVerification(account.playerId);
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/verify/email/confirm', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many verification attempts.' });
+        return;
+      }
+      const account = await requireAuthenticatedAccount(req, res);
+      if (!account) return;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.confirmEmailVerification(
+        account.playerId,
+        typeof body.code === 'string' ? body.code : ''
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/verify/phone/send', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowVerificationSend(req)) {
+        res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many OTP requests.' });
+        return;
+      }
+      const account = await requireAuthenticatedAccount(req, res);
+      if (!account) return;
+      const result = await authService.sendMobileOtp(account.playerId);
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/verify/phone/confirm', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many OTP verification attempts.' });
+        return;
+      }
+      const account = await requireAuthenticatedAccount(req, res);
+      if (!account) return;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.confirmMobileOtp(
+        account.playerId,
+        typeof body.code === 'string' ? body.code : ''
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/signin', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many sign-in attempts. Please wait before trying again.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.signIn({
+        identifier: typeof body.identifier === 'string' ? body.identifier : '',
+        password: typeof body.password === 'string' ? body.password : '',
+        userAgent: req.header('user-agent') ?? null,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/signout', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await authService.signOut(req.header('authorization'));
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/recovery/request', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowRecovery(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many recovery attempts. Please wait 15 minutes before trying again.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.requestAccountRecovery(
+        typeof body.identifier === 'string' ? body.identifier : ''
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/recovery/confirm', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowRecovery(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many recovery attempts. Please wait 15 minutes before trying again.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.completeAccountRecovery({
+        identifier: typeof body.identifier === 'string' ? body.identifier : '',
+        code: typeof body.code === 'string' ? body.code : '',
+        newPassword: typeof body.newPassword === 'string' ? body.newPassword : '',
+        userAgent: req.header('user-agent') ?? null,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/auth/account', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many account requests.' });
+        return;
+      }
+      const account = await requireAuthenticatedAccount(req, res);
+      if (!account) return;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.deleteAccount({
+        playerId: account.playerId,
+        password: typeof body.password === 'string' ? body.password : undefined,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // =========================================================================
+  // COMPETITIVE LEADERBOARD & POST-GAME RANKING SUMMARY API
+  // =========================================================================
+
+  app.get('/api/leaderboard', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowLeaderboardRead(req)) {
+        res.status(429).json({ ok: false, error: 'Too many leaderboard requests. Please wait a moment.' });
+        return;
+      }
+      const rawCount = Number(req.query.playerCount ?? 4);
+      const playerCount = isRankedPlayerCount(rawCount) ? rawCount : 4;
+      const rawPeriod = typeof req.query.period === 'string' ? req.query.period : 'all_time';
+      const period: LeaderboardPeriod =
+        rawPeriod === 'weekly' || rawPeriod === 'monthly' || rawPeriod === 'all_time'
+          ? rawPeriod
+          : 'all_time';
+      const page = Number(req.query.page ?? 1);
+      const pageSize = Number(req.query.pageSize ?? 25);
+
+      const viewerAccount = await authService.authenticateRequest(req.header('authorization'));
+      const data = await leaderboardService.getLeaderboard({
+        playerCount,
+        period,
+        page: Number.isFinite(page) ? page : 1,
+        pageSize: Number.isFinite(pageSize) ? pageSize : 25,
+        viewerPlayerId: viewerAccount?.isVerifiedRegistered ? viewerAccount.playerId : null,
+      });
+      res.json({ ok: true, ...data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/matches/:matchId/ranking-summary', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const account = await requireAuthenticatedAccount(req, res);
+      if (!account) return;
+      const matchId = typeof req.params.matchId === 'string' ? req.params.matchId : '';
+      if (!matchId) {
+        res.status(400).json({ ok: false, error: 'Missing match ID.' });
+        return;
+      }
+      const summary = await leaderboardService.getMatchRankingSummaryForPlayer(
+        matchId,
+        account.playerId,
+        account.isVerifiedRegistered
+      );
+      res.json({ ok: true, summary });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   app.post('/api/profile/guest', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -375,7 +881,8 @@ async function startServer() {
         nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
         avatarId: typeof body.avatarId === 'string' ? body.avatarId : undefined,
       });
-      res.status(201).json({ ok: true, ...created });
+      const account = await authService.getAccountDetails(created.profile.playerId);
+      res.status(201).json({ ok: true, ...created, account });
     } catch (err) {
       next(err);
     }
@@ -384,14 +891,14 @@ async function startServer() {
   app.get('/api/profile/me', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
-      const playerId = await requireAuthenticatedProfile(req, res);
-      if (!playerId) return;
-      const data = await profileStore.getProfileWithHistory(playerId);
+      const account = await requireAuthenticatedAccount(req, res);
+      if (!account) return;
+      const data = await profileStore.getProfileWithHistory(account.playerId);
       if (!data) {
         res.status(404).json({ ok: false, error: 'Profile not found.' });
         return;
       }
-      res.json({ ok: true, ...data });
+      res.json({ ok: true, ...data, account });
     } catch (err) {
       next(err);
     }

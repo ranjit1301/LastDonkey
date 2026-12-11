@@ -1,0 +1,1359 @@
+import crypto from 'node:crypto';
+import type { LastDonkeyDb } from './db.ts';
+import {
+  ProfileStore,
+  sanitizeNickname,
+  type PlayerProfileSummary,
+} from './profileStore.ts';
+import {
+  createEnvVerificationTransport,
+  type VerificationProviderStatus,
+  type VerificationTransport,
+} from './verificationProviders.ts';
+
+export type AccountStatus = 'guest' | 'pending_verification' | 'verified' | 'deleted';
+
+export interface AuthenticatedAccountDetails {
+  playerId: string;
+  nickname: string;
+  avatarId: string;
+  isGuest: boolean;
+  accountStatus: AccountStatus;
+  isVerifiedRegistered: boolean;
+  emailMasked: string | null;
+  emailVerified: boolean;
+  phoneMasked: string | null;
+  phoneVerified: boolean;
+  ageConfirmed18Plus: boolean;
+  termsAccepted: boolean;
+  privacyAccepted: boolean;
+  authProvider: string | null;
+  hasPassword: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RegisterAccountInput {
+  displayName: string;
+  email: string;
+  countryCode?: string;
+  mobileNumber?: string;
+  password: string;
+  avatarId?: string;
+  ageConfirmed18Plus: boolean;
+  acceptedTermsAndPrivacy: boolean;
+  /** Optional existing authenticated guest player ID to upgrade in-place (preserving stats/history) */
+  existingGuestPlayerId?: string | null;
+  userAgent?: string | null;
+}
+
+export interface GoogleSignInInput {
+  googleSubject: string;
+  email: string;
+  displayName: string;
+  avatarId?: string;
+  existingGuestPlayerId?: string | null;
+  userAgent?: string | null;
+}
+
+export interface AuthServiceError {
+  ok: false;
+  status: number;
+  code: string;
+  message: string;
+}
+
+export interface AuthSuccessWithSession {
+  ok: true;
+  account: AuthenticatedAccountDetails;
+  sessionToken: string;
+  emailDelivery?: { sent: boolean; code?: string; message?: string };
+  smsDelivery?: { sent: boolean; code?: string; message?: string };
+}
+
+export interface SimpleAuthSuccess {
+  ok: true;
+  account?: AuthenticatedAccountDetails;
+  message?: string;
+}
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const CHALLENGE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const CHALLENGE_COOLDOWN_MS = 30 * 1000; // 30 seconds between resends
+const MAX_CHALLENGE_ATTEMPTS = 5;
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function normalizeEmail(raw: unknown): string | null {
+  const trimmed = String(raw ?? '').trim().toLowerCase();
+  if (!trimmed || trimmed.length > 254 || !EMAIL_REGEX.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function maskEmail(normalizedEmail: string): string {
+  const [local, domain] = normalizedEmail.split('@');
+  if (!local || !domain) return '***';
+  const visible = local.length <= 2 ? local[0] ?? '*' : `${local.slice(0, 2)}${'*'.repeat(Math.min(5, local.length - 2))}`;
+  return `${visible}@${domain}`;
+}
+
+export function normalizePhoneE164(countryCodeRaw: unknown, numberRaw: unknown): string | null {
+  const ccDigits = String(countryCodeRaw ?? '').replace(/[^\d]/g, '');
+  const localDigits = String(numberRaw ?? '').replace(/[^\d]/g, '').replace(/^0+/, '');
+  if (ccDigits.length < 1 || ccDigits.length > 4) return null;
+  if (localDigits.length < 6 || localDigits.length > 14) return null;
+  const full = `+${ccDigits}${localDigits}`;
+  if (full.length < 8 || full.length > 16) return null;
+  return full;
+}
+
+export function parseFullPhoneE164(raw: unknown): string | null {
+  const cleaned = String(raw ?? '').trim().replace(/[\s()-]/g, '');
+  if (!cleaned.startsWith('+')) return null;
+  const digits = cleaned.slice(1).replace(/[^\d]/g, '');
+  if (digits.length < 7 || digits.length > 15) return null;
+  return `+${digits}`;
+}
+
+export function maskPhoneE164(e164: string): string {
+  const digits = e164.replace(/[^\d]/g, '');
+  if (digits.length < 5) return '+***';
+  const last4 = digits.slice(-4);
+  const prefixLen = Math.min(3, Math.max(1, digits.length - 7));
+  return `+${digits.slice(0, prefixLen)} ••••••${last4}`;
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string | null | undefined): boolean {
+  if (!storedHash || !storedHash.startsWith('scrypt:')) return false;
+  const parts = storedHash.split(':');
+  if (parts.length !== 3) return false;
+  const [, salt, expectedHex] = parts;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function generateSixDigitCode(): string {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+function hashVerificationCode(code: string, salt: string): string {
+  return `${salt}:${crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex')}`;
+}
+
+function verifyHashedCode(code: string, storedHash: string): boolean {
+  const [salt, expectedHex] = storedHash.split(':');
+  if (!salt || !expectedHex) return false;
+  const actualHex = crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
+  const a = Buffer.from(actualHex, 'hex');
+  const b = Buffer.from(expectedHex, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function rowToAccountDetails(row: Record<string, unknown>): AuthenticatedAccountDetails {
+  const emailVerified = row.email_verified_at !== null && row.email_verified_at !== undefined;
+  const phoneVerified = row.phone_verified_at !== null && row.phone_verified_at !== undefined;
+  const deleted = row.deleted_at !== null && row.deleted_at !== undefined;
+  const rawStatus = String(row.account_status ?? (Number(row.is_guest ?? 1) === 1 ? 'guest' : 'verified'));
+  const accountStatus: AccountStatus = deleted
+    ? 'deleted'
+    : rawStatus === 'verified' || (emailVerified && Number(row.is_guest ?? 1) === 0)
+      ? 'verified'
+      : rawStatus === 'pending_verification'
+        ? 'pending_verification'
+        : 'guest';
+
+  const isVerifiedRegistered =
+    !deleted && accountStatus === 'verified' && emailVerified && Number(row.is_guest ?? 1) === 0;
+
+  return {
+    playerId: String(row.id),
+    nickname: String(row.nickname),
+    avatarId: String(row.avatar_id),
+    isGuest: !isVerifiedRegistered && accountStatus !== 'pending_verification',
+    accountStatus,
+    isVerifiedRegistered,
+    emailMasked: row.email_masked ? String(row.email_masked) : null,
+    emailVerified,
+    phoneMasked: row.phone_masked ? String(row.phone_masked) : null,
+    phoneVerified,
+    ageConfirmed18Plus: row.age_confirmed_18_at !== null && row.age_confirmed_18_at !== undefined,
+    termsAccepted: row.terms_accepted_at !== null && row.terms_accepted_at !== undefined,
+    privacyAccepted: row.privacy_accepted_at !== null && row.privacy_accepted_at !== undefined,
+    authProvider: row.auth_provider ? String(row.auth_provider) : null,
+    hasPassword: Boolean(row.password_hash),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+export class AuthService {
+  private readonly db: LastDonkeyDb;
+  private readonly profileStore: ProfileStore;
+  private readonly transport: VerificationTransport;
+
+  constructor(
+    db: LastDonkeyDb,
+    profileStore: ProfileStore,
+    transport: VerificationTransport = createEnvVerificationTransport()
+  ) {
+    this.db = db;
+    this.profileStore = profileStore;
+    this.transport = transport;
+  }
+
+  getProviderStatus(): VerificationProviderStatus {
+    return this.transport.getStatus();
+  }
+
+  isMobileOtpEnabled(): boolean {
+    return this.transport.getStatus().mobileOtpEnabled;
+  }
+
+  /**
+   * Authenticates either:
+   * 1. A registered/pending account session Bearer token (`lds_...`) stored in `auth_sessions`, OR
+   * 2. A legacy guest Bearer credential (`ply_...:secret`) via `ProfileStore`.
+   */
+  async authenticateRequest(
+    authorizationHeader: string | undefined
+  ): Promise<AuthenticatedAccountDetails | null> {
+    if (!authorizationHeader || !authorizationHeader.startsWith('Bearer ')) return null;
+    const raw = authorizationHeader.slice('Bearer '.length).trim();
+    if (!raw) return null;
+
+    if (raw.startsWith('lds_')) {
+      const tokenHash = sha256Hex(raw);
+      const now = Date.now();
+      const res = await this.db.execute(
+        `SELECT p.*
+         FROM auth_sessions s
+         JOIN players p ON p.id = s.player_id
+         WHERE s.token_hash = ?
+           AND s.revoked_at IS NULL
+           AND s.expires_at > ?
+           AND p.deleted_at IS NULL
+         LIMIT 1`,
+        [tokenHash, now]
+      );
+      if (res.rows.length === 0) return null;
+      return rowToAccountDetails(res.rows[0] as Record<string, unknown>);
+    }
+
+    const sep = raw.indexOf(':');
+    if (sep <= 0) return null;
+    const playerId = raw.slice(0, sep);
+    const secret = raw.slice(sep + 1);
+    const verified: PlayerProfileSummary | null = await this.profileStore.authenticateProfile(
+      playerId,
+      secret
+    );
+    if (!verified) return null;
+    return this.getAccountDetails(verified.playerId);
+  }
+
+  async getAccountDetails(playerId: string): Promise<AuthenticatedAccountDetails | null> {
+    const res = await this.db.execute(
+      `SELECT * FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      [playerId]
+    );
+    if (res.rows.length === 0) return null;
+    return rowToAccountDetails(res.rows[0] as Record<string, unknown>);
+  }
+
+  async isPlayerVerifiedRegistered(playerId: string | null | undefined): Promise<boolean> {
+    if (!playerId) return false;
+    const details = await this.getAccountDetails(playerId);
+    return Boolean(details?.isVerifiedRegistered);
+  }
+
+  private async createSession(playerId: string, userAgent?: string | null): Promise<string> {
+    const rawToken = `lds_${crypto.randomBytes(32).toString('base64url')}`;
+    const tokenHash = sha256Hex(rawToken);
+    const now = Date.now();
+    await this.db.execute(
+      `INSERT INTO auth_sessions (token_hash, player_id, created_at, expires_at, revoked_at, user_agent)
+       VALUES (?, ?, ?, ?, NULL, ?)`,
+      [tokenHash, playerId, now, now + SESSION_TTL_MS, userAgent ? userAgent.slice(0, 200) : null]
+    );
+    return rawToken;
+  }
+
+  private async checkDuplicateVerifiedIdentity(
+    emailNormalized: string,
+    phoneE164: string | null,
+    excludePlayerId?: string | null
+  ): Promise<AuthServiceError | null> {
+    const emailRes = await this.db.execute(
+      `SELECT id FROM players
+       WHERE email_normalized = ?
+         AND email_verified_at IS NOT NULL
+         AND deleted_at IS NULL
+       LIMIT 1`,
+      [emailNormalized]
+    );
+    if (emailRes.rows.length > 0 && String((emailRes.rows[0] as Record<string, unknown>).id) !== excludePlayerId) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'DUPLICATE_EMAIL',
+        message: 'An account with this verified email address already exists. Please sign in or recover your account.',
+      };
+    }
+
+    if (phoneE164) {
+      const phoneRes = await this.db.execute(
+        `SELECT id FROM players
+         WHERE phone_e164 = ?
+           AND phone_verified_at IS NOT NULL
+           AND deleted_at IS NULL
+         LIMIT 1`,
+        [phoneE164]
+      );
+      if (phoneRes.rows.length > 0 && String((phoneRes.rows[0] as Record<string, unknown>).id) !== excludePlayerId) {
+        return {
+          ok: false,
+          status: 409,
+          code: 'DUPLICATE_PHONE',
+          message: 'An account with this verified mobile number already exists. Please sign in or recover your account.',
+        };
+      }
+    }
+
+    return null;
+  }
+
+  async registerAccount(
+    input: RegisterAccountInput
+  ): Promise<AuthSuccessWithSession | AuthServiceError> {
+    const displayName = sanitizeNickname(input.displayName, '');
+    if (displayName.length < 2) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_DISPLAY_NAME',
+        message: 'Display name must be between 2 and 20 characters.',
+      };
+    }
+
+    const emailNormalized = normalizeEmail(input.email);
+    if (!emailNormalized) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_EMAIL',
+        message: 'Please enter a valid email address.',
+      };
+    }
+
+    const rawMobile = String(input.mobileNumber ?? '').trim();
+    let phoneE164: string | null = null;
+    if (rawMobile.length > 0) {
+      phoneE164 = normalizePhoneE164(input.countryCode || '+1', rawMobile);
+      if (!phoneE164) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'INVALID_PHONE',
+          message: 'Please enter a valid country code and mobile number, or leave it blank.',
+        };
+      }
+    }
+
+    const password = String(input.password ?? '');
+    if (password.length < 8 || password.length > 128) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'WEAK_PASSWORD',
+        message: 'Password must be at least 8 characters long.',
+      };
+    }
+
+    if (input.ageConfirmed18Plus !== true) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'AGE_CONFIRMATION_REQUIRED',
+        message: 'You must confirm that you are 18 years or older to create a registered profile.',
+      };
+    }
+
+    if (input.acceptedTermsAndPrivacy !== true) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'TERMS_REQUIRED',
+        message: 'You must accept the Terms of Service and Privacy Policy to register.',
+      };
+    }
+
+    const dupError = await this.checkDuplicateVerifiedIdentity(
+      emailNormalized,
+      phoneE164,
+      input.existingGuestPlayerId
+    );
+    if (dupError) return dupError;
+
+    const now = Date.now();
+    const passwordHash = hashPassword(password);
+    const emailMasked = maskEmail(emailNormalized);
+    const phoneMasked = phoneE164 ? maskPhoneE164(phoneE164) : null;
+
+    let playerId: string;
+    let canUpgradeExisting = false;
+    if (input.existingGuestPlayerId) {
+      const existing = await this.db.execute(
+        `SELECT id, is_guest, account_status FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        [input.existingGuestPlayerId]
+      );
+      if (existing.rows.length > 0) {
+        const row = existing.rows[0] as Record<string, unknown>;
+        if (String(row.account_status ?? 'guest') !== 'verified') {
+          canUpgradeExisting = true;
+        }
+      }
+    }
+
+    if (canUpgradeExisting && input.existingGuestPlayerId) {
+      playerId = input.existingGuestPlayerId;
+      await this.db.execute(
+        `UPDATE players
+         SET nickname = ?,
+             avatar_id = COALESCE(NULLIF(?, ''), avatar_id),
+             account_status = 'pending_verification',
+             email_normalized = ?,
+             email_masked = ?,
+             email_verified_at = NULL,
+             phone_e164 = ?,
+             phone_masked = ?,
+             phone_verified_at = NULL,
+             password_hash = ?,
+             age_confirmed_18_at = ?,
+             terms_accepted_at = ?,
+             privacy_accepted_at = ?,
+             updated_at = ?
+         WHERE id = ?`,
+        [
+          displayName,
+          input.avatarId ?? '',
+          emailNormalized,
+          emailMasked,
+          phoneE164,
+          phoneMasked,
+          passwordHash,
+          now,
+          now,
+          now,
+          now,
+          playerId,
+        ]
+      );
+    } else {
+      const created = await this.profileStore.createGuestProfile({
+        nickname: displayName,
+        avatarId: input.avatarId,
+      });
+      playerId = created.profile.playerId;
+      await this.db.execute(
+        `UPDATE players
+         SET account_status = 'pending_verification',
+             email_normalized = ?,
+             email_masked = ?,
+             email_verified_at = NULL,
+             phone_e164 = ?,
+             phone_masked = ?,
+             phone_verified_at = NULL,
+             password_hash = ?,
+             age_confirmed_18_at = ?,
+             terms_accepted_at = ?,
+             privacy_accepted_at = ?,
+             updated_at = ?
+         WHERE id = ?`,
+        [
+          emailNormalized,
+          emailMasked,
+          phoneE164,
+          phoneMasked,
+          passwordHash,
+          now,
+          now,
+          now,
+          now,
+          playerId,
+        ]
+      );
+    }
+
+    const sessionToken = await this.createSession(playerId, input.userAgent);
+    const emailResult = await this.sendVerificationCodeInternal({
+      playerId,
+      purpose: 'email_verification',
+      channel: 'email',
+      targetValue: emailNormalized,
+      displayName,
+    });
+
+    // Only dispatch mobile OTP when the mobile OTP feature flag is explicitly enabled AND a phone was supplied.
+    let smsDelivery: { sent: boolean; code?: string; message?: string } | undefined;
+    if (this.isMobileOtpEnabled() && phoneE164) {
+      const smsResult = await this.sendVerificationCodeInternal({
+        playerId,
+        purpose: 'phone_verification',
+        channel: 'sms',
+        targetValue: phoneE164,
+        displayName,
+      });
+      smsDelivery = smsResult.ok
+        ? { sent: true }
+        : { sent: false, code: smsResult.code, message: smsResult.message };
+    }
+
+    const account = (await this.getAccountDetails(playerId))!;
+    return {
+      ok: true,
+      account,
+      sessionToken,
+      emailDelivery: emailResult.ok
+        ? { sent: true }
+        : { sent: false, code: emailResult.code, message: emailResult.message },
+      ...(smsDelivery ? { smsDelivery } : {}),
+    };
+  }
+
+  /**
+   * Completes verified Google Sign-In (OpenID Connect) without duplicate accounts:
+   * 1. Matches existing active player by `(auth_provider='google', auth_subject)` OR verified email.
+   * 2. Otherwise upgrades `existingGuestPlayerId` in-place (preserving stats & match history).
+   * 3. Otherwise creates a fresh verified registered player profile.
+   */
+  async completeGoogleSignIn(
+    input: GoogleSignInInput
+  ): Promise<AuthSuccessWithSession | AuthServiceError> {
+    const subject = String(input.googleSubject ?? '').trim();
+    const emailNormalized = normalizeEmail(input.email);
+    if (!subject || !emailNormalized) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_GOOGLE_PROFILE',
+        message: 'Google sign-in did not return a valid verified email address.',
+      };
+    }
+
+    const displayName = sanitizeNickname(input.displayName, emailNormalized.split('@')[0] || 'Player');
+    const emailMasked = maskEmail(emailNormalized);
+    const now = Date.now();
+
+    // 1. Existing Google-linked account
+    let existingPlayerId: string | null = null;
+    const bySub = await this.db.execute(
+      `SELECT id FROM players
+       WHERE auth_provider = 'google' AND auth_subject = ? AND deleted_at IS NULL
+       LIMIT 1`,
+      [subject]
+    );
+    if (bySub.rows.length > 0) {
+      existingPlayerId = String((bySub.rows[0] as Record<string, unknown>).id);
+    }
+
+    // 2. Existing active account with matching email (prevents duplicate accounts)
+    if (!existingPlayerId) {
+      const byEmail = await this.db.execute(
+        `SELECT id FROM players
+         WHERE email_normalized = ? AND deleted_at IS NULL
+         ORDER BY email_verified_at DESC, updated_at DESC
+         LIMIT 1`,
+        [emailNormalized]
+      );
+      if (byEmail.rows.length > 0) {
+        existingPlayerId = String((byEmail.rows[0] as Record<string, unknown>).id);
+      }
+    }
+
+    let playerId: string;
+    if (existingPlayerId) {
+      playerId = existingPlayerId;
+      await this.db.execute(
+        `UPDATE players
+         SET is_guest = 0,
+             account_status = 'verified',
+             auth_provider = 'google',
+             auth_subject = ?,
+             email_normalized = ?,
+             email_masked = ?,
+             email_verified_at = COALESCE(email_verified_at, ?),
+             linked_at = COALESCE(linked_at, ?),
+             age_confirmed_18_at = COALESCE(age_confirmed_18_at, ?),
+             terms_accepted_at = COALESCE(terms_accepted_at, ?),
+             privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
+             updated_at = ?
+         WHERE id = ?`,
+        [subject, emailNormalized, emailMasked, now, now, now, now, now, now, playerId]
+      );
+    } else {
+      let canUpgradeGuest = false;
+      if (input.existingGuestPlayerId) {
+        const guestRow = await this.db.execute(
+          `SELECT id, account_status FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+          [input.existingGuestPlayerId]
+        );
+        if (guestRow.rows.length > 0) {
+          const status = String((guestRow.rows[0] as Record<string, unknown>).account_status ?? 'guest');
+          if (status !== 'verified') {
+            canUpgradeGuest = true;
+          }
+        }
+      }
+
+      if (canUpgradeGuest && input.existingGuestPlayerId) {
+        playerId = input.existingGuestPlayerId;
+        await this.db.execute(
+          `UPDATE players
+           SET nickname = CASE WHEN nickname LIKE 'Guest%' OR nickname = '' THEN ? ELSE nickname END,
+               avatar_id = COALESCE(NULLIF(?, ''), avatar_id),
+               is_guest = 0,
+               account_status = 'verified',
+               auth_provider = 'google',
+               auth_subject = ?,
+               email_normalized = ?,
+               email_masked = ?,
+               email_verified_at = ?,
+               linked_at = COALESCE(linked_at, ?),
+               age_confirmed_18_at = COALESCE(age_confirmed_18_at, ?),
+               terms_accepted_at = COALESCE(terms_accepted_at, ?),
+               privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
+               updated_at = ?
+           WHERE id = ?`,
+          [
+            displayName,
+            input.avatarId ?? '',
+            subject,
+            emailNormalized,
+            emailMasked,
+            now,
+            now,
+            now,
+            now,
+            now,
+            now,
+            playerId,
+          ]
+        );
+      } else {
+        const created = await this.profileStore.createGuestProfile({
+          nickname: displayName,
+          avatarId: input.avatarId,
+        });
+        playerId = created.profile.playerId;
+        await this.db.execute(
+          `UPDATE players
+           SET is_guest = 0,
+               account_status = 'verified',
+               auth_provider = 'google',
+               auth_subject = ?,
+               email_normalized = ?,
+               email_masked = ?,
+               email_verified_at = ?,
+               linked_at = ?,
+               age_confirmed_18_at = ?,
+               terms_accepted_at = ?,
+               privacy_accepted_at = ?,
+               updated_at = ?
+           WHERE id = ?`,
+          [subject, emailNormalized, emailMasked, now, now, now, now, now, now, playerId]
+        );
+      }
+    }
+
+    const sessionToken = await this.createSession(playerId, input.userAgent);
+    const account = (await this.getAccountDetails(playerId))!;
+    return { ok: true, account, sessionToken };
+  }
+
+  private async sendVerificationCodeInternal(params: {
+    playerId: string | null;
+    purpose: 'email_verification' | 'phone_verification' | 'account_recovery';
+    channel: 'email' | 'sms';
+    targetValue: string;
+    displayName: string;
+  }): Promise<{ ok: true } | AuthServiceError> {
+    const now = Date.now();
+    // Respect resend cooldown for the same target/purpose
+    const recentRes = await this.db.execute(
+      `SELECT created_at FROM verification_challenges
+       WHERE target_value = ? AND purpose = ? AND channel = ?
+       ORDER BY created_at DESC LIMIT 1`,
+      [params.targetValue, params.purpose, params.channel]
+    );
+    if (recentRes.rows.length > 0) {
+      const lastSent = Number((recentRes.rows[0] as Record<string, unknown>).created_at ?? 0);
+      if (now - lastSent < CHALLENGE_COOLDOWN_MS) {
+        return {
+          ok: false,
+          status: 429,
+          code: 'VERIFICATION_COOLDOWN',
+          message: 'Please wait a moment before requesting another verification code.',
+        };
+      }
+    }
+
+    const code = generateSixDigitCode();
+    const delivery =
+      params.channel === 'email'
+        ? await this.transport.sendEmailCode({
+            toEmail: params.targetValue,
+            code,
+            purpose: params.purpose === 'account_recovery' ? 'account_recovery' : 'email_verification',
+            displayName: params.displayName,
+          })
+        : await this.transport.sendSmsCode({
+            toPhoneE164: params.targetValue,
+            code,
+            purpose: params.purpose === 'account_recovery' ? 'account_recovery' : 'phone_verification',
+          });
+
+    if (!delivery.ok) {
+      return {
+        ok: false,
+        status:
+          delivery.code === 'EMAIL_PROVIDER_NOT_CONFIGURED' ||
+          delivery.code === 'SMS_PROVIDER_NOT_CONFIGURED'
+            ? 503
+            : 502,
+        code: delivery.code,
+        message: delivery.message,
+      };
+    }
+
+    const challengeId = `vch_${crypto.randomBytes(12).toString('hex')}`;
+    const salt = crypto.randomBytes(12).toString('hex');
+    const codeHash = delivery.externalManagedCheck
+      ? 'external:twilio_verify'
+      : hashVerificationCode(code, salt);
+
+    // Invalidate prior unconsumed challenges for same player/channel/purpose
+    await this.db.batchWrite([
+      {
+        sql: `UPDATE verification_challenges
+              SET consumed_at = ?
+              WHERE target_value = ? AND purpose = ? AND channel = ? AND consumed_at IS NULL`,
+        args: [now, params.targetValue, params.purpose, params.channel],
+      },
+      {
+        sql: `INSERT INTO verification_challenges (
+                id, player_id, purpose, channel, target_value, code_hash, expires_at, attempts, max_attempts, consumed_at, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?)`,
+        args: [
+          challengeId,
+          params.playerId,
+          params.purpose,
+          params.channel,
+          params.targetValue,
+          codeHash,
+          now + CHALLENGE_TTL_MS,
+          MAX_CHALLENGE_ATTEMPTS,
+          now,
+        ],
+      },
+    ]);
+
+    return { ok: true };
+  }
+
+  async sendEmailVerification(playerId: string): Promise<SimpleAuthSuccess | AuthServiceError> {
+    const res = await this.db.execute(
+      `SELECT nickname, email_normalized, email_verified_at FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      [playerId]
+    );
+    if (res.rows.length === 0) {
+      return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' };
+    }
+    const row = res.rows[0] as Record<string, unknown>;
+    const email = row.email_normalized ? String(row.email_normalized) : null;
+    if (!email) {
+      return { ok: false, status: 400, code: 'NO_EMAIL_ON_ACCOUNT', message: 'No email address is registered on this account.' };
+    }
+    if (row.email_verified_at) {
+      return { ok: true, message: 'Email is already verified.' };
+    }
+
+    const sendRes = await this.sendVerificationCodeInternal({
+      playerId,
+      purpose: 'email_verification',
+      channel: 'email',
+      targetValue: email,
+      displayName: String(row.nickname ?? 'Player'),
+    });
+    if (!sendRes.ok) return sendRes;
+    return { ok: true, message: 'Verification code sent to your email address.' };
+  }
+
+  async sendMobileOtp(playerId: string): Promise<SimpleAuthSuccess | AuthServiceError> {
+    if (!this.isMobileOtpEnabled()) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'MOBILE_OTP_DISABLED',
+        message: 'Mobile OTP verification is currently disabled.',
+      };
+    }
+
+    const res = await this.db.execute(
+      `SELECT nickname, phone_e164, phone_verified_at FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      [playerId]
+    );
+    if (res.rows.length === 0) {
+      return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' };
+    }
+    const row = res.rows[0] as Record<string, unknown>;
+    const phone = row.phone_e164 ? String(row.phone_e164) : null;
+    if (!phone) {
+      return { ok: false, status: 400, code: 'NO_PHONE_ON_ACCOUNT', message: 'No mobile number is registered on this account.' };
+    }
+    if (row.phone_verified_at) {
+      return { ok: true, message: 'Mobile number is already verified.' };
+    }
+
+    const sendRes = await this.sendVerificationCodeInternal({
+      playerId,
+      purpose: 'phone_verification',
+      channel: 'sms',
+      targetValue: phone,
+      displayName: String(row.nickname ?? 'Player'),
+    });
+    if (!sendRes.ok) return sendRes;
+    return { ok: true, message: 'OTP code sent to your mobile number.' };
+  }
+
+  private async consumeVerificationChallenge(params: {
+    playerId?: string | null;
+    targetValue: string;
+    purpose: 'email_verification' | 'phone_verification' | 'account_recovery';
+    channel: 'email' | 'sms';
+    code: string;
+  }): Promise<{ ok: true; playerId: string | null } | AuthServiceError> {
+    const cleanCode = String(params.code ?? '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_VERIFICATION_CODE',
+        message: 'Verification code must be a 6-digit number.',
+      };
+    }
+
+    const res = await this.db.execute(
+      `SELECT * FROM verification_challenges
+       WHERE target_value = ? AND purpose = ? AND channel = ? AND consumed_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [params.targetValue, params.purpose, params.channel]
+    );
+    if (res.rows.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'CHALLENGE_NOT_FOUND',
+        message: 'No active verification code found. Please request a new code.',
+      };
+    }
+
+    const challenge = res.rows[0] as Record<string, unknown>;
+    const now = Date.now();
+    if (now > Number(challenge.expires_at)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'CHALLENGE_EXPIRED',
+        message: 'This verification code has expired. Please request a new code.',
+      };
+    }
+
+    const attempts = Number(challenge.attempts ?? 0);
+    const maxAttempts = Number(challenge.max_attempts ?? MAX_CHALLENGE_ATTEMPTS);
+    if (attempts >= maxAttempts) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'TOO_MANY_ATTEMPTS',
+        message: 'Too many invalid attempts. Please request a fresh verification code.',
+      };
+    }
+
+    const storedHash = String(challenge.code_hash);
+    const matched =
+      storedHash === 'external:twilio_verify'
+        ? Boolean(await this.transport.verifyExternalSmsCode?.(params.targetValue, cleanCode))
+        : verifyHashedCode(cleanCode, storedHash);
+
+    if (!matched) {
+      await this.db.execute(
+        `UPDATE verification_challenges SET attempts = attempts + 1 WHERE id = ?`,
+        [String(challenge.id)]
+      );
+      return {
+        ok: false,
+        status: 400,
+        code: 'INCORRECT_CODE',
+        message: 'Incorrect verification code. Please check the code and try again.',
+      };
+    }
+
+    await this.db.execute(
+      `UPDATE verification_challenges SET consumed_at = ? WHERE id = ?`,
+      [now, String(challenge.id)]
+    );
+
+    return {
+      ok: true,
+      playerId: challenge.player_id ? String(challenge.player_id) : params.playerId ?? null,
+    };
+  }
+
+  async confirmEmailVerification(
+    playerId: string,
+    code: string
+  ): Promise<SimpleAuthSuccess | AuthServiceError> {
+    const res = await this.db.execute(
+      `SELECT email_normalized, phone_e164, phone_verified_at FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      [playerId]
+    );
+    if (res.rows.length === 0) {
+      return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' };
+    }
+    const row = res.rows[0] as Record<string, unknown>;
+    const email = row.email_normalized ? String(row.email_normalized) : null;
+    if (!email) {
+      return { ok: false, status: 400, code: 'NO_EMAIL_ON_ACCOUNT', message: 'No email registered.' };
+    }
+
+    const check = await this.consumeVerificationChallenge({
+      playerId,
+      targetValue: email,
+      purpose: 'email_verification',
+      channel: 'email',
+      code,
+    });
+    if (!check.ok) return check;
+
+    const now = Date.now();
+    const phoneVerified = row.phone_verified_at !== null && row.phone_verified_at !== undefined;
+    const mobileOtpRequired = this.isMobileOtpEnabled() && Boolean(row.phone_e164);
+    const fullyVerified = !mobileOtpRequired || phoneVerified;
+    const providerLabel = phoneVerified ? 'email_phone' : 'email';
+
+    try {
+      await this.db.execute(
+        `UPDATE players
+         SET email_verified_at = ?,
+             is_guest = ?,
+             account_status = ?,
+             auth_provider = CASE WHEN ? = 1 THEN ? ELSE auth_provider END,
+             linked_at = CASE WHEN ? = 1 THEN COALESCE(linked_at, ?) ELSE linked_at END,
+             updated_at = ?
+         WHERE id = ?`,
+        [
+          now,
+          fullyVerified ? 0 : 1,
+          fullyVerified ? 'verified' : 'pending_verification',
+          fullyVerified ? 1 : 0,
+          providerLabel,
+          fullyVerified ? 1 : 0,
+          now,
+          now,
+          playerId,
+        ]
+      );
+    } catch {
+      return {
+        ok: false,
+        status: 409,
+        code: 'DUPLICATE_EMAIL',
+        message: 'This email address is already verified on another account.',
+      };
+    }
+
+    const account = (await this.getAccountDetails(playerId))!;
+    return {
+      ok: true,
+      account,
+      message: fullyVerified
+        ? 'Email verified! Your profile is now verified for ranked games and leaderboards.'
+        : 'Email verified! Complete mobile OTP verification to finish.',
+    };
+  }
+
+  async confirmMobileOtp(
+    playerId: string,
+    code: string
+  ): Promise<SimpleAuthSuccess | AuthServiceError> {
+    if (!this.isMobileOtpEnabled()) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'MOBILE_OTP_DISABLED',
+        message: 'Mobile OTP verification is currently disabled.',
+      };
+    }
+
+    const res = await this.db.execute(
+      `SELECT phone_e164, email_verified_at FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      [playerId]
+    );
+    if (res.rows.length === 0) {
+      return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' };
+    }
+    const row = res.rows[0] as Record<string, unknown>;
+    const phone = row.phone_e164 ? String(row.phone_e164) : null;
+    if (!phone) {
+      return { ok: false, status: 400, code: 'NO_PHONE_ON_ACCOUNT', message: 'No mobile number registered.' };
+    }
+
+    const check = await this.consumeVerificationChallenge({
+      playerId,
+      targetValue: phone,
+      purpose: 'phone_verification',
+      channel: 'sms',
+      code,
+    });
+    if (!check.ok) return check;
+
+    const now = Date.now();
+    const bothVerified = row.email_verified_at !== null && row.email_verified_at !== undefined;
+    try {
+      await this.db.execute(
+        `UPDATE players
+         SET phone_verified_at = ?,
+             is_guest = ?,
+             account_status = ?,
+             auth_provider = CASE WHEN ? = 1 THEN 'email_phone' ELSE auth_provider END,
+             linked_at = CASE WHEN ? = 1 THEN COALESCE(linked_at, ?) ELSE linked_at END,
+             updated_at = ?
+         WHERE id = ?`,
+        [
+          now,
+          bothVerified ? 0 : 1,
+          bothVerified ? 'verified' : 'pending_verification',
+          bothVerified ? 1 : 0,
+          bothVerified ? 1 : 0,
+          now,
+          now,
+          playerId,
+        ]
+      );
+    } catch {
+      return {
+        ok: false,
+        status: 409,
+        code: 'DUPLICATE_PHONE',
+        message: 'This mobile number is already verified on another account.',
+      };
+    }
+
+    const account = (await this.getAccountDetails(playerId))!;
+    return {
+      ok: true,
+      account,
+      message: bothVerified
+        ? 'Mobile number verified! Your profile is now fully verified for ranked play.'
+        : 'Mobile number verified! Complete email verification to unlock ranked leaderboards.',
+    };
+  }
+
+  async signIn(params: {
+    identifier: string;
+    password: string;
+    userAgent?: string | null;
+  }): Promise<AuthSuccessWithSession | AuthServiceError> {
+    const rawIdentifier = String(params.identifier ?? '').trim();
+    const password = String(params.password ?? '');
+    if (!rawIdentifier || !password) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'MISSING_CREDENTIALS',
+        message: 'Enter your email address (or mobile number with country code) and password.',
+      };
+    }
+
+    const emailNorm = normalizeEmail(rawIdentifier);
+    const phoneNorm = parseFullPhoneE164(rawIdentifier);
+    if (!emailNorm && !phoneNorm) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_IDENTIFIER',
+        message: 'Enter a valid email address or mobile number including country code (e.g. +919876543210).',
+      };
+    }
+
+    const res = emailNorm
+      ? await this.db.execute(
+          `SELECT * FROM players
+           WHERE email_normalized = ? AND password_hash IS NOT NULL AND deleted_at IS NULL
+           ORDER BY email_verified_at DESC, updated_at DESC LIMIT 1`,
+          [emailNorm]
+        )
+      : await this.db.execute(
+          `SELECT * FROM players
+           WHERE phone_e164 = ? AND password_hash IS NOT NULL AND deleted_at IS NULL
+           ORDER BY phone_verified_at DESC, updated_at DESC LIMIT 1`,
+          [phoneNorm!]
+        );
+
+    if (res.rows.length === 0) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid email/mobile number or password.',
+      };
+    }
+
+    const row = res.rows[0] as Record<string, unknown>;
+    if (!verifyPassword(password, row.password_hash ? String(row.password_hash) : null)) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid email/mobile number or password.',
+      };
+    }
+
+    const playerId = String(row.id);
+    const sessionToken = await this.createSession(playerId, params.userAgent);
+    const account = rowToAccountDetails(row);
+    return { ok: true, account, sessionToken };
+  }
+
+  async signOut(authorizationHeader: string | undefined): Promise<{ ok: true }> {
+    if (authorizationHeader?.startsWith('Bearer lds_')) {
+      const tokenHash = sha256Hex(authorizationHeader.slice('Bearer '.length).trim());
+      await this.db.execute(
+        `UPDATE auth_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL`,
+        [Date.now(), tokenHash]
+      );
+    }
+    return { ok: true };
+  }
+
+  async requestAccountRecovery(identifier: string): Promise<SimpleAuthSuccess | AuthServiceError> {
+    const emailNorm = normalizeEmail(identifier);
+    const phoneNorm = parseFullPhoneE164(identifier);
+    if (!emailNorm && !phoneNorm) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_IDENTIFIER',
+        message: 'Enter your registered email address.',
+      };
+    }
+
+    if (phoneNorm && !this.isMobileOtpEnabled()) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'MOBILE_OTP_DISABLED',
+        message: 'Mobile SMS recovery is currently disabled. Please recover your account using your verified email address.',
+      };
+    }
+
+    const res = emailNorm
+      ? await this.db.execute(
+          `SELECT id, nickname, email_normalized FROM players
+           WHERE email_normalized = ? AND email_verified_at IS NOT NULL AND deleted_at IS NULL LIMIT 1`,
+          [emailNorm]
+        )
+      : await this.db.execute(
+          `SELECT id, nickname, phone_e164 FROM players
+           WHERE phone_e164 = ? AND phone_verified_at IS NOT NULL AND deleted_at IS NULL LIMIT 1`,
+          [phoneNorm!]
+        );
+
+    if (res.rows.length === 0) {
+      // Check if provider is configured so unconfigured servers still report honestly
+      const status = this.getProviderStatus();
+      if (emailNorm && !status.emailConfigured) {
+        return {
+          ok: false,
+          status: 503,
+          code: 'EMAIL_PROVIDER_NOT_CONFIGURED',
+          message: 'Email recovery provider is not configured on this server.',
+        };
+      }
+      if (phoneNorm && !status.smsConfigured) {
+        return {
+          ok: false,
+          status: 503,
+          code: 'SMS_PROVIDER_NOT_CONFIGURED',
+          message: 'Mobile OTP recovery provider is not configured on this server.',
+        };
+      }
+      // Avoid account enumeration when provider is configured
+      return {
+        ok: true,
+        message: 'If a verified account matches that contact, a recovery code has been sent.',
+      };
+    }
+
+    const row = res.rows[0] as Record<string, unknown>;
+    const sendRes = await this.sendVerificationCodeInternal({
+      playerId: String(row.id),
+      purpose: 'account_recovery',
+      channel: emailNorm ? 'email' : 'sms',
+      targetValue: emailNorm ?? phoneNorm!,
+      displayName: String(row.nickname ?? 'Player'),
+    });
+    if (!sendRes.ok) return sendRes;
+
+    return {
+      ok: true,
+      message: 'If a verified account matches that contact, a recovery code has been sent.',
+    };
+  }
+
+  async completeAccountRecovery(params: {
+    identifier: string;
+    code: string;
+    newPassword: string;
+    userAgent?: string | null;
+  }): Promise<AuthSuccessWithSession | AuthServiceError> {
+    const emailNorm = normalizeEmail(params.identifier);
+    const phoneNorm = parseFullPhoneE164(params.identifier);
+    if (!emailNorm && !phoneNorm) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_IDENTIFIER',
+        message: 'Enter your registered email address or mobile number with country code.',
+      };
+    }
+
+    const newPassword = String(params.newPassword ?? '');
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'WEAK_PASSWORD',
+        message: 'New password must be at least 8 characters long.',
+      };
+    }
+
+    const check = await this.consumeVerificationChallenge({
+      targetValue: emailNorm ?? phoneNorm!,
+      purpose: 'account_recovery',
+      channel: emailNorm ? 'email' : 'sms',
+      code: params.code,
+    });
+    if (!check.ok) return check;
+    if (!check.playerId) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'ACCOUNT_NOT_FOUND',
+        message: 'Verified account not found.',
+      };
+    }
+
+    const now = Date.now();
+    const newHash = hashPassword(newPassword);
+    await this.db.batchWrite([
+      {
+        sql: `UPDATE players SET password_hash = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+        args: [newHash, now, check.playerId],
+      },
+      {
+        sql: `UPDATE auth_sessions SET revoked_at = ? WHERE player_id = ? AND revoked_at IS NULL`,
+        args: [now, check.playerId],
+      },
+    ]);
+
+    const account = await this.getAccountDetails(check.playerId);
+    if (!account) {
+      return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' };
+    }
+    const sessionToken = await this.createSession(account.playerId, params.userAgent);
+    return { ok: true, account, sessionToken };
+  }
+
+  async deleteAccount(params: {
+    playerId: string;
+    password?: string;
+  }): Promise<{ ok: true } | AuthServiceError> {
+    const res = await this.db.execute(
+      `SELECT id, password_hash, account_status FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      [params.playerId]
+    );
+    if (res.rows.length === 0) {
+      return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' };
+    }
+    const row = res.rows[0] as Record<string, unknown>;
+    const storedHash = row.password_hash ? String(row.password_hash) : null;
+    if (storedHash) {
+      if (!verifyPassword(String(params.password ?? ''), storedHash)) {
+        return {
+          ok: false,
+          status: 401,
+          code: 'INVALID_PASSWORD',
+          message: 'Please enter your current password to permanently delete your account.',
+        };
+      }
+    }
+
+    const now = Date.now();
+    const deadSecretHash = sha256Hex(crypto.randomBytes(32).toString('hex'));
+    const deadRecoveryHash = sha256Hex(crypto.randomBytes(32).toString('hex'));
+    await this.db.batchWrite([
+      {
+        sql: `UPDATE players
+              SET nickname = 'Deleted Player',
+                  secret_hash = ?,
+                  recovery_code_hash = ?,
+                  is_guest = 1,
+                  auth_provider = NULL,
+                  auth_subject = NULL,
+                  account_status = 'deleted',
+                  email_normalized = NULL,
+                  email_masked = NULL,
+                  email_verified_at = NULL,
+                  phone_e164 = NULL,
+                  phone_masked = NULL,
+                  phone_verified_at = NULL,
+                  password_hash = NULL,
+                  deleted_at = ?,
+                  updated_at = ?
+              WHERE id = ?`,
+        args: [deadSecretHash, deadRecoveryHash, now, now, params.playerId],
+      },
+      {
+        sql: `UPDATE auth_sessions SET revoked_at = ? WHERE player_id = ? AND revoked_at IS NULL`,
+        args: [now, params.playerId],
+      },
+      {
+        sql: `DELETE FROM verification_challenges WHERE player_id = ?`,
+        args: [params.playerId],
+      },
+      {
+        sql: `DELETE FROM leaderboard_stats WHERE player_id = ?`,
+        args: [params.playerId],
+      },
+    ]);
+
+    return { ok: true };
+  }
+}

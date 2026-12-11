@@ -13,7 +13,9 @@ import {
   Play,
   Plus,
   RefreshCw,
+  ShieldCheck,
   ShieldOff,
+  Trophy,
   User,
   X,
 } from 'lucide-react';
@@ -290,6 +292,36 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   AI Room Host Active
                 </span>
               )}
+            </div>
+
+            {/* Ranked vs Unranked Match Indicator */}
+            <div
+              data-testid="lobby-ranked-status"
+              data-ranked={onlineRoom.isRankedEligible ? 'true' : 'false'}
+              className={`rounded-xl px-3.5 py-2 text-xs flex items-start gap-2 border ${
+                onlineRoom.isRankedEligible
+                  ? 'bg-[#FFF6DA] dark:bg-[#2C210C] border-[#DFB958] dark:border-[#9B701C] text-[#5F3F06] dark:text-[#FDE68A]'
+                  : 'bg-[#F3ECE0] dark:bg-[#181F2C] border-[#D8CCB8] dark:border-[#2E394E] text-[#5C4E40] dark:text-[#A4B2C7]'
+              }`}
+            >
+              <Trophy
+                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                  onlineRoom.isRankedEligible
+                    ? 'text-[#B48118] dark:text-[#FBBF24]'
+                    : 'text-[#8C7D6B] dark:text-[#7E8CA4]'
+                }`}
+                aria-hidden="true"
+              />
+              <div className="min-w-0 leading-snug">
+                <span className="font-bold">
+                  {onlineRoom.isRankedEligible
+                    ? `Ranked ${onlineRoom.capacity}P Match`
+                    : 'Unranked Match'}
+                </span>
+                {onlineRoom.rankedStatusReason && (
+                  <span className="opacity-90"> · {onlineRoom.rankedStatusReason}</span>
+                )}
+              </div>
             </div>
 
             {onlineRoom.aiHostActive && (
@@ -628,22 +660,33 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       {seat.name}
                     </div>
 
-                    <div className="mt-0.5 text-xs font-medium text-[#645748] dark:text-[#9AA8BE]">
-                      {isYou && isHost
-                        ? 'You · Host'
-                        : isYou
-                          ? 'You'
-                          : isHost
-                            ? seat.connected
-                              ? 'Host'
-                              : 'Host (Reconnecting...)'
-                            : seat.type === 'bot'
-                              ? `Bot · ${DIFFICULTY_META[onlineRoom.difficulty ?? 'easy'].label}`
-                              : !seat.connected && seat.playerId === onlineRoom.suspendedHostId
-                                ? 'Host (Disconnected)'
-                                : seat.connected
-                                  ? 'Player'
-                                  : 'Disconnected'}
+                    <div className="mt-0.5 text-xs font-medium text-[#645748] dark:text-[#9AA8BE] flex items-center justify-center gap-1 flex-wrap">
+                      <span>
+                        {isYou && isHost
+                          ? 'You · Host'
+                          : isYou
+                            ? 'You'
+                            : isHost
+                              ? seat.connected
+                                ? 'Host'
+                                : 'Host (Reconnecting...)'
+                              : seat.type === 'bot'
+                                ? `Bot · ${DIFFICULTY_META[onlineRoom.difficulty ?? 'easy'].label}`
+                                : !seat.connected && seat.playerId === onlineRoom.suspendedHostId
+                                  ? 'Host (Disconnected)'
+                                  : seat.connected
+                                    ? 'Player'
+                                    : 'Disconnected'}
+                      </span>
+                      {seat.type === 'human' && seat.isVerifiedRegistered && (
+                        <span
+                          title="Verified registered player (eligible for ranked leaderboard points)"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#E6F5EC] dark:bg-[#143322] border border-[#96CCA9] dark:border-[#25744B] text-[10px] font-bold text-[#154A2C] dark:text-[#6EE7B7]"
+                        >
+                          <ShieldCheck className="w-2.5 h-2.5" aria-hidden="true" />
+                          Verified
+                        </span>
+                      )}
                     </div>
 
                     {isYou && onlineRoom.status === 'waiting' && onOnlineUpdateAvatar && (

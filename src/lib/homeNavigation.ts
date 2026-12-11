@@ -66,12 +66,12 @@ export const HOME_NAV_REGISTRY: readonly HomeNavItemConfig[] = [
   },
   {
     id: 'leaderboard',
-    shortLabel: 'Ranks',
+    shortLabel: 'Leaderboard',
     menuLabel: 'Leaderboard',
-    description: 'Top players & weekly rankings',
+    description: 'Global 2P–6P competitive rankings',
     icon: 'trophy',
     tone: 'gold',
-    enabled: false,
+    enabled: true,
     priority: 3,
   },
   {
