@@ -53,10 +53,10 @@ export const SkeuoPanel: React.FC<SkeuoPanelProps> = ({
     >
       {screws && (
         <>
-          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute top-3 left-3 opacity-80" />
-          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute top-3 right-3 opacity-80" />
-          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute bottom-3 left-3 opacity-80" />
-          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute bottom-3 right-3 opacity-80" />
+          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute top-2.5 left-2.5 opacity-80" />
+          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute top-2.5 right-2.5 opacity-80" />
+          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute bottom-2.5 left-2.5 opacity-80" />
+          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute bottom-2.5 right-2.5 opacity-80" />
         </>
       )}
       {children}

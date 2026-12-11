@@ -13,6 +13,7 @@ import {
   computeAnalogTimerState,
   formatMechanicalDigits,
 } from '../components/SkeuoUI';
+import { detectInstalledAppRuntime } from '../hooks/usePWAInstall';
 
 describe('Skeuomorphic Design System — helpers, components & CSS tokens', () => {
   it('formats mechanical odometer digits with zero-padding and optional suffix', () => {
@@ -157,11 +158,38 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(welcomeSource.includes('skeuo-logo-medallion'));
     assert.ok(!welcomeSource.includes('skeuo-emblem-plaque'));
     assert.ok(!welcomeSource.includes('Rang Vapas'));
+    assert.ok(!welcomeSource.includes('Open tables anyone can join'));
+    assert.ok(!welcomeSource.includes('Private or 6-char code'));
+    assert.ok(welcomeSource.includes('env(safe-area-inset-top'));
+    assert.ok(welcomeSource.includes('env(safe-area-inset-bottom'));
     assert.ok(!welcomeSource.includes('MechanicalCounter'));
     assert.ok(!welcomeSource.includes('aria-label="Quick navigation"'));
     assert.ok(!welcomeSource.includes('aria-label="Create Room"'));
     assert.ok(!welcomeSource.includes('data-testid="open-tutorial-button"'));
     assert.ok(profileSource.includes('MechanicalCounter'));
     assert.ok(profileSource.includes('data-testid="overall-stats-odometer"'));
+  });
+
+  it('reliably detects installed PWA, TWA, iOS standalone, and Capacitor Android runtimes', () => {
+    assert.equal(detectInstalledAppRuntime({}), false);
+    assert.equal(
+      detectInstalledAppRuntime({
+        matchMedia: (q) => ({ matches: q === '(display-mode: standalone)' }),
+      }),
+      true
+    );
+    assert.equal(
+      detectInstalledAppRuntime({
+        matchMedia: (q) => ({ matches: q === '(display-mode: minimal-ui)' }),
+      }),
+      true
+    );
+    assert.equal(detectInstalledAppRuntime({ navigatorStandalone: true }), true);
+    assert.equal(
+      detectInstalledAppRuntime({ referrer: 'android-app://com.lastdonkey.game/' }),
+      true
+    );
+    assert.equal(detectInstalledAppRuntime({ capacitorNative: true }), true);
+    assert.equal(detectInstalledAppRuntime({ capacitorAndroidWebView: true }), true);
   });
 });
