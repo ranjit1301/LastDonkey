@@ -90,7 +90,7 @@ import {
   type LocalTurnTimerState,
 } from '../lib/turnTimer';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
-import type { AppSettings } from '../lib/settings';
+import { DEFAULT_TURN_TIMER_SECONDS, type AppSettings } from '../lib/settings';
 import type {
   ClientGameStateView,
   ClientPlayerView,
@@ -1148,8 +1148,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   );
 
   const effectiveTurnTotalSeconds = isOnline
-    ? onlineRoom?.turnTimerSeconds || 20
-    : settings.turnTimerSeconds || 20;
+    ? onlineRoom?.turnTimerSeconds || DEFAULT_TURN_TIMER_SECONDS
+    : settings.turnTimerSeconds || DEFAULT_TURN_TIMER_SECONDS;
 
   return (
     <div

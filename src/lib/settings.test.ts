@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  DEFAULT_SETTINGS,
+  DEFAULT_TURN_TIMER_SECONDS,
   addLocalLobbySeat,
   buildDefaultPlayers,
   deriveLocalMode,
+  loadSettings,
   removeLocalLobbySeat,
   sanitizeLocalLobbyConfig,
   updateLocalLobbyPlayer,
   validateLocalLobbyConfig,
   type LocalLobbyConfig,
+  type TurnTimerSeconds,
 } from './settings';
+import { EMPTY_LOCAL_TURN_TIMER, syncLocalTurnTimer } from './turnTimer';
+import { RoomManager } from '../server/roomManager';
 
 function makeLocalLobby(mode: 'bots' | 'pass-and-play', count: number): LocalLobbyConfig {
   return sanitizeLocalLobbyConfig({
@@ -161,5 +167,101 @@ describe('Local Lobby Seat-0 Guardrail & Mode Synchronization', () => {
     const twoPlayer = makeLocalLobby('bots', 2);
     const stillTwo = removeLocalLobbySeat(twoPlayer, 1);
     assert.equal(stillTwo.players.length, 2);
+  });
+});
+
+describe('Default Turn Timer (20s) Synchronization Across Client, Local & Server', () => {
+  it('defaults client settings and local timer scheduling to 20s while preserving Timer-Off and custom options', () => {
+    assert.equal(DEFAULT_TURN_TIMER_SECONDS, 20);
+    assert.equal(DEFAULT_SETTINGS.turnTimerSeconds, 20);
+
+    // Local gameplay (Practice vs Bots and Pass & Play) uses DEFAULT_SETTINGS.turnTimerSeconds (20s)
+    const now = 50_000;
+    const defaultTurn = syncLocalTurnTimer(EMPTY_LOCAL_TURN_TIMER, {
+      turnKey: 'local:t1:p1',
+      playerId: 'p1',
+      timerEligible: true,
+      turnTimerSeconds: DEFAULT_SETTINGS.turnTimerSeconds,
+      nowMs: now,
+    });
+    assert.equal(defaultTurn.deadlineAt, now + 20_000);
+
+    // Timer-Off (0) remains disabled
+    const offTurn = syncLocalTurnTimer(EMPTY_LOCAL_TURN_TIMER, {
+      turnKey: 'local:t1:p1',
+      playerId: 'p1',
+      timerEligible: true,
+      turnTimerSeconds: 0,
+      nowMs: now,
+    });
+    assert.equal(offTurn.deadlineAt, null);
+
+    // Custom saved selections in localStorage are preserved while missing values fall back to 20s
+    const originalStorage = globalThis.localStorage;
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    try {
+      assert.equal(loadSettings().turnTimerSeconds, 20);
+
+      for (const custom of [0, 10, 15, 20, 30] as TurnTimerSeconds[]) {
+        store.set('last_donkey_settings_v2', JSON.stringify({ turnTimerSeconds: custom }));
+        assert.equal(loadSettings().turnTimerSeconds, custom);
+      }
+
+      store.set('last_donkey_settings_v2', JSON.stringify({ soundEnabled: false }));
+      assert.equal(loadSettings().turnTimerSeconds, 20);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: originalStorage,
+      });
+    }
+  });
+
+  it('defaults server RoomManager.createRoom to 20s in sync with client while preserving explicit options and Timer-Off', () => {
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+        onPlayerKicked: () => {},
+      },
+      { cleanupIntervalMs: 0 }
+    );
+
+    try {
+      const defaultCreated = manager.createRoom({
+        playerName: 'Host',
+        capacity: 4,
+        visibility: 'private',
+      });
+      assert.equal(defaultCreated.ok, true);
+      if (!defaultCreated.ok) return;
+      assert.equal(defaultCreated.room.turnTimerSeconds, DEFAULT_SETTINGS.turnTimerSeconds);
+      assert.equal(defaultCreated.room.turnTimerSeconds, 20);
+
+      // Existing timer options (including 15s and 0s Timer-Off) remain supported
+      for (const option of [0, 10, 15, 20, 30] as TurnTimerSeconds[]) {
+        const res = manager.createRoom({
+          playerName: `Host-${option}`,
+          capacity: 4,
+          visibility: 'private',
+          turnTimerSeconds: option,
+        });
+        assert.equal(res.ok, true);
+        if (res.ok) {
+          assert.equal(res.room.turnTimerSeconds, option);
+        }
+      }
+    } finally {
+      manager.disposeAll();
+    }
   });
 });

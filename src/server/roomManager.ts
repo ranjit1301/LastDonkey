@@ -21,7 +21,7 @@ import {
   pickUniqueBotAvatar,
   pickUniqueCharacterAvatar,
 } from '../lib/botAvatars.ts';
-import type { TurnTimerSeconds } from '../lib/settings.ts';
+import { DEFAULT_TURN_TIMER_SECONDS, type TurnTimerSeconds } from '../lib/settings.ts';
 import { cloneTrickOutcome } from '../lib/trickHistory.ts';
 import { derivePlayerExpressionStates } from '../lib/facialExpressions.ts';
 import { EMOJI_COOLDOWN_MS, isValidTableEmojiId } from '../lib/tableEmojis.ts';
@@ -564,7 +564,7 @@ export class RoomManager {
     }
 
     // Validate turnTimerSeconds authoritatively on room creation
-    let turnTimerSeconds: TurnTimerSeconds = 15;
+    let turnTimerSeconds: TurnTimerSeconds = DEFAULT_TURN_TIMER_SECONDS;
     if (params.turnTimerSeconds !== undefined) {
       if (!isValidTurnTimerSeconds(params.turnTimerSeconds)) {
         return {

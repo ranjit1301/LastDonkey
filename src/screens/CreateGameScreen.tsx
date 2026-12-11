@@ -73,6 +73,10 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
     setVisibility(initialVisibility);
   }, [initialVisibility]);
 
+  useEffect(() => {
+    setTurnTimerSeconds(defaultTurnTimer);
+  }, [defaultTurnTimer]);
+
   const handleSelectAvatar = (nextAvatarId: string) => {
     setSelectedAvatarId(nextAvatarId);
     onSaveAvatarId(nextAvatarId);

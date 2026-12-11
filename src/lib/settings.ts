@@ -12,6 +12,8 @@ export type PlayTapMode = 'confirm' | 'single-tap';
 export type GameSpeed = 'relaxed' | 'normal' | 'fast';
 export type TurnTimerSeconds = 0 | 10 | 15 | 20 | 30;
 
+export const DEFAULT_TURN_TIMER_SECONDS: TurnTimerSeconds = 20;
+
 export interface AppSettings {
   soundEnabled: boolean;
   vibrationEnabled: boolean;
@@ -37,7 +39,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gameSpeed: 'normal',
   autoAdvanceTricks: true,
   openHandsTesting: false,
-  turnTimerSeconds: 15,
+  turnTimerSeconds: DEFAULT_TURN_TIMER_SECONDS,
   playerName: '',
   selectedAvatarId: '',
   defaultDifficulty: 'easy',
