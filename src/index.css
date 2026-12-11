@@ -428,7 +428,7 @@
   pointer-events: none;
 }
 
-/* Brand Emblem Plaque (Sample 1 Logo Holder) */
+/* Brand Emblem Plaque (Legacy plaque class retained for compatibility) */
 .skeuo-emblem-plaque {
   background: linear-gradient(180deg, #fdfaf2 0%, #f3e9d6 55%, #e6d8be 100%);
   border: 1px solid #c6ae80;
@@ -437,6 +437,32 @@
     inset 0 -1.5px 2px rgba(148, 122, 76, 0.24),
     0 6px 16px -6px rgba(22, 44, 30, 0.34),
     0 2px 4px rgba(22, 44, 30, 0.16);
+}
+
+/* Standalone Home Brand Medallion (Beveled Brushed-Gold Squircle Frame) */
+.skeuo-logo-medallion {
+  background: linear-gradient(
+    152deg,
+    #f9ebb6 0%,
+    #e0be68 24%,
+    #b68b33 50%,
+    #ebd080 76%,
+    #997121 100%
+  );
+  border: 1px solid #967022;
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 252, 236, 0.92),
+    inset 0 -2px 2.5px rgba(96, 68, 16, 0.44),
+    0 12px 24px -8px rgba(42, 32, 16, 0.34),
+    0 4px 10px -2px rgba(42, 32, 16, 0.18);
+}
+
+.skeuo-gold-divider-left {
+  background: linear-gradient(90deg, rgba(176, 136, 62, 0) 0%, rgba(176, 136, 62, 0.82) 100%);
+}
+
+.skeuo-gold-divider-right {
+  background: linear-gradient(90deg, rgba(176, 136, 62, 0.82) 0%, rgba(176, 136, 62, 0) 100%);
 }
 
 /* ============================================================================

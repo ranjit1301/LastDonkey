@@ -1,13 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Award,
   BarChart3,
   BookOpen,
   Bot,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Clock,
   Globe,
   GraduationCap,
@@ -15,36 +12,29 @@ import {
   LogOut,
   Menu,
   Play,
-  Plus,
   RefreshCw,
   RotateCcw,
   Settings,
-  Trophy,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { PlayerAvatar } from '../components/BotAvatar';
 import { PWAInstallButton } from '../components/PWAInstallButton';
-import { MechanicalCounter, SkeuoPanel } from '../components/SkeuoUI';
+import { SkeuoPanel } from '../components/SkeuoUI';
 import { DIFFICULTY_META } from '../engine';
 import { getBotAvatarById } from '../lib/botAvatars';
 import { fetchPublicRoomsResult, validateRoomInvite } from '../lib/multiplayerClient';
 import type { PublicRoomSummary, RejoinableRoomSummary, RoomVisibility } from '../server/roomTypes';
 
-interface WelcomeHomeStats {
-  gamesPlayed: number;
-  wins: number;
-  winPercentage: number;
-}
-
 interface WelcomeScreenProps {
   initialPlayerName: string;
   initialAvatarId: string;
-  homeStats?: WelcomeHomeStats;
   incomingInvite: { roomCode: string; inviteToken?: string } | null;
   onClearIncomingInvite: () => void;
   onSavePlayerName: (name: string) => void;
+  onCommitPlayerName?: (name: string) => void;
   onSaveAvatarId: (avatarId: string) => void;
   onOpenCreateRoom: (playerName: string, avatarId?: string, visibility?: RoomVisibility) => void;
   onOpenPractice: (playerName: string, avatarId?: string) => void;
@@ -70,10 +60,10 @@ interface WelcomeScreenProps {
 }
 
 const HERO_FAN_CARDS = [
-  { rank: 'A', suit: '♠', red: false, tilt: '-rotate-15 translate-y-2' },
-  { rank: 'K', suit: '♥', red: true, tilt: '-rotate-5 translate-y-0.5' },
-  { rank: 'Q', suit: '♣', red: false, tilt: 'rotate-5 translate-y-0.5' },
-  { rank: 'J', suit: '♦', red: true, tilt: 'rotate-15 translate-y-2' },
+  { rank: 'A', suit: '♠', red: false, tilt: '-rotate-[20deg] translate-y-2.5 sm:translate-y-3' },
+  { rank: 'K', suit: '♥', red: true, tilt: '-rotate-[7deg] translate-y-0.5' },
+  { rank: 'Q', suit: '♣', red: false, tilt: 'rotate-[7deg] translate-y-0.5' },
+  { rank: 'J', suit: '♦', red: true, tilt: 'rotate-[20deg] translate-y-2.5 sm:translate-y-3' },
 ] as const;
 
 function getInitials(name: string): string {
@@ -89,10 +79,10 @@ function getInitials(name: string): string {
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   initialPlayerName,
   initialAvatarId,
-  homeStats,
   incomingInvite,
   onClearIncomingInvite,
   onSavePlayerName,
+  onCommitPlayerName,
   onSaveAvatarId,
   onOpenCreateRoom,
   onOpenPractice,
@@ -113,7 +103,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 }) => {
   const [name, setName] = useState(initialPlayerName);
   const [selectedAvatarId, setSelectedAvatarId] = useState(initialAvatarId);
-  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [profileEditorOpen, setProfileEditorOpen] = useState(false);
   const [roomCode, setRoomCode] = useState(incomingInvite?.roomCode ?? '');
   const [joinError, setJoinError] = useState<string | null>(null);
   const [inviteInfo, setInviteInfo] = useState<string | null>(null);
@@ -130,6 +121,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const selectedAvatarProfile = getBotAvatarById(selectedAvatarId);
   const chosenAvatarOrUndefined = selectedAvatarProfile?.id;
 
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     setSelectedAvatarId(initialAvatarId);
   }, [initialAvatarId]);
@@ -139,6 +132,36 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       setName(initialPlayerName);
     }
   }, [initialPlayerName, name]);
+
+  const closeProfileEditor = useCallback(() => {
+    setProfileEditorOpen(false);
+    onCommitPlayerName?.(name);
+  }, [name, onCommitPlayerName]);
+
+  useEffect(() => {
+    if (!menuOpen && !profileEditorOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (menuOpen) setMenuOpen(false);
+        if (profileEditorOpen) closeProfileEditor();
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        menuOpen &&
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(e.target as Node)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [menuOpen, profileEditorOpen, closeProfileEditor]);
 
   const handleSelectAvatar = (nextAvatarId: string) => {
     setSelectedAvatarId(nextAvatarId);
@@ -290,25 +313,31 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     return true;
   });
 
-  const gamesPlayedCount = homeStats?.gamesPlayed ?? 0;
-  const winsCount = homeStats?.wins ?? 0;
-  const winRatePct = homeStats?.winPercentage ?? 0;
-
   return (
     <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
       {/* Sample 1 Brushed Silver-Linen Top Bar */}
-      <header className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 pt-3 sm:pt-4 pb-1">
-        <div className="skeuo-topbar rounded-[22px] px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2">
-          {/* Left: Brushed silver menu button + Personal Greeting */}
+      <header className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 pt-3 sm:pt-4 pb-1 relative z-30">
+        <div
+          ref={menuContainerRef}
+          className="skeuo-topbar rounded-[22px] px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 relative"
+        >
+          {/* Left: Brushed silver hamburger menu button + Personal Greeting */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
-              onClick={onHowToPlay}
-              aria-label="How to Play and Rules"
-              title="How to Play"
+              data-testid="home-menu-button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-label="Open menu"
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              title="Menu"
               className="skeuo-btn-silver w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#2C241B] cursor-pointer shrink-0"
             >
-              <Menu className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+              {menuOpen ? (
+                <X className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+              ) : (
+                <Menu className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+              )}
             </button>
             <div className="min-w-0">
               <div className="font-display text-base sm:text-xl font-bold text-[#231D17] leading-tight truncate">
@@ -326,70 +355,268 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
           </div>
 
-          {/* Right: PWA Install (if available), Brushed Brass Create (+), Brushed Silver Tutorial, Enamel Profile */}
+          {/* Right: PWA Install (when available) + Enamel Profile & Avatar Editor */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton variant="header" />
 
             <button
               type="button"
-              onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')}
-              aria-label="Create Room"
-              title="Create Room"
-              className="skeuo-btn-brass w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#3A280A] cursor-pointer shrink-0"
+              data-testid="open-profile-button"
+              onClick={() => {
+                setMenuOpen(false);
+                setProfileEditorOpen(true);
+              }}
+              aria-label="Edit player name and avatar"
+              title="Edit Player Name & Avatar"
+              className="skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0"
             >
-              <Plus className="w-5 h-5 stroke-[2.6]" aria-hidden="true" />
+              {getInitials(greetingName)}
             </button>
-
-            {onOpenTutorial && (
-              <button
-                type="button"
-                data-testid="open-tutorial-button"
-                onClick={onOpenTutorial}
-                aria-label="Open Foxy Tutorial"
-                title="Foxy Tutorial"
-                className="skeuo-btn-silver w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#1B5335] cursor-pointer shrink-0"
-              >
-                <GraduationCap className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
-              </button>
-            )}
-
-            {onOpenProfile && (
-              <button
-                type="button"
-                data-testid="open-profile-button"
-                onClick={onOpenProfile}
-                aria-label="Open Player Profile and Stats"
-                title="Profile & Stats"
-                className="skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0"
-              >
-                {getInitials(greetingName)}
-              </button>
-            )}
           </div>
+
+          {/* Consolidated Navigation Menu (Tutorial, Stats, Settings + Quick Rules) */}
+          {menuOpen && (
+            <div
+              role="menu"
+              data-testid="home-nav-menu"
+              aria-label="Main menu"
+              className="absolute left-0 top-[calc(100%+8px)] w-64 sm:w-72 z-40"
+            >
+              <SkeuoPanel className="p-2 space-y-1 shadow-[0_14px_30px_rgba(38,29,18,0.22)]">
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-tutorial-button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    if (onOpenTutorial) {
+                      onOpenTutorial();
+                    } else {
+                      onHowToPlay();
+                    }
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
+                >
+                  <span className="w-9 h-9 rounded-full bg-[#E6F3EA] border border-[#A7CFAF] flex items-center justify-center text-[#1B5B39] shrink-0">
+                    <GraduationCap className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-display text-sm font-bold text-[#1B4930] leading-tight">
+                      Tutorial
+                    </div>
+                    <div className="text-[11px] text-[#645748] leading-tight mt-0.5">
+                      Guided video &amp; practice
+                    </div>
+                  </div>
+                </button>
+
+                {onOpenProfile && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-stats-button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenProfile();
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-full bg-[#EFE5D2] border border-[#D4C4A8] flex items-center justify-center text-[#6D532B] shrink-0">
+                      <BarChart3 className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-display text-sm font-bold text-[#231D17] leading-tight">
+                        Stats
+                      </div>
+                      <div className="text-[11px] text-[#645748] leading-tight mt-0.5">
+                        Games, wins &amp; match history
+                      </div>
+                    </div>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-settings-button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSettings();
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
+                >
+                  <span className="w-9 h-9 rounded-full bg-[#EFE5D2] border border-[#D4C4A8] flex items-center justify-center text-[#6D532B] shrink-0">
+                    <Settings className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-display text-sm font-bold text-[#231D17] leading-tight">
+                      Settings
+                    </div>
+                    <div className="text-[11px] text-[#645748] leading-tight mt-0.5">
+                      Timer, sound &amp; controls
+                    </div>
+                  </div>
+                </button>
+
+                <div className="pt-1 mt-1 border-t border-[#E0D5C2]">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-rules-button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onHowToPlay();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-[#EFE7D8]/70 text-left flex items-center gap-2.5 text-xs font-semibold text-[#5A4D3F] hover:text-[#231D17] transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="w-4 h-4 text-[#7A6B5A] shrink-0" aria-hidden="true" />
+                    <span>Quick Rules Reference</span>
+                  </button>
+                </div>
+              </SkeuoPanel>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Sample 1 Brand Emblem Hero with Fanned Cards & Official Logo */}
-      <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-3 sm:pt-5 pb-3 sm:pb-5 flex flex-col items-center text-center">
-        {/* Fanned Miniature Classic Cards */}
+      {/* Player Name & Avatar Editor Modal (opened from header profile button) */}
+      {profileEditorOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="profile-editor-title"
+          data-testid="profile-editor-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1E1914]/45 backdrop-blur-[2px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeProfileEditor();
+          }}
+        >
+          <SkeuoPanel
+            screws
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto px-5 sm:px-6 pt-5 pb-6 space-y-4 shadow-[0_18px_42px_rgba(30,22,14,0.3)]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {selectedAvatarProfile ? (
+                  <PlayerAvatar
+                    name={selectedAvatarProfile.name}
+                    type="human"
+                    avatarColor={selectedAvatarProfile.accentColor}
+                    avatarId={selectedAvatarProfile.id}
+                    size="sm"
+                    animated={false}
+                  />
+                ) : (
+                  <span className="w-9 h-9 rounded-full skeuo-enamel-badge flex items-center justify-center text-xs font-bold shrink-0">
+                    {getInitials(greetingName)}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <h2
+                    id="profile-editor-title"
+                    className="font-display text-lg font-bold text-[#1B4930] leading-tight"
+                  >
+                    Player Name &amp; Avatar
+                  </h2>
+                  <p className="text-xs text-[#6E6051] truncate">
+                    {selectedAvatarProfile ? selectedAvatarProfile.name : 'Auto-assigned character'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeProfileEditor}
+                aria-label="Close player editor"
+                className="skeuo-btn-silver w-9 h-9 rounded-full flex items-center justify-center text-[#2C241B] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="home-nickname"
+                className="block text-xs font-bold uppercase tracking-[0.08em] text-[#6E6051]"
+              >
+                Player Name
+              </label>
+              <input
+                id="home-nickname"
+                type="text"
+                maxLength={20}
+                value={name}
+                onChange={(e) => persistName(e.target.value)}
+                placeholder="Enter your nickname"
+                className="w-full min-h-[46px] px-3.5 rounded-2xl skeuo-input text-sm sm:text-base font-semibold text-[#231D17] placeholder:text-[#8E7F6F]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-bold uppercase tracking-[0.08em] text-[#6E6051]">
+                Character Avatar
+              </span>
+              <div className="rounded-2xl skeuo-card-inset p-3">
+                <AvatarPicker
+                  selectedAvatarId={selectedAvatarId}
+                  onSelect={(id) => handleSelectAvatar(id)}
+                  allowAuto
+                  compact
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2.5 pt-1">
+              {onOpenProfile ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeProfileEditor();
+                    onOpenProfile();
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-[#1B4930]" aria-hidden="true" />
+                  Full Stats &amp; Profile
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={closeProfileEditor}
+                className="min-h-[42px] px-5 py-2 rounded-xl skeuo-btn-emerald text-sm font-bold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </SkeuoPanel>
+        </div>
+      )}
+
+      {/* Standalone Enlarged Last Donkey Brand Emblem with Fanned Cards & Gold Divider Subtitle */}
+      <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-2 sm:pt-3 pb-3.5 sm:pb-5 flex flex-col items-center text-center">
+        <h1 className="sr-only">Last Donkey</h1>
+
+        {/* Four Decorative Fanned Playing Cards Behind the Logo */}
         <div
           aria-hidden="true"
-          className="relative z-0 flex items-end justify-center -space-x-2.5 sm:-space-x-2 mb-[-18px] sm:mb-[-22px] select-none pointer-events-none"
+          data-testid="home-brand-cards"
+          className="relative z-0 flex items-end justify-center -space-x-2 sm:-space-x-1.5 mb-[-18px] sm:mb-[-23px] select-none pointer-events-none"
         >
           {HERO_FAN_CARDS.map((card) => (
             <div
               key={card.rank}
-              className={`w-12 h-16 sm:w-14 sm:h-[76px] rounded-[9px] bg-gradient-to-b from-[#FFFEFA] to-[#F3EAD8] border border-[#D4C7B1] shadow-[0_6px_14px_rgba(38,29,18,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col items-start justify-between p-1.5 ${card.tilt}`}
+              className={`w-[46px] h-[66px] sm:w-[56px] sm:h-[80px] rounded-[9px] sm:rounded-[10px] bg-gradient-to-b from-[#FFFEFA] via-[#FAF4E8] to-[#EFE5D1] border border-[#CFC0A7] shadow-[0_6px_14px_rgba(38,29,18,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col items-start justify-start pt-1.5 pl-1.5 sm:pt-1.5 sm:pl-2 ${card.tilt}`}
             >
               <span
-                className={`font-display text-sm sm:text-base font-bold leading-none ${
+                className={`font-display text-[15px] sm:text-lg font-bold leading-none ${
                   card.red ? 'text-[#C62828]' : 'text-[#211C16]'
                 }`}
               >
                 {card.rank}
               </span>
               <span
-                className={`self-center text-lg sm:text-xl leading-none -mt-1 ${
+                className={`text-[15px] sm:text-lg leading-none mt-0.5 ${
                   card.red ? 'text-[#C62828]' : 'text-[#211C16]'
                 }`}
               >
@@ -399,27 +626,39 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           ))}
         </div>
 
-        {/* Beveled Champagne Emblem Plaque with Official Last Donkey Logo */}
-        <div className="relative z-10 inline-flex items-center gap-3 sm:gap-4 px-5 sm:px-7 py-2.5 sm:py-3 rounded-full skeuo-emblem-plaque">
-          <img
-            src="/logo.png"
-            alt="Last Donkey — Rang Vapas logo"
-            className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover ring-2 ring-[#C9A861]/75 shadow-md shrink-0 select-none"
-            draggable={false}
-          />
-          <div className="text-left pr-1">
-            <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#174A2E] leading-[1.02] drop-shadow-[0_1px_0_rgba(255,255,255,0.9)]">
-              Last Donkey
-            </h1>
-            <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.14em] text-[#7D6644] mt-0.5">
-              Rang Vapas · Classic Card Game
-            </p>
+        {/* Enlarged Standalone Last Donkey Medallion */}
+        <div
+          data-testid="home-brand-logo"
+          className="relative z-10 w-[132px] h-[132px] sm:w-[158px] sm:h-[158px] rounded-[28px] sm:rounded-[34px] p-[5px] sm:p-[6px] skeuo-logo-medallion select-none"
+        >
+          <div className="relative w-full h-full rounded-[23px] sm:rounded-[28px] overflow-hidden bg-[#0F472E]">
+            <img
+              src="/logo-home.png"
+              alt="Last Donkey"
+              className="w-full h-full object-cover select-none"
+              draggable={false}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_2px_7px_rgba(5,24,14,0.42),inset_0_0_0_1px_rgba(249,235,182,0.28)]"
+            />
           </div>
         </div>
 
-        <p className="mt-2.5 font-display italic text-sm sm:text-base text-[#3D3329] max-w-md">
-          The classic card game of strategy, timing and fun!
-        </p>
+        {/* Subtitle with Subtle Gold Divider Lines */}
+        <div className="mt-3 sm:mt-3.5 flex items-center justify-center gap-3 sm:gap-4 w-full max-w-[340px] sm:max-w-[410px]">
+          <span
+            aria-hidden="true"
+            className="h-[1px] flex-1 max-w-[64px] sm:max-w-[84px] skeuo-gold-divider-left"
+          />
+          <p className="text-[11px] sm:text-[13px] font-bold uppercase tracking-[0.22em] text-[#5C411D] leading-none whitespace-nowrap">
+            CLASSIC CARD GAME
+          </p>
+          <span
+            aria-hidden="true"
+            className="h-[1px] flex-1 max-w-[64px] sm:max-w-[84px] skeuo-gold-divider-right"
+          />
+        </div>
       </section>
 
       {/* Main Responsive Content */}
@@ -585,134 +824,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
-          {/* Left / Primary Action Column — Closely matching Sample 1 */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+          {/* Left / Primary Gameplay & Code Entry Column */}
           <div className="lg:col-span-6 w-full max-w-lg mx-auto lg:max-w-none space-y-4">
-            <SkeuoPanel screws className="px-4 sm:px-6 pt-5 pb-5 space-y-3.5">
-              {/* Compact Recessed Player Identity Strip */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="home-nickname"
-                    className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#6E6051]"
-                  >
-                    Player Name &amp; Avatar
-                  </label>
-                  <span className="text-[11px] text-[#7D6E5D]">
-                    {selectedAvatarProfile ? selectedAvatarProfile.name : 'Auto character'}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {/* Desktop inline avatar trigger */}
-                  <button
-                    type="button"
-                    data-testid="desktop-avatar-trigger"
-                    onClick={() => setAvatarPickerOpen((prev) => !prev)}
-                    aria-expanded={avatarPickerOpen}
-                    aria-label="Choose your character avatar"
-                    title={
-                      selectedAvatarProfile
-                        ? `${selectedAvatarProfile.name} — tap to change avatar`
-                        : 'Auto-assign character — tap to choose avatar'
-                    }
-                    className="hidden sm:flex shrink-0 min-h-[48px] px-2.5 rounded-2xl skeuo-btn-ivory items-center gap-2 cursor-pointer"
-                  >
-                    {selectedAvatarProfile ? (
-                      <PlayerAvatar
-                        name={selectedAvatarProfile.name}
-                        type="human"
-                        avatarColor={selectedAvatarProfile.accentColor}
-                        avatarId={selectedAvatarProfile.id}
-                        size="sm"
-                        animated={false}
-                      />
-                    ) : (
-                      <span className="w-8 h-8 rounded-full skeuo-enamel-badge flex items-center justify-center text-[11px] font-bold">
-                        Auto
-                      </span>
-                    )}
-                    <span className="text-xs font-bold text-[#2D251C] max-w-[74px] truncate">
-                      {selectedAvatarProfile ? selectedAvatarProfile.name.split(' ')[0] : 'Avatar'}
-                    </span>
-                  </button>
-
-                  <input
-                    id="home-nickname"
-                    type="text"
-                    maxLength={20}
-                    value={name}
-                    onChange={(e) => persistName(e.target.value)}
-                    placeholder="Enter your nickname"
-                    className="flex-1 min-w-0 min-h-[48px] px-3.5 rounded-2xl skeuo-input text-sm sm:text-base font-semibold text-[#231D17] placeholder:text-[#8E7F6F]"
-                  />
-                </div>
-
-                {/* Mobile Avatar Selector Trigger (< 640px) */}
-                <div className="sm:hidden">
-                  <button
-                    type="button"
-                    data-testid="mobile-avatar-trigger"
-                    onClick={() => setAvatarPickerOpen((prev) => !prev)}
-                    aria-expanded={avatarPickerOpen}
-                    aria-label="Choose your character avatar"
-                    className="w-full min-h-[50px] px-3 py-2 rounded-2xl skeuo-card-inset flex items-center justify-between gap-2.5 text-left cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {selectedAvatarProfile ? (
-                        <PlayerAvatar
-                          name={selectedAvatarProfile.name}
-                          type="human"
-                          avatarColor={selectedAvatarProfile.accentColor}
-                          avatarId={selectedAvatarProfile.id}
-                          size="sm"
-                          animated={false}
-                        />
-                      ) : (
-                        <span className="w-8 h-8 rounded-full skeuo-enamel-badge flex items-center justify-center text-[11px] font-bold shrink-0">
-                          Auto
-                        </span>
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#231D17] leading-snug truncate">
-                          {selectedAvatarProfile
-                            ? selectedAvatarProfile.name
-                            : 'Auto-Assigned Character'}
-                        </div>
-                        <div className="text-[11px] text-[#6E6051] leading-snug truncate">
-                          {selectedAvatarProfile
-                            ? selectedAvatarProfile.personality
-                            : 'Tap to choose from 36 characters'}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl skeuo-btn-silver text-[11px] font-bold text-[#231D17] shrink-0">
-                      {avatarPickerOpen ? 'Done' : selectedAvatarProfile ? 'Change' : 'Choose'}
-                      {avatarPickerOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-[#1E6B42]" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-[#1E6B42]" aria-hidden="true" />
-                      )}
-                    </span>
-                  </button>
-                </div>
-
-                {avatarPickerOpen && (
-                  <div className="rounded-2xl skeuo-card-inset p-3">
-                    <AvatarPicker
-                      selectedAvatarId={selectedAvatarId}
-                      onSelect={(id) => {
-                        handleSelectAvatar(id);
-                        if (id) setAvatarPickerOpen(false);
-                      }}
-                      allowAuto
-                      compact
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Primary Emerald CTA — Sample 1 "Play Online" */}
+            <SkeuoPanel screws className="px-5 sm:px-6 pt-5 pb-6 space-y-3">
+              {/* Primary Emerald CTA — Public Online Games */}
               <button
                 type="button"
                 onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')}
@@ -727,14 +843,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                       Play Online
                     </div>
                     <div className="text-xs text-[#D5EFE0] leading-snug mt-0.5">
-                      Join public rooms or create a private room
+                      Host or join public tables
                     </div>
                   </div>
                 </div>
                 <ChevronRight className="w-5 h-5 text-[#D5EFE0] shrink-0" aria-hidden="true" />
               </button>
 
-              {/* Secondary Warm Ivory CTA — Sample 1 "Play with Friends" */}
+              {/* Secondary Warm Ivory CTA — Private Games with Friends */}
               <button
                 type="button"
                 onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')}
@@ -756,7 +872,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 <ChevronRight className="w-5 h-5 text-[#7A6B5A] shrink-0" aria-hidden="true" />
               </button>
 
-              {/* 2-Column Tactile Ivory Modes — Sample 1 "Practice vs Bots" & "Pass & Play" */}
+              {/* 2-Column Tactile Ivory Modes — Practice vs Bots & Pass & Play */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -776,127 +892,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   <span className="whitespace-nowrap">Pass &amp; Play</span>
                 </button>
               </div>
-
-              {/* Sample 1 Mechanical Odometer Real Statistics Strip */}
-              <div className="pt-3 border-t border-[#E0D5C2]">
-                <button
-                  type="button"
-                  onClick={onOpenProfile}
-                  className="w-full grid grid-cols-3 divide-x divide-[#DFD4C0] text-center group cursor-pointer rounded-2xl py-1 hover:bg-[#EFE7D8]/50 transition-colors"
-                  aria-label={`View full stats: ${gamesPlayedCount} games played, ${winsCount} wins, ${winRatePct}% win rate`}
-                >
-                  <div className="px-1 flex flex-col items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
-                      <Trophy className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
-                      <span className="truncate">Games</span>
-                    </span>
-                    <MechanicalCounter
-                      value={gamesPlayedCount}
-                      minDigits={4}
-                      size="sm"
-                      label="Games Played"
-                    />
-                  </div>
-
-                  <div className="px-1 flex flex-col items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
-                      <Award className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
-                      <span className="truncate">Wins</span>
-                    </span>
-                    <MechanicalCounter
-                      value={winsCount}
-                      minDigits={4}
-                      size="sm"
-                      label="Wins"
-                    />
-                  </div>
-
-                  <div className="px-1 flex flex-col items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
-                      <BarChart3 className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
-                      <span className="truncate">Win Rate</span>
-                    </span>
-                    <MechanicalCounter
-                      value={winRatePct}
-                      minDigits={2}
-                      suffix="%"
-                      size="sm"
-                      label="Win Rate"
-                    />
-                  </div>
-                </button>
-              </div>
             </SkeuoPanel>
 
-            {/* Sample 1 Bottom 4 Circular Brushed-Metal Quick Controls */}
-            <nav
-              aria-label="Quick navigation"
-              className="grid grid-cols-4 gap-2 pt-1 pb-1"
-            >
-              <button
-                type="button"
-                onClick={onHowToPlay}
-                className="flex flex-col items-center gap-1.5 group cursor-pointer"
-              >
-                <span className="skeuo-enamel-frame w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full p-[3px] flex items-center justify-center transition-transform group-active:scale-95">
-                  <span className="w-full h-full rounded-full bg-gradient-to-b from-[#FBF7EE] to-[#EAE0CD] flex items-center justify-center text-[#6D532B] shadow-inner">
-                    <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
-                  </span>
-                </span>
-                <span className="font-display text-xs sm:text-sm font-bold text-[#2B231B]">
-                  How to Play
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenProfile}
-                className="flex flex-col items-center gap-1.5 group cursor-pointer"
-              >
-                <span className="skeuo-enamel-frame w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full p-[3px] flex items-center justify-center transition-transform group-active:scale-95">
-                  <span className="w-full h-full rounded-full bg-gradient-to-b from-[#FBF7EE] to-[#EAE0CD] flex items-center justify-center text-[#6D532B] shadow-inner">
-                    <BarChart3 className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
-                  </span>
-                </span>
-                <span className="font-display text-xs sm:text-sm font-bold text-[#2B231B]">
-                  Stats
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenTutorial ?? onHowToPlay}
-                className="flex flex-col items-center gap-1.5 group cursor-pointer"
-              >
-                <span className="skeuo-enamel-frame w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full p-[3px] flex items-center justify-center transition-transform group-active:scale-95">
-                  <span className="w-full h-full rounded-full bg-gradient-to-b from-[#FBF7EE] to-[#EAE0CD] flex items-center justify-center text-[#1B5B39] shadow-inner">
-                    <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
-                  </span>
-                </span>
-                <span className="font-display text-xs sm:text-sm font-bold text-[#2B231B]">
-                  Tutorial
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onSettings}
-                className="flex flex-col items-center gap-1.5 group cursor-pointer"
-              >
-                <span className="skeuo-enamel-frame w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full p-[3px] flex items-center justify-center transition-transform group-active:scale-95">
-                  <span className="w-full h-full rounded-full bg-gradient-to-b from-[#FBF7EE] to-[#EAE0CD] flex items-center justify-center text-[#6D532B] shadow-inner">
-                    <Settings className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
-                  </span>
-                </span>
-                <span className="font-display text-xs sm:text-sm font-bold text-[#2B231B]">
-                  Settings
-                </span>
-              </button>
-            </nav>
-          </div>
-
-          {/* Right / Multiplayer Discovery Column: Join by Room Code + Public Rooms */}
-          <div className="lg:col-span-6 w-full max-w-lg mx-auto lg:max-w-none space-y-4">
             {/* Join by Room Code Panel */}
             <SkeuoPanel screws className="p-5">
               <form onSubmit={handleJoinSubmit} className="space-y-3">
@@ -936,8 +933,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 )}
               </form>
             </SkeuoPanel>
+          </div>
 
-            {/* Public Rooms Discovery Panel */}
+          {/* Right / Public Rooms Discovery Column */}
+          <div className="lg:col-span-6 w-full max-w-lg mx-auto lg:max-w-none">
             <SkeuoPanel screws className="p-5 sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -951,7 +950,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     )}
                   </h2>
                   <p className="text-xs text-[#6E6051] mt-0.5">
-                    Open public tables only · Private rooms require a code or link
+                    Open tables anyone can join
                   </p>
                 </div>
                 <button
@@ -1051,8 +1050,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     <p className="text-xs text-[#6E6051] leading-relaxed">
                       {publicRooms.length === 0 ? (
                         <>
-                          Tap <strong>Play Online</strong> to host a public table for 2–6 players,
-                          or start <strong>Practice vs Bots</strong>.
+                          Tap <strong>Play Online</strong> to host a public table.
                         </>
                       ) : (
                         'Reset your filters to view other public rooms.'
@@ -1161,11 +1159,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     );
                   })
                 )}
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-[#E0D5C2] flex items-center gap-2 text-xs text-[#6E6051]">
-                <Lock className="w-3.5 h-3.5 shrink-0 text-[#1E6B42]" aria-hidden="true" />
-                <span>Private rooms never appear here and require a code or invite link.</span>
               </div>
             </SkeuoPanel>
           </div>

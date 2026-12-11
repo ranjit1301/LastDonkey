@@ -1462,25 +1462,17 @@ export default function App() {
   // =========================================================================
   const renderCurrentScreen = () => {
     if (screen === 'welcome') {
-      const combinedPlayed =
-        (profileData?.onlineStats.gamesPlayed ?? 0) + (profileData?.practiceStats.gamesPlayed ?? 0);
-      const combinedWins =
-        (profileData?.onlineStats.wins ?? 0) + (profileData?.practiceStats.wins ?? 0);
-      const combinedWinRate =
-        combinedPlayed > 0 ? Math.round((combinedWins / combinedPlayed) * 100) : 0;
-
       return (
         <WelcomeScreen
           initialPlayerName={settings.playerName}
           initialAvatarId={settings.selectedAvatarId}
-          homeStats={{
-            gamesPlayed: combinedPlayed,
-            wins: combinedWins,
-            winPercentage: combinedWinRate,
-          }}
           incomingInvite={incomingInvite}
           onClearIncomingInvite={clearInviteParams}
           onSavePlayerName={(playerName) => updateSettings({ ...settings, playerName })}
+          onCommitPlayerName={(playerName) => {
+            const trimmed = playerName.trim();
+            if (trimmed) syncProfileIdentity({ nickname: trimmed });
+          }}
           onSaveAvatarId={(selectedAvatarId) => {
             updateSettings({ ...settings, selectedAvatarId });
             if (selectedAvatarId) syncProfileIdentity({ avatarId: selectedAvatarId });

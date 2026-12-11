@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Award,
   BarChart3,
   Bot,
   Check,
@@ -468,6 +469,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     losses: 0,
     winPercentage: 0,
   };
+  const combinedGamesPlayed = onlineStats.gamesPlayed + practiceStats.gamesPlayed;
+  const combinedWins = onlineStats.wins + practiceStats.wins;
+  const combinedWinRate =
+    combinedGamesPlayed > 0 ? Math.round((combinedWins / combinedGamesPlayed) * 100) : 0;
   const ongoingGames = data?.ongoingGames ?? [];
 
   const { allCompleted, onlineCompleted, practiceCompleted } = useMemo(
@@ -614,7 +619,53 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             onToggle={() => handleToggleSection('statistics')}
             testId="statistics-section"
           >
-            <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Overall Combined Mechanical Odometer Counters (moved from Home screen) */}
+            <div
+              data-testid="overall-stats-odometer"
+              className="mt-2.5 rounded-2xl skeuo-card-inset px-2 py-3 grid grid-cols-3 divide-x divide-[#DFD4C0] text-center"
+            >
+              <div className="px-1 flex flex-col items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
+                  <Trophy className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
+                  <span className="truncate">Games</span>
+                </span>
+                <MechanicalCounter
+                  value={combinedGamesPlayed}
+                  minDigits={4}
+                  size="sm"
+                  label="Games Played"
+                />
+              </div>
+
+              <div className="px-1 flex flex-col items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
+                  <Award className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
+                  <span className="truncate">Wins</span>
+                </span>
+                <MechanicalCounter
+                  value={combinedWins}
+                  minDigits={4}
+                  size="sm"
+                  label="Wins"
+                />
+              </div>
+
+              <div className="px-1 flex flex-col items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
+                  <BarChart3 className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
+                  <span className="truncate">Win Rate</span>
+                </span>
+                <MechanicalCounter
+                  value={combinedWinRate}
+                  minDigits={2}
+                  suffix="%"
+                  size="sm"
+                  label="Win Rate"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
               <StatsCard
                 title="Online Competitive"
                 subtitle="Completed multiplayer rooms · Forfeits included"

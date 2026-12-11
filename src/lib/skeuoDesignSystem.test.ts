@@ -139,16 +139,29 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     }
   });
 
-  it('keeps WelcomeScreen free of fictional currencies, rewards, or fake mockup stats', () => {
+  it('keeps WelcomeScreen decluttered and free of fictional currencies, rewards, or fake mockup stats', () => {
     const welcomeSource = readFileSync(
       resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
+      'utf8'
+    );
+    const profileSource = readFileSync(
+      resolve(process.cwd(), 'src/screens/ProfileScreen.tsx'),
       'utf8'
     );
     assert.ok(!welcomeSource.includes('Daily Challenge'));
     assert.ok(!welcomeSource.includes('Achievements'));
     assert.ok(!welcomeSource.includes('0326'));
     assert.ok(!welcomeSource.includes('0198'));
-    assert.ok(welcomeSource.includes('/logo.png'));
-    assert.ok(welcomeSource.includes('MechanicalCounter'));
+    assert.ok(welcomeSource.includes('/logo-home.png'));
+    assert.ok(welcomeSource.includes('CLASSIC CARD GAME'));
+    assert.ok(welcomeSource.includes('skeuo-logo-medallion'));
+    assert.ok(!welcomeSource.includes('skeuo-emblem-plaque'));
+    assert.ok(!welcomeSource.includes('Rang Vapas'));
+    assert.ok(!welcomeSource.includes('MechanicalCounter'));
+    assert.ok(!welcomeSource.includes('aria-label="Quick navigation"'));
+    assert.ok(!welcomeSource.includes('aria-label="Create Room"'));
+    assert.ok(!welcomeSource.includes('data-testid="open-tutorial-button"'));
+    assert.ok(profileSource.includes('MechanicalCounter'));
+    assert.ok(profileSource.includes('data-testid="overall-stats-odometer"'));
   });
 });
