@@ -97,30 +97,50 @@ export function playTrickFailedSound(enabled: boolean): void {
   const ctx = getContext();
   if (!ctx) return;
 
-  // Soft, muted felt thump (gentle low sine/triangle decay, never harsh or buzzy)
+  // Short, subtle, distinctive Rang Vapas cue: crisp cut snap + soft warm descending tone
   const now = ctx.currentTime;
-  const notes = [
-    { freq: 210, endFreq: 165, offset: 0, dur: 0.11 },
-    { freq: 165, endFreq: 125, offset: 0.085, dur: 0.14 },
-  ];
 
-  notes.forEach(({ freq, endFreq, offset, dur }) => {
-    const t = now + offset;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, t);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+  const snapOsc = ctx.createOscillator();
+  const snapGain = ctx.createGain();
+  snapOsc.type = 'triangle';
+  snapOsc.frequency.setValueAtTime(480, now);
+  snapOsc.frequency.exponentialRampToValueAtTime(220, now + 0.08);
+  snapGain.gain.setValueAtTime(0.001, now);
+  snapGain.gain.linearRampToValueAtTime(0.06, now + 0.012);
+  snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+  snapOsc.connect(snapGain);
+  snapGain.connect(ctx.destination);
+  snapOsc.start(now);
+  snapOsc.stop(now + 0.1);
 
-    gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(0.055, t + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  const bodyOsc = ctx.createOscillator();
+  const bodyGain = ctx.createGain();
+  bodyOsc.type = 'sine';
+  bodyOsc.frequency.setValueAtTime(260, now + 0.055);
+  bodyOsc.frequency.exponentialRampToValueAtTime(148, now + 0.25);
+  bodyGain.gain.setValueAtTime(0.001, now + 0.055);
+  bodyGain.gain.linearRampToValueAtTime(0.068, now + 0.08);
+  bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+  bodyOsc.connect(bodyGain);
+  bodyGain.connect(ctx.destination);
+  bodyOsc.start(now + 0.055);
+  bodyOsc.stop(now + 0.28);
+}
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + dur + 0.01);
-  });
+/**
+ * Triggers a short, crisp haptic vibration pattern on supported mobile devices
+ * when Rang Vapas (failed trick) occurs. Safe no-op on desktop or restricted webviews.
+ */
+export function triggerRangVapasHaptic(enabled: boolean): boolean {
+  if (!enabled) return false;
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(navigator.vibrate([26, 34, 42]));
+  } catch {
+    return false;
+  }
 }
 
 export function playGameOverSound(enabled: boolean): void {

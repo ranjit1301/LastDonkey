@@ -153,6 +153,10 @@ export interface ClientRoomState {
   rematch: RematchState | null;
   yourPlayerId: string;
   matchId: string | null;
+  /** Room instance creation timestamp (ms) so clients distinguish recreated rooms / server restarts */
+  createdAt?: number;
+  /** Monotonic server state sequence number incremented on every room state mutation/broadcast */
+  stateVersion?: number;
   removedFromOngoingGame: boolean;
   closeReason: string | null;
 }

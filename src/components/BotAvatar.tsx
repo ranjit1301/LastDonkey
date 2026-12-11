@@ -1574,6 +1574,8 @@ export interface PlayerAvatarProps {
   /** Render the expressive cartoon human face even in calm state (used on table & expression demo) */
   showHumanFace?: boolean;
   activeTurn?: boolean;
+  /** Temporary failed-trick visual role: red/orange cutter highlight or warm golden collector highlight */
+  trickRole?: 'cutter' | 'collector' | null;
   disconnected?: boolean;
   penaltyDelta?: number | null;
   animated?: boolean;
@@ -1604,6 +1606,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   humanPersona,
   showHumanFace = false,
   activeTurn = false,
+  trickRole = null,
   disconnected = false,
   penaltyDelta = null,
   animated = true,
@@ -1727,33 +1730,47 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     ? getBotReliefMotionStyle(botProfile.id)
     : HUMAN_PERSONA_META[resolvedPersona].motion;
 
+  const isCutterHighlight = trickRole === 'cutter';
+  const isCollectorHighlight = trickRole === 'collector';
+
   // Enamel-style metallic circular frame border keeping the facial expression the clear visual focus
-  const ringClass = isSpeaking
-    ? 'ring-[2.5px] ring-[#22A358] shadow-[0_0_0_2px_rgba(255,255,255,0.85),0_0_14px_rgba(34,163,88,0.65)]'
-    : isTauntActive
-      ? 'ring-[2.5px] ring-[#D6A33B] shadow-[0_0_0_2px_rgba(255,250,235,0.9),0_0_16px_rgba(214,163,59,0.65)]'
-      : isReliefActive
-        ? 'ring-[2.5px] ring-[#2E9E5B] shadow-[0_0_0_2px_rgba(255,255,255,0.85),0_0_12px_rgba(46,158,91,0.45)]'
-        : expression === 'donkey'
-          ? 'ring-[3px] ring-[#C79A3F] shadow-[0_0_0_2px_rgba(255,252,244,0.92),0_6px_16px_rgba(42,32,18,0.3)]'
-          : activeTurn
-            ? 'ring-[2.5px] ring-[#C79A3F] shadow-[0_0_0_2px_rgba(255,252,244,0.92),0_0_14px_rgba(199,154,63,0.58)]'
-            : effectivePenaltyExpr && expressionIntensity >= 2
-              ? 'ring-[2.5px] ring-[#D1493B] shadow-[0_0_0_2px_rgba(255,244,242,0.85),0_2px_8px_rgba(180,40,27,0.28)]'
-              : 'ring-[2px] ring-[#C9BDA7] shadow-[inset_0_1px_1px_rgba(255,255,255,0.8),0_2px_6px_rgba(42,32,18,0.18)]';
+  // Distinct color hierarchy: Cutter = Red/Orange, Collector = Gold, Active Turn = Emerald Green
+  const ringClass = isCutterHighlight
+    ? `ring-[2.5px] ring-[#EF4444] shadow-[0_0_0_2px_rgba(255,244,240,0.92),0_0_16px_rgba(249,115,22,0.72)] ${
+        animated ? 'cutter-avatar-pulse' : ''
+      }`
+    : isCollectorHighlight
+      ? `ring-[2.5px] ring-[#EAB308] shadow-[0_0_0_2px_rgba(255,252,235,0.92),0_0_16px_rgba(245,158,11,0.68)] ${
+          animated ? 'collector-avatar-pulse' : ''
+        }`
+      : isSpeaking
+        ? 'ring-[2.5px] ring-[#22A358] shadow-[0_0_0_2px_rgba(255,255,255,0.85),0_0_14px_rgba(34,163,88,0.65)]'
+        : isTauntActive
+          ? 'ring-[2.5px] ring-[#EA580C] shadow-[0_0_0_2px_rgba(255,245,238,0.9),0_0_16px_rgba(234,88,12,0.62)]'
+          : isReliefActive
+            ? 'ring-[2.5px] ring-[#2E9E5B] shadow-[0_0_0_2px_rgba(255,255,255,0.85),0_0_12px_rgba(46,158,91,0.45)]'
+            : expression === 'donkey'
+              ? 'ring-[3px] ring-[#C79A3F] shadow-[0_0_0_2px_rgba(255,252,244,0.92),0_6px_16px_rgba(42,32,18,0.3)]'
+              : activeTurn
+                ? 'ring-[2.5px] ring-[#22A358] shadow-[0_0_0_2px_rgba(255,255,255,0.92),0_0_14px_rgba(34,163,88,0.58)]'
+                : effectivePenaltyExpr && expressionIntensity >= 2
+                  ? 'ring-[2.5px] ring-[#D1493B] shadow-[0_0_0_2px_rgba(255,244,242,0.85),0_2px_8px_rgba(180,40,27,0.28)]'
+                  : 'ring-[2px] ring-[#C9BDA7] shadow-[inset_0_1px_1px_rgba(255,255,255,0.8),0_2px_6px_rgba(42,32,18,0.18)]';
 
   const motionAnimClass = !animated
     ? ''
-    : isTauntActive
-      ? 'avatar-shock-bounce'
-      : isReliefActive
-        ? RELIEF_MOTION_CLASS[reliefMotionStyle]
-        : effectivePenaltyExpr === 'shocked' ||
-            (effectivePenaltyExpr === 'annoyed' && expressionIntensity >= 2)
-          ? 'avatar-shock-bounce'
-          : effectivePenaltyExpr === 'crying' && expressionIntensity >= 2
-            ? 'avatar-dizzy-wobble'
-            : '';
+    : isCutterHighlight
+      ? 'cutter-avatar-shake'
+      : isTauntActive
+        ? 'avatar-shock-bounce'
+        : isReliefActive
+          ? RELIEF_MOTION_CLASS[reliefMotionStyle]
+          : effectivePenaltyExpr === 'shocked' ||
+              (effectivePenaltyExpr === 'annoyed' && expressionIntensity >= 2)
+            ? 'avatar-shock-bounce'
+            : effectivePenaltyExpr === 'crying' && expressionIntensity >= 2
+              ? 'avatar-dizzy-wobble'
+              : '';
 
   const renderHumanFace =
     !botProfile && (showHumanFace || expression !== 'normal' || isReliefActive || isTauntActive);
@@ -1929,8 +1946,22 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           </span>
         )}
 
-      {/* Playful Rang Vapas Cutter Taunt Speech Tag */}
-      {isTauntActive && tauntMeta && !hideTauntCaption && (
+      {/* Temporary Prominent "CUT!" Badge on Cutter Avatar (zero layout shift) */}
+      {isCutterHighlight && (
+        <span
+          role="status"
+          aria-live="polite"
+          data-testid="cutter-badge"
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded-full bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#DC2626] border border-[#FED7AA] text-white font-display font-black tracking-wider uppercase shadow-[0_4px_12px_rgba(220,38,38,0.58)] ${
+            animated ? 'trick-badge-pop' : ''
+          } ${dims.badge}`}
+        >
+          CUT!
+        </span>
+      )}
+
+      {/* Playful Rang Vapas Cutter Taunt Speech Tag (shown only when CUT! badge is not already shown) */}
+      {!isCutterHighlight && isTauntActive && tauntMeta && !hideTauntCaption && (
         <motion.div
           role="status"
           aria-live="polite"
@@ -1950,20 +1981,19 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         </motion.div>
       )}
 
-      {/* Preserved Stage 4 Floating "+N Cards" Penalty Badge */}
-      {!isReliefActive && !isTauntActive && penaltyDelta !== null && penaltyDelta > 0 && (
-        <motion.div
+      {/* Temporary Golden "+N CARDS" Collector Badge (zero layout shift, clearly distinct from red/orange CUT!) */}
+      {!isReliefActive && !isCutterHighlight && penaltyDelta !== null && penaltyDelta > 0 && (
+        <span
           role="status"
           aria-live="polite"
           data-testid="penalty-cards-delta"
-          initial={animated ? { opacity: 0, y: 8, scale: 0.72 } : false}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={animated ? { opacity: 0, y: -8, scale: 0.9 } : undefined}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className={`pointer-events-none absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded-full bg-[#DC2626] border border-[#FECACA] text-white font-mono font-extrabold shadow-[0_4px_12px_rgba(220,38,38,0.55)] tabular-nums ${dims.badge}`}
+          data-collector-cards={penaltyDelta}
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded-full bg-gradient-to-r from-[#B45309] via-[#D97706] to-[#CA8A04] border border-[#FEF08A] text-white font-mono font-extrabold uppercase tracking-tight shadow-[0_4px_12px_rgba(217,119,6,0.58)] tabular-nums ${
+            animated ? 'trick-badge-pop' : ''
+          } ${dims.badge}`}
         >
-          +{penaltyDelta} {penaltyDelta === 1 ? 'Card' : 'Cards'}
-        </motion.div>
+          +{penaltyDelta} {penaltyDelta === 1 ? 'CARD' : 'CARDS'}
+        </span>
       )}
     </div>
   );

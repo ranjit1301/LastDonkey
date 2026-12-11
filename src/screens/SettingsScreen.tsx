@@ -43,13 +43,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[#282119]">Sound Effects</h2>
               <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
-                Gentle card flicks, trick chimes, and soft cut feedback.
+                Gentle card flicks, trick chimes, and distinctive Rang Vapas cut cues.
               </p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={settings.soundEnabled}
+              aria-label="Sound Effects"
               onClick={() => patch({ soundEnabled: !settings.soundEnabled })}
               className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 settings.soundEnabled
@@ -61,12 +62,38 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </button>
           </div>
 
+          {/* Vibration / Haptic Feedback */}
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-[#282119]">
+                Vibration / Haptic Feedback
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+                Short tactile vibration on supported mobile devices when Rang Vapas occurs.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.vibrationEnabled}
+              aria-label="Vibration / Haptic Feedback"
+              onClick={() => patch({ vibrationEnabled: !settings.vibrationEnabled })}
+              className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                settings.vibrationEnabled
+                  ? 'skeuo-btn-emerald'
+                  : 'skeuo-recessed text-[#5C4E41]'
+              }`}
+            >
+              {settings.vibrationEnabled ? 'On' : 'Off'}
+            </button>
+          </div>
+
           {/* Game Animations */}
           <div className="p-5 flex items-center justify-between gap-4">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[#282119]">Game Animations</h2>
               <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
-                Failed-trick card flights, avatar reactions, and celebration effects.
+                Cutter &amp; collector highlights, card collection flights, and celebration effects.
               </p>
             </div>
             <button

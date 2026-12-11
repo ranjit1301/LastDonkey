@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   canVoluntarilyExit,
   chooseBotCard,
+  chooseRandomLegalCard,
   continueAfterTrick,
   createInitialGameState,
   formatCard,
@@ -100,6 +101,8 @@ export interface InternalRoom {
   createdAt: number;
   lastActivityAt: number;
   finishedAt: number | null;
+  /** Monotonic state version incremented on every mutation/broadcast so clients drop delayed/out-of-order frames */
+  stateVersion: number;
   // Server timers
   turnTimer?: ReturnType<typeof setTimeout>;
   botTimer?: ReturnType<typeof setTimeout>;
@@ -248,6 +251,7 @@ export class RoomManager {
 
   private touchRoom(room: InternalRoom): void {
     room.lastActivityAt = Date.now();
+    room.stateVersion += 1;
   }
 
   private revokePlayerTokens(room: InternalRoom, playerId: string): void {
@@ -535,6 +539,8 @@ export class RoomManager {
       rematch: room.rematch ? { ...room.rematch, votes: { ...room.rematch.votes } } : null,
       yourPlayerId: viewerPlayerId,
       matchId: room.matchId,
+      createdAt: room.createdAt,
+      stateVersion: room.stateVersion,
       removedFromOngoingGame: room.removedPlayerIds.has(viewerPlayerId),
       closeReason: room.closeReason,
     };
@@ -646,6 +652,7 @@ export class RoomManager {
       createdAt: now,
       lastActivityAt: now,
       finishedAt: null,
+      stateVersion: 1,
     };
 
     this.rooms.set(roomCode, room);
@@ -2330,8 +2337,10 @@ export class RoomManager {
   private clearTurnAndBotTimers(room: InternalRoom): void {
     if (room.turnTimer) clearTimeout(room.turnTimer);
     if (room.botTimer) clearTimeout(room.botTimer);
+    if (room.trickTimer) clearTimeout(room.trickTimer);
     room.turnTimer = undefined;
     room.botTimer = undefined;
+    room.trickTimer = undefined;
     room.turnDeadlineAt = null;
   }
 
@@ -2341,10 +2350,6 @@ export class RoomManager {
 
     if (room.gameState.phase === 'finished') {
       this.clearTurnAndBotTimers(room);
-      if (room.trickTimer) {
-        clearTimeout(room.trickTimer);
-        room.trickTimer = undefined;
-      }
       room.status = 'finished';
       room.finishedAt = Date.now();
       this.sink.onMatchCompleted?.(room);
@@ -2373,9 +2378,19 @@ export class RoomManager {
     if (room.gameState.phase === 'trick_result') {
       const isFailed = room.gameState.lastOutcome?.type === 'failed';
       const delay = isFailed ? this.opts.trickFailDelayMs : this.opts.trickSuccessDelayMs;
-      if (room.trickTimer) clearTimeout(room.trickTimer);
+      const expectedMatchId = room.matchId;
+      const expectedTrickNumber = room.gameState.currentTrick.trickNumber;
       room.trickTimer = setTimeout(() => {
-        if (!room.gameState || room.gameState.phase !== 'trick_result') return;
+        room.trickTimer = undefined;
+        if (
+          room.status !== 'playing' ||
+          !room.gameState ||
+          room.matchId !== expectedMatchId ||
+          room.gameState.phase !== 'trick_result' ||
+          room.gameState.currentTrick.trickNumber !== expectedTrickNumber
+        ) {
+          return;
+        }
         room.gameState = continueAfterTrick(room.gameState);
         this.handlePostStateTransition(room);
       }, delay);
@@ -2391,15 +2406,29 @@ export class RoomManager {
 
     // Bot turn -> routes strictly through sanitized BotPublicObservation for room.difficulty
     if (currentPlayer.type === 'bot') {
+      const expectedMatchId = room.matchId;
+      const expectedTrickNumber = room.gameState.currentTrick.trickNumber;
+      const expectedPlayCount = room.gameState.currentTrick.plays.length;
       room.botTimer = setTimeout(() => {
-        if (!room.gameState || room.gameState.phase !== 'playing') return;
-        if (room.gameState.currentTurnPlayerId !== currentPlayer.id) return;
-        const card = chooseBotCard(
-          room.gameState,
-          currentPlayer.id,
-          room.difficulty,
-          this.opts.rng
-        );
+        room.botTimer = undefined;
+        if (
+          room.status !== 'playing' ||
+          !room.gameState ||
+          room.matchId !== expectedMatchId ||
+          room.gameState.phase !== 'playing' ||
+          room.gameState.currentTurnPlayerId !== currentPlayer.id ||
+          room.gameState.currentTrick.trickNumber !== expectedTrickNumber ||
+          room.gameState.currentTrick.plays.length !== expectedPlayCount
+        ) {
+          return;
+        }
+        const card =
+          chooseBotCard(
+            room.gameState,
+            currentPlayer.id,
+            room.difficulty,
+            this.opts.rng
+          ) ?? chooseRandomLegalCard(room.gameState, currentPlayer.id, this.opts.rng);
         if (!card) return;
         const res = playCard(room.gameState, currentPlayer.id, card.id, { isAutoPlay: true });
         if (res.ok) {
@@ -2421,6 +2450,7 @@ export class RoomManager {
 
     if (effectiveSeconds > 0) {
       room.turnDeadlineAt = Date.now() + effectiveSeconds * 1000;
+      this.touchRoom(room);
       this.sink.onRoomUpdated(room);
 
       room.turnTimer = setTimeout(() => {
@@ -2436,6 +2466,7 @@ export class RoomManager {
     if (fallbackSeconds <= 0) return;
 
     room.turnDeadlineAt = Date.now() + fallbackSeconds * 1000;
+    this.touchRoom(room);
     this.sink.onRoomUpdated(room);
 
     room.turnTimer = setTimeout(() => {

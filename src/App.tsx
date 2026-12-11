@@ -8,6 +8,7 @@ import { Clock, Home, Layers, Loader2, RefreshCw } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import {
   chooseBotCard,
+  chooseRandomLegalCard,
   continueAfterTrick,
   createInitialGameState,
   formatCard,
@@ -17,6 +18,12 @@ import {
   type GameState,
 } from './engine';
 import { executeLocalVoluntaryExit } from './lib/localExit';
+import {
+  buildTrickEventId,
+  shouldAcceptRoomStateUpdate,
+  TRICK_NOTIFICATION_DURATION_MS,
+  TrickFeedbackGate,
+} from './lib/trickLifecycle';
 import { computeOverlayTurnAlert } from './lib/turnTimer';
 import {
   playCardSound,
@@ -24,6 +31,7 @@ import {
   playGameOverSound,
   playTrickFailedSound,
   playTrickSuccessSound,
+  triggerRangVapasHaptic,
 } from './lib/audio';
 import {
   isCapacitorAndroidRuntime,
@@ -221,6 +229,9 @@ export default function App() {
   onlineRoomRef.current = onlineRoom;
   const localGameRef = useRef<GameState | null>(null);
   localGameRef.current = localGame;
+  const [localGameId, setLocalGameId] = useState<string>('local-initial');
+  const [suppressOnlineTrickReplay, setSuppressOnlineTrickReplay] = useState<boolean>(false);
+  const trickFeedbackGateRef = useRef<TrickFeedbackGate>(new TrickFeedbackGate());
   const localMatchMetaRef = useRef<{
     matchId: string;
     startedAt: number;
@@ -317,30 +328,61 @@ export default function App() {
         setMultiTabConflict(null);
         setRestoringRoomCode(null);
       },
-      onRoomState: (room) => {
+      onRoomState: (room, meta) => {
+        const isReconnectSnapshot = Boolean(meta?.isReconnectSnapshot);
+        // Drop delayed, stale, or out-of-order room_state frames so an old trick can never resurrect
+        if (
+          !shouldAcceptRoomStateUpdate(onlineRoomRef.current, room, {
+            isReconnectSnapshot,
+          })
+        ) {
+          return;
+        }
+
         setHomeError(null);
         setRestoringRoomCode(null);
         setMultiTabConflict(null);
         setRejoinableRoom(null);
         client.clearAwayOnHome();
+        setSuppressOnlineTrickReplay(isReconnectSnapshot);
+        onlineRoomRef.current = room;
         setOnlineRoom(room);
 
-        // Trigger subtle audio cues on authoritative state transitions
+        // Trigger deduplicated audio & haptic cues ONLY on fresh live state transitions (never replay on reconnect)
         const soundOn = settingsRef.current.soundEnabled;
+        const vibrationOn = settingsRef.current.vibrationEnabled;
         const phase = room.gameState?.phase ?? null;
         const playsCount = room.gameState?.currentTrick.plays.length ?? 0;
+        const onlineGameId = room.matchId ?? `online:${room.roomCode}`;
 
-        if (phase === 'finished' && prevOnlinePhaseRef.current !== 'finished') {
-          playGameOverSound(soundOn);
-        } else if (phase === 'trick_result' && prevOnlinePhaseRef.current !== 'trick_result') {
-          if (room.gameState?.lastOutcome?.type === 'failed') {
-            playTrickFailedSound(soundOn);
-          } else {
-            playTrickSuccessSound(soundOn);
+        if (phase === 'trick_result' && room.gameState?.lastOutcome) {
+          const trickId = buildTrickEventId(onlineGameId, room.gameState.lastOutcome);
+          if (trickFeedbackGateRef.current.consume(onlineGameId, trickId, isReconnectSnapshot)) {
+            if (room.gameState.lastOutcome.type === 'failed') {
+              playTrickFailedSound(soundOn);
+              triggerRangVapasHaptic(vibrationOn);
+            } else {
+              playTrickSuccessSound(soundOn);
+            }
           }
-        } else if (phase === 'playing' && playsCount > prevOnlinePlaysRef.current) {
+        } else if (phase === 'finished' && prevOnlinePhaseRef.current !== 'finished') {
+          if (room.gameState?.lastOutcome) {
+            trickFeedbackGateRef.current.markSeen(
+              onlineGameId,
+              buildTrickEventId(onlineGameId, room.gameState.lastOutcome)
+            );
+          }
+          if (!isReconnectSnapshot) {
+            playGameOverSound(soundOn);
+          }
+        } else if (
+          !isReconnectSnapshot &&
+          phase === 'playing' &&
+          playsCount > prevOnlinePlaysRef.current
+        ) {
           playCardSound(soundOn);
         } else if (
+          !isReconnectSnapshot &&
           room.status === 'playing' &&
           prevOnlinePhaseRef.current === null
         ) {
@@ -368,6 +410,7 @@ export default function App() {
         setTableOverlay(null);
         if (snapshot.matchStatus === 'ongoing') {
           coordinator.releaseOwnership();
+          onlineRoomRef.current = null;
           setOnlineRoom(null);
           prevOnlinePhaseRef.current = null;
           prevOnlinePlaysRef.current = 0;
@@ -444,6 +487,7 @@ export default function App() {
         setRestoringRoomCode(null);
         setMultiTabConflict(null);
         setTableOverlay(null);
+        onlineRoomRef.current = null;
         setOnlineRoom(null);
         setRejoinableRoom(null);
         prevOnlinePhaseRef.current = null;
@@ -465,6 +509,7 @@ export default function App() {
         setMultiTabConflict(null);
         setTableOverlay(null);
         const wasInRoom = onlineRoomRef.current !== null;
+        onlineRoomRef.current = null;
         setOnlineRoom(null);
         setRejoinableRoom(null);
         prevOnlinePhaseRef.current = null;
@@ -482,6 +527,7 @@ export default function App() {
         setRestoringRoomCode(null);
         setMultiTabConflict(null);
         setTableOverlay(null);
+        onlineRoomRef.current = null;
         setOnlineRoom(null);
         setRejoinableRoom(null);
         prevOnlinePhaseRef.current = null;
@@ -511,6 +557,7 @@ export default function App() {
           isHost: info.isHost,
           rematchActive: info.rematchActive,
         });
+        onlineRoomRef.current = null;
         setOnlineRoom(null);
         prevOnlinePhaseRef.current = null;
         prevOnlinePlaysRef.current = 0;
@@ -789,6 +836,8 @@ export default function App() {
       startedAt: Date.now(),
       submitted: false,
     };
+    trickFeedbackGateRef.current.reset(newMatchId);
+    setLocalGameId(newMatchId);
     setLocalGame(fresh);
     setScreen('table');
     playDealSound(settingsRef.current.soundEnabled);
@@ -830,11 +879,19 @@ export default function App() {
       const res = playCard(prev, playerId, cardId, { isAutoPlay: false });
       if (!res.ok) return prev;
       const soundOn = settingsRef.current.soundEnabled;
+      const vibrationOn = settingsRef.current.vibrationEnabled;
+      const gameId = localMatchMetaRef.current?.matchId ?? 'local';
       const next = res.state;
       if (next.phase === 'finished') playGameOverSound(soundOn);
       else if (next.phase === 'trick_result' && next.lastOutcome) {
-        if (next.lastOutcome.type === 'success') playTrickSuccessSound(soundOn);
-        else playTrickFailedSound(soundOn);
+        const trickId = buildTrickEventId(gameId, next.lastOutcome);
+        if (trickFeedbackGateRef.current.consume(gameId, trickId)) {
+          if (next.lastOutcome.type === 'success') playTrickSuccessSound(soundOn);
+          else {
+            playTrickFailedSound(soundOn);
+            triggerRangVapasHaptic(vibrationOn);
+          }
+        }
       } else {
         playCardSound(soundOn);
       }
@@ -864,10 +921,18 @@ export default function App() {
         }
 
         const next = res.state;
+        const vibrationOn = settingsRef.current.vibrationEnabled;
+        const gameId = localMatchMetaRef.current?.matchId ?? 'local';
         if (next.phase === 'finished') playGameOverSound(soundOn);
         else if (next.phase === 'trick_result' && next.lastOutcome) {
-          if (next.lastOutcome.type === 'success') playTrickSuccessSound(soundOn);
-          else playTrickFailedSound(soundOn);
+          const trickId = buildTrickEventId(gameId, next.lastOutcome);
+          if (trickFeedbackGateRef.current.consume(gameId, trickId)) {
+            if (next.lastOutcome.type === 'success') playTrickSuccessSound(soundOn);
+            else {
+              playTrickFailedSound(soundOn);
+              triggerRangVapasHaptic(vibrationOn);
+            }
+          }
         } else {
           playCardSound(soundOn);
         }
@@ -933,16 +998,26 @@ export default function App() {
         if (!prev || prev.phase !== 'playing' || prev.currentTurnPlayerId !== current.id) {
           return prev;
         }
-        const card = chooseBotCard(prev, current.id, prev.difficulty);
+        const card =
+          chooseBotCard(prev, current.id, prev.difficulty) ??
+          chooseRandomLegalCard(prev, current.id);
         if (!card) return prev;
         const res = playCard(prev, current.id, card.id, { isAutoPlay: true });
         if (!res.ok) return prev;
         const soundOn = settingsRef.current.soundEnabled;
+        const vibrationOn = settingsRef.current.vibrationEnabled;
+        const gameId = localMatchMetaRef.current?.matchId ?? 'local';
         const next = res.state;
         if (next.phase === 'finished') playGameOverSound(soundOn);
         else if (next.phase === 'trick_result' && next.lastOutcome) {
-          if (next.lastOutcome.type === 'success') playTrickSuccessSound(soundOn);
-          else playTrickFailedSound(soundOn);
+          const trickId = buildTrickEventId(gameId, next.lastOutcome);
+          if (trickFeedbackGateRef.current.consume(gameId, trickId)) {
+            if (next.lastOutcome.type === 'success') playTrickSuccessSound(soundOn);
+            else {
+              playTrickFailedSound(soundOn);
+              triggerRangVapasHaptic(vibrationOn);
+            }
+          }
         } else {
           playCardSound(soundOn);
         }
@@ -951,7 +1026,7 @@ export default function App() {
     }, getBotDelayMs(settings.gameSpeed));
 
     return () => window.clearTimeout(timer);
-  }, [onlineRoom, screen, localGame, settings.gameSpeed]);
+  }, [onlineRoom, screen, localGame, localGameId, settings.gameSpeed]);
 
   // Local auto-advance after trick banner
   const localTrickDurationMs = getTrickAutoAdvanceMs(
@@ -1047,6 +1122,7 @@ export default function App() {
       // Offline / already disconnected in lobby or results — clean up locally
       exitPendingRef.current = false;
       client?.disconnect();
+      onlineRoomRef.current = null;
       setOnlineRoom(null);
       prevOnlinePhaseRef.current = null;
       prevOnlinePlaysRef.current = 0;
@@ -1065,6 +1141,7 @@ export default function App() {
       if (!exitPendingRef.current) return;
       exitPendingRef.current = false;
       client.disconnect();
+      onlineRoomRef.current = null;
       setOnlineRoom(null);
       prevOnlinePhaseRef.current = null;
       prevOnlinePlaysRef.current = 0;
@@ -1096,6 +1173,7 @@ export default function App() {
         isHost: room.hostPlayerId === room.yourPlayerId || room.suspendedHostId === room.yourPlayerId,
         rematchActive: Boolean(room.rematch),
       });
+      onlineRoomRef.current = null;
       setOnlineRoom(null);
       setScreen('welcome');
       return;
@@ -1129,6 +1207,7 @@ export default function App() {
           latestRoom.suspendedHostId === latestRoom.yourPlayerId,
         rematchActive: Boolean(latestRoom.rematch),
       });
+      onlineRoomRef.current = null;
       setOnlineRoom(null);
       setScreen('welcome');
     }, 3500);
@@ -1216,6 +1295,7 @@ export default function App() {
     setMultiTabConflict(null);
     setRestoringRoomCode(null);
     setTableOverlay(null);
+    onlineRoomRef.current = null;
     setOnlineRoom(null);
     prevOnlinePhaseRef.current = null;
     prevOnlinePlaysRef.current = 0;
@@ -1232,6 +1312,7 @@ export default function App() {
     setRestoringRoomCode(null);
     setMultiTabConflict(null);
     setTableOverlay(null);
+    onlineRoomRef.current = null;
     setOnlineRoom(null);
     prevOnlinePhaseRef.current = null;
     prevOnlinePlaysRef.current = 0;
@@ -1664,6 +1745,12 @@ export default function App() {
         return (
           <>
             <CardTableScreen
+              gameId={
+                onlineRoom
+                  ? onlineRoom.matchId ?? `online:${onlineRoom.roomCode}`
+                  : localGameId
+              }
+              suppressTrickReplay={Boolean(onlineRoom && suppressOnlineTrickReplay)}
               gameState={activeGameState}
               settings={settings}
               roomCode={onlineRoom ? onlineRoom.roomCode : localLobby.roomCode}
@@ -1672,13 +1759,7 @@ export default function App() {
               connectionInfo={connectionInfo}
               onRetryReconnect={handleRetryReconnect}
               onReturnHome={handleReturnHomeFromDisconnect}
-              trickNotificationDurationMs={
-                onlineRoom
-                  ? activeGameState.lastOutcome?.type === 'failed'
-                    ? 2100
-                    : 1500
-                  : localTrickDurationMs
-              }
+              trickNotificationDurationMs={TRICK_NOTIFICATION_DURATION_MS}
               onPlayCard={(playerId, cardId) => {
                 if (onlineRoom) {
                   mpClientRef.current?.send({ type: 'play_card', cardId });

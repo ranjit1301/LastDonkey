@@ -14,6 +14,7 @@ export type TurnTimerSeconds = 0 | 10 | 15 | 20 | 30;
 
 export interface AppSettings {
   soundEnabled: boolean;
+  vibrationEnabled: boolean;
   animationsEnabled: boolean;
   playTapMode: PlayTapMode;
   sortOrder: 'desc' | 'asc';
@@ -29,6 +30,7 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   soundEnabled: true,
+  vibrationEnabled: true,
   animationsEnabled: true,
   playTapMode: 'confirm',
   sortOrder: 'desc',

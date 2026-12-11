@@ -89,8 +89,12 @@ export interface StoredSessionMeta {
   fingerprint: string;
 }
 
+export interface RoomStateUpdateMeta {
+  isReconnectSnapshot: boolean;
+}
+
 export interface MultiplayerCallbacks {
-  onRoomState: (room: ClientRoomState) => void;
+  onRoomState: (room: ClientRoomState, meta?: RoomStateUpdateMeta) => void;
   onNotification: (notification: RoomNotification) => void;
   onError: (message: string, code?: string) => void;
   onLeftRoom: (reason: LeaveRoomReason, message?: string) => void;
@@ -806,7 +810,9 @@ export class MultiplayerClient {
           this.awaitingReconnectConfirmation = false;
           this.hasEverEstablishedRoom = true;
           this.emitConnection('connected', 0);
-          this.callbacks.onRoomState(msg.room);
+          this.callbacks.onRoomState(msg.room, {
+            isReconnectSnapshot: shouldConfirmReconnect,
+          });
           if (shouldConfirmReconnect) {
             this.callbacks.onReconnected?.(msg.room.roomCode);
           }
