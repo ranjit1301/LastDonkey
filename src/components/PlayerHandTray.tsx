@@ -329,14 +329,16 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                         : 'min-h-[28px] py-0.5'
                     } px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums transition-all cursor-pointer ${
                       highlightPlayableSuit
-                        ? 'skeuo-btn-brass text-[#2B1F06] ring-1 ring-[#C79A3F]'
-                        : 'skeuo-btn-ivory text-[#231D17]'
+                        ? 'skeuo-btn-brass midnight-suit-pill-active text-[#2B1F06] dark:text-[#ECFDF5] ring-1 ring-[#C79A3F] dark:ring-0'
+                        : 'skeuo-btn-ivory text-[#231D17] dark:text-[#F2F5FA]'
                     }`}
                   >
                     <span
                       aria-hidden="true"
                       className={`text-xs sm:text-sm leading-none ${
-                        red ? 'text-[#C62828]' : 'text-[#1A1A1A]'
+                        red
+                          ? 'text-[#C62828] dark:text-[#F87171]'
+                          : 'text-[#1A1A1A] dark:text-[#F2F5FA]'
                       }`}
                     >
                       {SUIT_SYMBOLS[group.suit]}
@@ -355,7 +357,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                 disabled={!scrollMetrics.canScrollLeft}
                 onClick={() => scrollByDirection(-1)}
                 aria-label="Scroll hand left"
-                className="w-7 h-7 rounded-lg skeuo-btn-silver text-[#231D17] flex items-center justify-center active:scale-95 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                className="w-7 h-7 rounded-lg skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] flex items-center justify-center active:scale-95 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -364,7 +366,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                 disabled={!scrollMetrics.canScrollRight}
                 onClick={() => scrollByDirection(1)}
                 aria-label="Scroll hand right"
-                className="w-7 h-7 rounded-lg skeuo-btn-silver text-[#231D17] flex items-center justify-center active:scale-95 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                className="w-7 h-7 rounded-lg skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] flex items-center justify-center active:scale-95 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -383,24 +385,24 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
             onClick={() => scrollByDirection(-1)}
             aria-label="Scroll hand left"
             title="Scroll cards left"
-            className="hidden sm:flex shrink-0 w-8 h-12 rounded-xl skeuo-btn-silver text-[#231D17] items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            className="hidden sm:flex shrink-0 w-8 h-12 rounded-xl skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
 
-        {/* Scroll Viewport with Ivory Edge Fade Cues */}
+        {/* Scroll Viewport with Theme-Aware Edge Fade Cues */}
         <div className="relative flex-1 min-w-0">
           {scrollMetrics.canScrollLeft && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 w-7 sm:w-9 z-30 bg-gradient-to-r from-[#F6EFE2] via-[#F6EFE2]/75 to-transparent rounded-l-lg"
+              className="pointer-events-none absolute inset-y-0 left-0 w-7 sm:w-9 z-30 bg-gradient-to-r from-[#F6EFE2] via-[#F6EFE2]/75 dark:from-[#171C26] dark:via-[#171C26]/75 to-transparent rounded-l-lg"
             />
           )}
           {scrollMetrics.canScrollRight && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-7 sm:w-9 z-30 bg-gradient-to-l from-[#F6EFE2] via-[#F6EFE2]/75 to-transparent rounded-r-lg"
+              className="pointer-events-none absolute inset-y-0 right-0 w-7 sm:w-9 z-30 bg-gradient-to-l from-[#F6EFE2] via-[#F6EFE2]/75 dark:from-[#171C26] dark:via-[#171C26]/75 to-transparent rounded-r-lg"
             />
           )}
 
@@ -471,7 +473,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
             onClick={() => scrollByDirection(1)}
             aria-label="Scroll hand right"
             title="Scroll cards right"
-            className="hidden sm:flex shrink-0 w-8 h-12 rounded-xl skeuo-btn-silver text-[#231D17] items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            className="hidden sm:flex shrink-0 w-8 h-12 rounded-xl skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>

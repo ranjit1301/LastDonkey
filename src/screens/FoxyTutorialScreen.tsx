@@ -577,10 +577,10 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             className="relative z-20 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ring-1 ring-[#C59B43]/50"
           >
             <div className="min-w-0">
-              <div className="text-xs font-bold text-[#8E5810]">
+              <div className="text-xs font-bold text-[#8E5810] dark:text-[#FCD34D]">
                 {tText(TUTORIAL_UI.resumeLabel, lang)}
               </div>
-              <div className="text-sm font-bold text-[#282119] truncate">{resumeStageLabel}</div>
+              <div className="text-sm font-bold text-[#282119] dark:text-[#F4F6FA] truncate">{resumeStageLabel}</div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -596,9 +596,9 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                 type="button"
                 data-testid="tutorial-restart-progress"
                 onClick={handleRestartSavedProgress}
-                className="min-h-[42px] px-3.5 rounded-xl skeuo-btn-ivory text-[#282119] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+                className="min-h-[42px] px-3.5 rounded-xl skeuo-btn-ivory text-[#282119] dark:text-[#F1F5F9] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
               >
-                <RotateCcw className="w-3.5 h-3.5 text-[#5E5244]" aria-hidden="true" />
+                <RotateCcw className="w-3.5 h-3.5 text-[#5E5244] dark:text-[#CBD5E1]" aria-hidden="true" />
                 <span>{tText(TUTORIAL_UI.restartLabel, lang)}</span>
               </button>
             </div>
@@ -611,7 +611,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             type="button"
             data-testid="select-stage-new"
             onClick={() => handleSelectStage('stage1', 0)}
-            className="w-full min-h-[78px] rounded-2xl skeuo-btn-ivory text-[#282119] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer touch-manipulation"
+            className="w-full min-h-[78px] rounded-2xl skeuo-btn-ivory text-[#282119] dark:text-[#F4F6FA] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer touch-manipulation"
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <span className="w-11 h-11 rounded-full skeuo-btn-brass text-[#3A2706] flex items-center justify-center shrink-0">
@@ -619,56 +619,56 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-display text-base sm:text-lg font-bold text-[#282119]">
+                  <span className="font-display text-base sm:text-lg font-bold text-[#282119] dark:text-[#F4F6FA]">
                     {tText(TUTORIAL_UI.optNewTitle, lang)}
                   </span>
                   {completedStages.includes('stage1') && (
-                    <span className="text-xs font-bold text-[#1A633A]">
+                    <span className="text-xs font-bold text-[#1A633A] dark:text-[#6EE7B7]">
                       · {tText(TUTORIAL_UI.completedBadge, lang)}
                     </span>
                   )}
                 </div>
-                <p className="text-xs sm:text-sm text-[#5C4E41] leading-snug mt-0.5">
+                <p className="text-xs sm:text-sm text-[#5C4E41] dark:text-[#A3AEBF] leading-snug mt-0.5">
                   {tText(TUTORIAL_UI.optNewDesc, lang)}
                 </p>
-                <div className="text-[11px] font-bold text-[#1B4930] mt-1 tabular-nums">
+                <div className="text-[11px] font-bold text-[#1B4930] dark:text-[#6EE7B7] mt-1 tabular-nums">
                   {tText(TUTORIAL_UI.stage1Short, lang)} (7) → {tText(TUTORIAL_UI.stage2Short, lang)} (13)
                 </div>
               </div>
             </div>
-            <ArrowRight className="w-5 h-5 text-[#9C6C16] shrink-0" aria-hidden="true" />
+            <ArrowRight className="w-5 h-5 text-[#9C6C16] dark:text-[#F59E0B] shrink-0" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             data-testid="select-stage-rules"
             onClick={() => handleSelectStage('stage2', 0)}
-            className="w-full min-h-[78px] rounded-2xl skeuo-btn-ivory text-[#282119] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer touch-manipulation"
+            className="w-full min-h-[78px] rounded-2xl skeuo-btn-ivory text-[#282119] dark:text-[#F4F6FA] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer touch-manipulation"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <span className="w-11 h-11 rounded-full skeuo-btn-silver text-[#1B4930] flex items-center justify-center shrink-0">
+              <span className="w-11 h-11 rounded-full skeuo-btn-silver text-[#1B4930] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
                 <BookOpen className="w-5 h-5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-display text-base sm:text-lg font-bold text-[#282119]">
+                  <span className="font-display text-base sm:text-lg font-bold text-[#282119] dark:text-[#F4F6FA]">
                     {tText(TUTORIAL_UI.optKnowCardsTitle, lang)}
                   </span>
                   {completedStages.includes('stage2') && (
-                    <span className="text-xs font-bold text-[#1A633A]">
+                    <span className="text-xs font-bold text-[#1A633A] dark:text-[#6EE7B7]">
                       · {tText(TUTORIAL_UI.completedBadge, lang)}
                     </span>
                   )}
                 </div>
-                <p className="text-xs sm:text-sm text-[#5C4E41] leading-snug mt-0.5">
+                <p className="text-xs sm:text-sm text-[#5C4E41] dark:text-[#A3AEBF] leading-snug mt-0.5">
                   {tText(TUTORIAL_UI.optKnowCardsDesc, lang)}
                 </p>
-                <div className="text-[11px] font-bold text-[#1B4930] mt-1 tabular-nums">
+                <div className="text-[11px] font-bold text-[#1B4930] dark:text-[#6EE7B7] mt-1 tabular-nums">
                   {tText(TUTORIAL_UI.stage2Short, lang)} (13)
                 </div>
               </div>
             </div>
-            <ArrowRight className="w-5 h-5 text-[#1B4930] shrink-0" aria-hidden="true" />
+            <ArrowRight className="w-5 h-5 text-[#1B4930] dark:text-[#6EE7B7] shrink-0" aria-hidden="true" />
           </button>
 
           <button
@@ -707,9 +707,9 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             type="button"
             data-testid="select-exit-home"
             onClick={handleExitToHome}
-            className="min-h-[44px] px-5 rounded-full skeuo-btn-ivory text-sm font-bold text-[#282119] inline-flex items-center gap-2 cursor-pointer touch-manipulation"
+            className="min-h-[44px] px-5 rounded-full skeuo-btn-ivory text-sm font-bold text-[#282119] dark:text-[#F1F5F9] inline-flex items-center gap-2 cursor-pointer touch-manipulation"
           >
-            <Home className="w-4 h-4 text-[#5E5244]" aria-hidden="true" />
+            <Home className="w-4 h-4 text-[#5E5244] dark:text-[#CBD5E1]" aria-hidden="true" />
             <span>{tText(TUTORIAL_UI.exitHome, lang)}</span>
           </button>
         </div>
@@ -1020,9 +1020,9 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
               role="status"
               aria-live="polite"
               data-testid="tutorial-subtitle-bar"
-              className="pointer-events-none rounded-xl skeuo-recessed px-3.5 py-2 text-xs sm:text-sm text-[#282119] leading-snug text-center"
+              className="pointer-events-none rounded-xl skeuo-recessed px-3.5 py-2 text-xs sm:text-sm text-[#282119] dark:text-[#E2E8F0] leading-snug text-center"
             >
-              <span className="font-bold text-[#1B4930] mr-1.5">
+              <span className="font-bold text-[#1B4930] dark:text-[#6EE7B7] mr-1.5">
                 {tText(TUTORIAL_UI.foxyName, lang)}:
               </span>
               <span>{activeSpeech}</span>
@@ -1039,7 +1039,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             type="button"
             data-testid="tutorial-back-button"
             onClick={handleBack}
-            className="min-h-[46px] px-4 rounded-full skeuo-btn-ivory text-sm font-bold text-[#282119] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+            className="min-h-[46px] px-4 rounded-full skeuo-btn-ivory text-sm font-bold text-[#282119] dark:text-[#F1F5F9] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             <span>{tText(TUTORIAL_UI.back, lang)}</span>
@@ -1053,7 +1053,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             className={`min-h-[46px] px-5 rounded-full text-sm sm:text-base font-bold inline-flex items-center gap-2 transition-all touch-manipulation ${
               canAdvanceNext
                 ? 'skeuo-btn-emerald cursor-pointer'
-                : 'skeuo-recessed text-[#8A7D6E] cursor-not-allowed'
+                : 'skeuo-recessed text-[#8A7D6E] dark:text-[#64748B] cursor-not-allowed'
             }`}
           >
             <span>
@@ -1589,7 +1589,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             type="button"
             data-testid="tutorial-back-button"
             onClick={handleBack}
-            className="min-h-[46px] px-4 rounded-full skeuo-btn-ivory text-sm font-bold text-[#282119] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+            className="min-h-[46px] px-4 rounded-full skeuo-btn-ivory text-sm font-bold text-[#282119] dark:text-[#F1F5F9] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             <span>{tText(TUTORIAL_UI.back, lang)}</span>
@@ -1603,7 +1603,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             className={`min-h-[46px] px-5 rounded-full text-sm sm:text-base font-bold inline-flex items-center gap-2 transition-all touch-manipulation ${
               canAdvanceNext
                 ? 'skeuo-btn-emerald cursor-pointer'
-                : 'skeuo-recessed text-[#8A7D6E] cursor-not-allowed'
+                : 'skeuo-recessed text-[#8A7D6E] dark:text-[#64748B] cursor-not-allowed'
             }`}
           >
             <span>
@@ -1620,7 +1620,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
 
   return (
     <div
-      className="min-h-screen skeuo-canvas text-[#282119] flex flex-col overflow-x-hidden"
+      className="min-h-screen skeuo-canvas text-[#282119] dark:text-[#F4F6FA] flex flex-col overflow-x-hidden"
       data-testid="foxy-tutorial-screen"
       data-tutorial-stage={stage}
       data-tutorial-lang={lang}
@@ -1632,7 +1632,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               data-testid="tutorial-stage-progress"
-              className="font-display text-sm sm:text-base font-bold text-[#1B4930] tabular-nums truncate"
+              className="font-display text-sm sm:text-base font-bold text-[#1B4930] dark:text-[#6EE7B7] tabular-nums truncate"
             >
               {stageHeaderProgress.label}
               {stageHeaderProgress.total > 1
@@ -1656,7 +1656,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                 className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation ${
                   lang === 'en'
                     ? 'skeuo-segment-active-emerald'
-                    : 'text-[#4E4136] hover:text-[#282119]'
+                    : 'text-[#4E4136] hover:text-[#282119] dark:text-[#9AA5B8] dark:hover:text-[#F4F6FA]'
                 }`}
               >
                 EN
@@ -1669,7 +1669,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                 className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation ${
                   lang === 'te'
                     ? 'skeuo-segment-active-emerald'
-                    : 'text-[#4E4136] hover:text-[#282119]'
+                    : 'text-[#4E4136] hover:text-[#282119] dark:text-[#9AA5B8] dark:hover:text-[#F4F6FA]'
                 }`}
               >
                 తెలుగు
@@ -1682,7 +1682,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                 onClick={handleReplayCurrentLesson}
                 data-testid="tutorial-replay-step"
                 title={tText(TUTORIAL_UI.replay, lang)}
-                className="min-h-[38px] px-2.5 rounded-xl skeuo-btn-silver text-xs font-bold text-[#282119] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
+                className="min-h-[38px] px-2.5 rounded-xl skeuo-btn-silver text-xs font-bold text-[#282119] dark:text-[#E2E8F0] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">{tText(TUTORIAL_UI.replay, lang)}</span>
@@ -1698,7 +1698,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
               className={`min-h-[38px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer touch-manipulation ${
                 prefs.muted
                   ? 'skeuo-btn-danger text-white'
-                  : 'skeuo-btn-silver text-[#282119]'
+                  : 'skeuo-btn-silver text-[#282119] dark:text-[#E2E8F0]'
               }`}
             >
               {prefs.muted ? (
@@ -1720,7 +1720,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
               className={`min-h-[38px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer touch-manipulation ${
                 prefs.subtitlesEnabled
                   ? 'skeuo-btn-emerald'
-                  : 'skeuo-btn-silver text-[#4E4136]'
+                  : 'skeuo-btn-silver text-[#4E4136] dark:text-[#CBD5E1]'
               }`}
             >
               {prefs.subtitlesEnabled ? (
@@ -1736,7 +1736,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
                 type="button"
                 onClick={handleSkipStep}
                 data-testid="tutorial-skip-button"
-                className="min-h-[38px] px-2.5 rounded-xl skeuo-btn-silver text-xs font-bold text-[#282119] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
+                className="min-h-[38px] px-2.5 rounded-xl skeuo-btn-silver text-xs font-bold text-[#282119] dark:text-[#E2E8F0] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
               >
                 <span>{tText(TUTORIAL_UI.skip, lang)}</span>
                 <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1747,7 +1747,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
               type="button"
               onClick={handleExitToHome}
               data-testid="tutorial-exit-button"
-              className="min-h-[38px] px-2.5 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#282119] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
+              className="min-h-[38px] px-2.5 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#282119] dark:text-[#F1F5F9] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
             >
               <Home className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden xs:inline">{tText(TUTORIAL_UI.exit, lang)}</span>

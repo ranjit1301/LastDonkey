@@ -23,7 +23,7 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({ removedCards, 
       className="relative z-20 shrink-0 w-full max-w-2xl mx-auto flex flex-col items-center gap-1"
     >
       <div className="inline-flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 px-2.5 py-0.5 rounded-xl skeuo-panel">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-[#645748] mr-0.5">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-[#645748] dark:text-[#9AA8BE] mr-0.5">
           In Play:
         </span>
         {TRACKER_SUIT_ORDER.map((suit) => {
@@ -37,10 +37,16 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({ removedCards, 
                 count === 0 ? 'opacity-45' : ''
               }`}
             >
-              <span className={red ? 'text-[#C62828]' : 'text-[#1A1A1A]'}>
+              <span
+                className={
+                  red
+                    ? 'text-[#C62828] dark:text-[#F87171]'
+                    : 'text-[#1A1A1A] dark:text-[#F4F7FC]'
+                }
+              >
                 {SUIT_SYMBOLS[suit]}
               </span>
-              <span className="font-mono text-[#231D17]">{count}</span>
+              <span className="font-mono text-[#231D17] dark:text-[#E6EEF9]">{count}</span>
             </div>
           );
         })}
@@ -49,9 +55,9 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({ removedCards, 
       {hint && (
         <div
           role="note"
-          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#FFF6DF] border border-[#DDB862] text-[11px] font-medium text-[#593B07] max-w-md text-center shadow-xs"
+          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#FFF6DF] dark:bg-[#2A2013] border border-[#DDB862] dark:border-[#926B22] text-[11px] font-medium text-[#593B07] dark:text-[#FDE68A] max-w-md text-center shadow-xs"
         >
-          <Lightbulb className="w-3.5 h-3.5 text-[#A47A2A] shrink-0" />
+          <Lightbulb className="w-3.5 h-3.5 text-[#A47A2A] dark:text-[#FBBF24] shrink-0" />
           <span>{hint}</span>
         </div>
       )}

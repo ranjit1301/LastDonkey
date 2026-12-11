@@ -1,5 +1,5 @@
 import React from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Palette, RotateCcw } from 'lucide-react';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import {
@@ -9,10 +9,13 @@ import {
   type PlayTapMode,
   type TurnTimerSeconds,
 } from '../lib/settings';
+import { AVAILABLE_THEMES, THEME_META, type AppTheme } from '../lib/theme';
 
 interface SettingsScreenProps {
   settings: AppSettings;
   onUpdate: (next: AppSettings) => void;
+  theme?: AppTheme;
+  onSelectTheme?: (theme: AppTheme) => void;
   onBack: () => void;
   backLabel?: string;
 }
@@ -20,6 +23,8 @@ interface SettingsScreenProps {
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
   onUpdate,
+  theme = 'classic',
+  onSelectTheme,
   onBack,
   backLabel = 'Back',
 }) => {
@@ -31,18 +36,56 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     <div className="min-h-screen skeuo-canvas flex flex-col">
       <SkeuoTopBar
         title="Settings"
-        subtitle="Audio, card controls, timers & device preferences"
+        subtitle="Theme, audio, card controls, timers & device preferences"
         onBack={onBack}
         backLabel={backLabel}
       />
 
       <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-5">
-        <SkeuoPanel screws className="divide-y divide-[#E3D8C5] overflow-hidden">
+        <SkeuoPanel screws className="divide-y divide-[#E3D8C5] dark:divide-[#283144] overflow-hidden">
+          {/* Visual Theme (Classic / Midnight) */}
+          {onSelectTheme && (
+            <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA] flex items-center gap-2">
+                  <Palette className="w-4 h-4 text-[#A47A2A] dark:text-[#F3933E]" aria-hidden="true" />
+                  Visual Theme
+                </h2>
+                <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
+                  Switch between Classic cream-and-gold and Midnight dark metallic on this device.
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-label="Visual theme"
+                className="skeuo-segment-track inline-flex gap-1 p-1 rounded-xl self-start sm:self-auto"
+              >
+                {AVAILABLE_THEMES.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={theme === id}
+                    onClick={() => onSelectTheme(id)}
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                      theme === id
+                        ? 'skeuo-segment-active-emerald'
+                        : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
+                    }`}
+                  >
+                    {THEME_META[id].name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Sound Effects */}
           <div className="p-5 flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">Sound Effects</h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
+                Sound Effects
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Gentle card flicks, trick chimes, and distinctive Rang Vapas cut cues.
               </p>
             </div>
@@ -55,7 +98,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 settings.soundEnabled
                   ? 'skeuo-btn-emerald'
-                  : 'skeuo-recessed text-[#5C4E41]'
+                  : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
               {settings.soundEnabled ? 'On' : 'Off'}
@@ -65,10 +108,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Vibration / Haptic Feedback */}
           <div className="p-5 flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
                 Vibration / Haptic Feedback
               </h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Short tactile vibration on supported mobile devices when Rang Vapas occurs.
               </p>
             </div>
@@ -81,7 +124,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 settings.vibrationEnabled
                   ? 'skeuo-btn-emerald'
-                  : 'skeuo-recessed text-[#5C4E41]'
+                  : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
               {settings.vibrationEnabled ? 'On' : 'Off'}
@@ -91,8 +134,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Game Animations */}
           <div className="p-5 flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">Game Animations</h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
+                Game Animations
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Cutter &amp; collector highlights, card collection flights, and celebration effects.
               </p>
             </div>
@@ -105,7 +150,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 settings.animationsEnabled
                   ? 'skeuo-btn-emerald'
-                  : 'skeuo-recessed text-[#5C4E41]'
+                  : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
               {settings.animationsEnabled ? 'On' : 'Off'}
@@ -115,10 +160,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Turn Timer */}
           <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
                 Player Turn Timer
               </h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Auto-plays a random legal card when time reaches 0.
               </p>
             </div>
@@ -136,7 +181,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all ${
                     settings.turnTimerSeconds === sec
                       ? 'skeuo-segment-active-emerald'
-                      : 'text-[#4E4136] hover:text-[#282119]'
+                      : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
                   }`}
                 >
                   {sec === 0 ? 'Off' : `${sec}s`}
@@ -148,10 +193,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Card Play Tap Mode */}
           <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
                 Card Selection Control
               </h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Select &amp; Play prevents accidental card taps on mobile.
               </p>
             </div>
@@ -174,7 +219,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                     settings.playTapMode === opt.id
                       ? 'skeuo-segment-active-emerald'
-                      : 'text-[#4E4136] hover:text-[#282119]'
+                      : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
                   }`}
                 >
                   {opt.label}
@@ -186,8 +231,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Hand Sort Order */}
           <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">Hand Sort Order</h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
+                Hand Sort Order
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Sort cards within each suit from Ace to 2, or 2 to Ace.
               </p>
             </div>
@@ -203,7 +250,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                   settings.sortOrder === 'desc'
                     ? 'skeuo-segment-active-emerald'
-                    : 'text-[#4E4136] hover:text-[#282119]'
+                    : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
                 }`}
               >
                 A → 2
@@ -215,7 +262,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                   settings.sortOrder === 'asc'
                     ? 'skeuo-segment-active-emerald'
-                    : 'text-[#4E4136] hover:text-[#282119]'
+                    : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
                 }`}
               >
                 2 → A
@@ -226,8 +273,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Local Practice Pace */}
           <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">Practice Game Pace</h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
+                Practice Game Pace
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Bot turn speed and trick banner timing in local games.
               </p>
             </div>
@@ -251,7 +300,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                     settings.gameSpeed === opt.id
                       ? 'skeuo-segment-active-emerald'
-                      : 'text-[#4E4136] hover:text-[#282119]'
+                      : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
                   }`}
                 >
                   {opt.label}
@@ -263,10 +312,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Auto-Continue Trick Notifications */}
           <div className="p-5 flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
                 Auto-Continue Trick Banners
               </h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Automatically move into the next trick in local games.
               </p>
             </div>
@@ -278,7 +327,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               className={`min-h-[40px] min-w-[74px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 settings.autoAdvanceTricks
                   ? 'skeuo-btn-emerald'
-                  : 'skeuo-recessed text-[#5C4E41]'
+                  : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
               {settings.autoAdvanceTricks ? 'Auto' : 'Manual'}
@@ -288,10 +337,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Open Hands Pass-and-Play Mode */}
           <div className="p-5 flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#282119]">
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
                 Pass-and-Play Open Hands
               </h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-[#635648]">
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
                 Skip device handoff screens when testing all seats locally.
               </p>
             </div>
@@ -303,7 +352,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 settings.openHandsTesting
                   ? 'skeuo-btn-emerald'
-                  : 'skeuo-recessed text-[#5C4E41]'
+                  : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
               {settings.openHandsTesting ? 'On' : 'Off'}
@@ -317,9 +366,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <button
             type="button"
             onClick={() => onUpdate({ ...DEFAULT_SETTINGS, playerName: settings.playerName })}
-            className="min-h-[42px] px-4 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#282119] inline-flex items-center gap-2 cursor-pointer"
+            className="min-h-[42px] px-4 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#282119] dark:text-[#EDF2F9] inline-flex items-center gap-2 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-[#1B4930]" />
+            <RotateCcw className="w-3.5 h-3.5 text-[#1B4930] dark:text-[#4ADE80]" />
             Reset to Defaults
           </button>
         </div>

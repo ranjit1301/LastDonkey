@@ -16,7 +16,7 @@ export const DonkeyEmblem: React.FC<DonkeyEmblemProps> = ({ className = '', size
       width={size}
       height={size}
       style={{ width: size, height: size }}
-      className={`rounded-[22%] object-cover select-none ${className}`}
+      className={`object-contain select-none drop-shadow-[0_6px_12px_rgba(20,16,12,0.28)] ${className}`}
       draggable={false}
     />
   );

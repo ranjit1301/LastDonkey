@@ -6,15 +6,20 @@ import {
   Bot,
   ChevronRight,
   Clock,
+  Crown,
+  Gift,
   Globe,
   GraduationCap,
   Lock,
   LogOut,
   Menu,
+  Palette,
   Play,
   RefreshCw,
   RotateCcw,
   Settings,
+  ShoppingBag,
+  Trophy,
   User,
   Users,
   X,
@@ -25,6 +30,13 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { SkeuoPanel } from '../components/SkeuoUI';
 import { DIFFICULTY_META } from '../engine';
 import { getBotAvatarById } from '../lib/botAvatars';
+import {
+  getInlineNavCapacity,
+  partitionHomeNavItems,
+  type HomeNavIconKey,
+  type HomeNavItemConfig,
+  type HomeNavItemId,
+} from '../lib/homeNavigation';
 import { fetchPublicRoomsResult, validateRoomInvite } from '../lib/multiplayerClient';
 import type { PublicRoomSummary, RejoinableRoomSummary, RoomVisibility } from '../server/roomTypes';
 
@@ -50,6 +62,11 @@ interface WelcomeScreenProps {
   onLeaveRejoinableRoom?: () => void;
   onHowToPlay: () => void;
   onOpenTutorial?: () => void;
+  onOpenThemes?: () => void;
+  onOpenLeaderboard?: () => void;
+  onOpenRewards?: () => void;
+  onOpenShop?: () => void;
+  onOpenPremium?: () => void;
   showLearnToPlayPrompt?: boolean;
   onAcceptLearnToPlay?: () => void;
   onSkipLearnToPlay?: () => void;
@@ -93,6 +110,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onLeaveRejoinableRoom,
   onHowToPlay,
   onOpenTutorial,
+  onOpenThemes,
+  onOpenLeaderboard,
+  onOpenRewards,
+  onOpenShop,
+  onOpenPremium,
   showLearnToPlayPrompt = false,
   onAcceptLearnToPlay,
   onSkipLearnToPlay,
@@ -121,6 +143,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
     return window.matchMedia('(min-width: 1024px)').matches;
   });
+  const [inlineNavCapacity, setInlineNavCapacity] = useState<number>(() => {
+    if (typeof window === 'undefined') return 0;
+    return getInlineNavCapacity(window.innerWidth);
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -139,6 +165,25 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const chosenAvatarOrUndefined = selectedAvatarProfile?.id;
 
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const updateNavCapacity = () => {
+      const headerWidth = menuContainerRef.current?.getBoundingClientRect().width;
+      setInlineNavCapacity(getInlineNavCapacity(window.innerWidth, headerWidth));
+    };
+    updateNavCapacity();
+    window.addEventListener('resize', updateNavCapacity);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && menuContainerRef.current) {
+      observer = new ResizeObserver(updateNavCapacity);
+      observer.observe(menuContainerRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', updateNavCapacity);
+      observer?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     setSelectedAvatarId(initialAvatarId);
@@ -330,10 +375,82 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     return true;
   });
 
+  const navHandlers: Partial<Record<HomeNavItemId, (() => void) | undefined>> = {
+    tutorial: onOpenTutorial ?? onHowToPlay,
+    themes: onOpenThemes,
+    leaderboard: onOpenLeaderboard,
+    rewards: onOpenRewards,
+    shop: onOpenShop,
+    premium: onOpenPremium,
+  };
+
+  const { inlineItems: inlineNavItems, overflowItems: overflowNavItems } = partitionHomeNavItems({
+    availableHandlers: navHandlers,
+    maxInlineItems: inlineNavCapacity,
+  });
+
+  const renderNavIcon = (icon: HomeNavIconKey, className: string) => {
+    switch (icon) {
+      case 'graduation-cap':
+        return <GraduationCap className={className} aria-hidden="true" />;
+      case 'palette':
+        return <Palette className={className} aria-hidden="true" />;
+      case 'trophy':
+        return <Trophy className={className} aria-hidden="true" />;
+      case 'gift':
+        return <Gift className={className} aria-hidden="true" />;
+      case 'shopping-bag':
+        return <ShoppingBag className={className} aria-hidden="true" />;
+      case 'crown':
+        return <Crown className={className} aria-hidden="true" />;
+    }
+  };
+
+  const getMenuToneClasses = (tone: HomeNavItemConfig['tone']) => {
+    if (tone === 'emerald') {
+      return {
+        badge:
+          'bg-[#E6F3EA] border-[#A7CFAF] text-[#1B5B39] dark:bg-[#143726] dark:border-[#2C7F54] dark:text-[#4ADE80]',
+        title: 'text-[#1B4930] dark:text-[#ECF5F0]',
+      };
+    }
+    if (tone === 'gold') {
+      return {
+        badge:
+          'bg-[#F8EED3] border-[#D8BE7A] text-[#8E6418] dark:bg-[#3A2814] dark:border-[#8B5D25] dark:text-[#F5A342]',
+        title: 'text-[#3B2609] dark:text-[#F8E7C9]',
+      };
+    }
+    return {
+      badge:
+        'bg-[#EFE5D2] border-[#D4C4A8] text-[#6D532B] dark:bg-[#232B3A] dark:border-[#39455D] dark:text-[#B9C5D9]',
+      title: 'text-[#231D17] dark:text-[#F2F5FA]',
+    };
+  };
+
+  const getInlineToneClasses = (tone: HomeNavItemConfig['tone']) => {
+    if (tone === 'emerald') {
+      return {
+        icon: 'text-[#1B5B39] dark:text-[#4ADE80]',
+        label: 'text-[#1B4930] dark:text-[#EBF3EE]',
+      };
+    }
+    if (tone === 'gold') {
+      return {
+        icon: 'text-[#9A6E1C] dark:text-[#F59A42]',
+        label: 'text-[#3B2609] dark:text-[#F4E7CF]',
+      };
+    }
+    return {
+      icon: 'text-[#6D532B] dark:text-[#B2C0D6]',
+      label: 'text-[#231D17] dark:text-[#EDF2F9]',
+    };
+  };
+
   const joinByCodeForm = (
     <form onSubmit={handleJoinSubmit} className="space-y-2.5">
-      <h2 className="font-display text-base sm:text-lg font-bold text-[#1B4930] flex items-center gap-1.5 leading-tight">
-        <Lock className="w-4 h-4 text-[#A47A2A] shrink-0" aria-hidden="true" />
+      <h2 className="font-display text-base sm:text-lg font-bold text-[#1B4930] dark:text-[#F2F5FA] flex items-center gap-1.5 leading-tight">
+        <Lock className="w-4 h-4 text-[#A47A2A] dark:text-[#F38A35] shrink-0" aria-hidden="true" />
         Join by Code
       </h2>
 
@@ -348,18 +465,18 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           }}
           placeholder="Enter 6-char code"
           aria-label="6-character room code"
-          className="min-w-0 flex-1 min-h-[44px] sm:min-h-[46px] px-3.5 rounded-xl skeuo-input font-mono text-sm sm:text-base font-bold tracking-[0.16em] uppercase text-[#231D17] placeholder:font-sans placeholder:font-medium placeholder:tracking-normal placeholder:normal-case placeholder:text-xs sm:placeholder:text-sm placeholder:text-[#8E7F6F]"
+          className="min-w-0 flex-1 min-h-[44px] sm:min-h-[46px] px-3.5 rounded-xl skeuo-input font-mono text-sm sm:text-base font-bold tracking-[0.16em] uppercase text-[#231D17] dark:text-[#F4F7FC] placeholder:font-sans placeholder:font-medium placeholder:tracking-normal placeholder:normal-case placeholder:text-xs sm:placeholder:text-sm placeholder:text-[#8E7F6F] dark:placeholder:text-[#7D8BA3]"
         />
         <button
           type="submit"
-          className="min-h-[44px] sm:min-h-[46px] px-4 sm:px-5 py-2 rounded-xl skeuo-btn-emerald font-bold text-xs sm:text-sm cursor-pointer whitespace-nowrap shrink-0"
+          className="min-h-[44px] sm:min-h-[46px] px-4 sm:px-5 py-2 rounded-xl skeuo-btn-emerald midnight-action-orange font-bold text-xs sm:text-sm cursor-pointer whitespace-nowrap shrink-0"
         >
           Join Room
         </button>
       </div>
 
       {joinError && (
-        <p role="alert" className="text-xs font-semibold text-[#B4281B]">
+        <p role="alert" className="text-xs font-semibold text-[#B4281B] dark:text-[#FCA5A5]">
           {joinError}
         </p>
       )}
@@ -384,7 +501,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               title="Menu"
-              className="skeuo-btn-silver w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#2C241B] cursor-pointer shrink-0"
+              className="skeuo-btn-silver w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#2C241B] dark:text-[#E6ECF7] cursor-pointer shrink-0"
             >
               {menuOpen ? (
                 <X className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
@@ -393,13 +510,13 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               )}
             </button>
             <div className="min-w-0">
-              <div className="font-display text-base sm:text-xl font-bold text-[#231D17] leading-tight truncate">
+              <div className="font-display text-base sm:text-xl font-bold text-[#231D17] dark:text-[#F4F7FC] leading-tight truncate">
                 Hi, {greetingName}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-[#645748] leading-tight">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-[#645748] dark:text-[#9AA7BD] leading-tight">
                 <span
                   aria-hidden="true"
-                  className="w-2 h-2 rounded-full bg-[#2E9E5B] shadow-[0_0_5px_rgba(46,158,91,0.55)] shrink-0"
+                  className="w-2 h-2 rounded-full bg-[#2E9E5B] dark:bg-[#34D399] shadow-[0_0_5px_rgba(46,158,91,0.55)] dark:shadow-[0_0_7px_rgba(52,211,153,0.75)] shrink-0"
                 />
                 <span className="truncate">
                   {openJoinableCount > 0 ? `${openJoinableCount} open tables` : 'Ready to play'}
@@ -407,6 +524,35 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Center: Responsive Inline Header Navigation (rendered only when active items fit on tablet/desktop) */}
+          {inlineNavItems.length > 0 && (
+            <nav
+              aria-label="Home navigation"
+              data-testid="home-header-nav"
+              className="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2"
+            >
+              {inlineNavItems.map((item) => {
+                const toneClasses = getInlineToneClasses(item.tone);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`header-nav-${item.id}`}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      navHandlers[item.id]?.();
+                    }}
+                    title={item.menuLabel}
+                    className="skeuo-btn-ivory min-h-[36px] px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    {renderNavIcon(item.icon, `w-3.5 h-3.5 shrink-0 ${toneClasses.icon}`)}
+                    <span className={toneClasses.label}>{item.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
 
           {/* Right: PWA Install (when available) + Enamel Profile & Avatar Editor */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -427,7 +573,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </button>
           </div>
 
-          {/* Consolidated Navigation Menu (Tutorial, Stats, Settings + Quick Rules) */}
+          {/* Consolidated Navigation Menu (Overflow Nav Items + Stats, Settings & Quick Rules) */}
           {menuOpen && (
             <div
               role="menu"
@@ -435,33 +581,39 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               aria-label="Main menu"
               className="absolute left-0 top-[calc(100%+8px)] w-64 sm:w-72 z-40"
             >
-              <SkeuoPanel className="p-2 space-y-1 shadow-[0_14px_30px_rgba(38,29,18,0.22)]">
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="menu-tutorial-button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    if (onOpenTutorial) {
-                      onOpenTutorial();
-                    } else {
-                      onHowToPlay();
-                    }
-                  }}
-                  className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
-                >
-                  <span className="w-9 h-9 rounded-full bg-[#E6F3EA] border border-[#A7CFAF] flex items-center justify-center text-[#1B5B39] shrink-0">
-                    <GraduationCap className="w-4 h-4" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-display text-sm font-bold text-[#1B4930] leading-tight">
-                      Tutorial
-                    </div>
-                    <div className="text-[11px] text-[#645748] leading-tight mt-0.5">
-                      Guided video &amp; practice
-                    </div>
-                  </div>
-                </button>
+              <SkeuoPanel className="p-2 space-y-1 shadow-[0_14px_30px_rgba(38,29,18,0.22)] dark:shadow-[0_18px_38px_rgba(0,0,0,0.72)]">
+                {overflowNavItems.map((item) => {
+                  const toneClasses = getMenuToneClasses(item.tone);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      data-testid={`menu-${item.id}-button`}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navHandlers[item.id]?.();
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
+                    >
+                      <span
+                        className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 ${toneClasses.badge}`}
+                      >
+                        {renderNavIcon(item.icon, 'w-4 h-4')}
+                      </span>
+                      <div className="min-w-0">
+                        <div
+                          className={`font-display text-sm font-bold leading-tight ${toneClasses.title}`}
+                        >
+                          {item.menuLabel}
+                        </div>
+                        <div className="text-[11px] text-[#645748] dark:text-[#9AA7BD] leading-tight mt-0.5">
+                          {item.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
 
                 {onOpenProfile && (
                   <button
@@ -474,14 +626,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     }}
                     className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
                   >
-                    <span className="w-9 h-9 rounded-full bg-[#EFE5D2] border border-[#D4C4A8] flex items-center justify-center text-[#6D532B] shrink-0">
+                    <span className="w-9 h-9 rounded-full bg-[#EFE5D2] dark:bg-[#242D3E] border border-[#D4C4A8] dark:border-[#39455D] flex items-center justify-center text-[#6D532B] dark:text-[#C4D0E3] shrink-0">
                       <BarChart3 className="w-4 h-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <div className="font-display text-sm font-bold text-[#231D17] leading-tight">
+                      <div className="font-display text-sm font-bold text-[#231D17] dark:text-[#F2F5FA] leading-tight">
                         Stats
                       </div>
-                      <div className="text-[11px] text-[#645748] leading-tight mt-0.5">
+                      <div className="text-[11px] text-[#645748] dark:text-[#9AA7BD] leading-tight mt-0.5">
                         Games, wins &amp; match history
                       </div>
                     </div>
@@ -498,20 +650,20 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   }}
                   className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
                 >
-                  <span className="w-9 h-9 rounded-full bg-[#EFE5D2] border border-[#D4C4A8] flex items-center justify-center text-[#6D532B] shrink-0">
+                  <span className="w-9 h-9 rounded-full bg-[#EFE5D2] dark:bg-[#242D3E] border border-[#D4C4A8] dark:border-[#39455D] flex items-center justify-center text-[#6D532B] dark:text-[#C4D0E3] shrink-0">
                     <Settings className="w-4 h-4" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
-                    <div className="font-display text-sm font-bold text-[#231D17] leading-tight">
+                    <div className="font-display text-sm font-bold text-[#231D17] dark:text-[#F2F5FA] leading-tight">
                       Settings
                     </div>
-                    <div className="text-[11px] text-[#645748] leading-tight mt-0.5">
+                    <div className="text-[11px] text-[#645748] dark:text-[#9AA7BD] leading-tight mt-0.5">
                       Timer, sound &amp; controls
                     </div>
                   </div>
                 </button>
 
-                <div className="pt-1 mt-1 border-t border-[#E0D5C2]">
+                <div className="pt-1 mt-1 border-t border-[#E0D5C2] dark:border-[#2B3447]">
                   <button
                     type="button"
                     role="menuitem"
@@ -520,9 +672,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                       setMenuOpen(false);
                       onHowToPlay();
                     }}
-                    className="w-full px-3 py-2 rounded-xl hover:bg-[#EFE7D8]/70 text-left flex items-center gap-2.5 text-xs font-semibold text-[#5A4D3F] hover:text-[#231D17] transition-colors cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl hover:bg-[#EFE7D8]/70 dark:hover:bg-[#242D3D] text-left flex items-center gap-2.5 text-xs font-semibold text-[#5A4D3F] dark:text-[#A9B5C9] hover:text-[#231D17] dark:hover:text-[#F2F5FA] transition-colors cursor-pointer"
                   >
-                    <BookOpen className="w-4 h-4 text-[#7A6B5A] shrink-0" aria-hidden="true" />
+                    <BookOpen className="w-4 h-4 text-[#7A6B5A] dark:text-[#8E9CB4] shrink-0" aria-hidden="true" />
                     <span>Quick Rules Reference</span>
                   </button>
                 </div>
@@ -539,7 +691,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           aria-modal="true"
           aria-labelledby="profile-editor-title"
           data-testid="profile-editor-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] bg-[#1E1914]/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] bg-[#1E1914]/45 dark:bg-[#05070B]/75 backdrop-blur-[2px]"
           onClick={(e) => {
             if (e.target === e.currentTarget) closeProfileEditor();
           }}
@@ -567,11 +719,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 <div className="min-w-0">
                   <h2
                     id="profile-editor-title"
-                    className="font-display text-lg font-bold text-[#1B4930] leading-tight"
+                    className="font-display text-lg font-bold text-[#1B4930] dark:text-[#F4F7FC] leading-tight"
                   >
                     Player Name &amp; Avatar
                   </h2>
-                  <p className="text-xs text-[#6E6051] truncate">
+                  <p className="text-xs text-[#6E6051] dark:text-[#9AA7BD] truncate">
                     {selectedAvatarProfile ? selectedAvatarProfile.name : 'Auto-assigned character'}
                   </p>
                 </div>
@@ -580,7 +732,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 type="button"
                 onClick={closeProfileEditor}
                 aria-label="Close player editor"
-                className="skeuo-btn-silver w-9 h-9 rounded-full flex items-center justify-center text-[#2C241B] cursor-pointer shrink-0"
+                className="skeuo-btn-silver w-9 h-9 rounded-full flex items-center justify-center text-[#2C241B] dark:text-[#E6ECF7] cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -589,7 +741,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="home-nickname"
-                className="block text-xs font-bold uppercase tracking-[0.08em] text-[#6E6051]"
+                className="block text-xs font-bold uppercase tracking-[0.08em] text-[#6E6051] dark:text-[#9AA7BD]"
               >
                 Player Name
               </label>
@@ -600,12 +752,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 value={name}
                 onChange={(e) => persistName(e.target.value)}
                 placeholder="Enter your nickname"
-                className="w-full min-h-[46px] px-3.5 rounded-2xl skeuo-input text-sm sm:text-base font-semibold text-[#231D17] placeholder:text-[#8E7F6F]"
+                className="w-full min-h-[46px] px-3.5 rounded-2xl skeuo-input text-sm sm:text-base font-semibold text-[#231D17] dark:text-[#F4F7FC] placeholder:text-[#8E7F6F] dark:placeholder:text-[#7D8BA3]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <span className="block text-xs font-bold uppercase tracking-[0.08em] text-[#6E6051]">
+              <span className="block text-xs font-bold uppercase tracking-[0.08em] text-[#6E6051] dark:text-[#9AA7BD]">
                 Character Avatar
               </span>
               <div className="rounded-2xl skeuo-card-inset p-3">
@@ -626,9 +778,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     closeProfileEditor();
                     onOpenProfile();
                   }}
-                  className="min-h-[42px] px-4 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] dark:text-[#EDF2F9] inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <BarChart3 className="w-3.5 h-3.5 text-[#1B4930]" aria-hidden="true" />
+                  <BarChart3 className="w-3.5 h-3.5 text-[#1B4930] dark:text-[#4ADE80]" aria-hidden="true" />
                   Full Stats &amp; Profile
                 </button>
               ) : (
@@ -637,7 +789,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <button
                 type="button"
                 onClick={closeProfileEditor}
-                className="min-h-[42px] px-5 py-2 rounded-xl skeuo-btn-emerald text-sm font-bold cursor-pointer"
+                className="min-h-[42px] px-5 py-2 rounded-xl skeuo-btn-emerald midnight-action-orange text-sm font-bold cursor-pointer"
               >
                 Done
               </button>
@@ -646,7 +798,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         </div>
       )}
 
-      {/* Standalone Last Donkey Brand Emblem with Fanned Cards & Gold Divider Subtitle */}
+      {/* Standalone Last Donkey Shield Emblem with Fanned Cards & Brushed-Gold Ribbon */}
       <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-1 sm:pt-1.5 pb-2.5 sm:pb-3 flex flex-col items-center text-center">
         <h1 className="sr-only">Last Donkey</h1>
 
@@ -654,12 +806,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         <div
           aria-hidden="true"
           data-testid="home-brand-cards"
-          className="relative z-0 flex items-end justify-center -space-x-1.5 mb-[-14px] sm:mb-[-18px] select-none pointer-events-none"
+          className="relative z-0 flex items-end justify-center -space-x-1.5 mb-[-18px] sm:mb-[-22px] select-none pointer-events-none"
         >
           {HERO_FAN_CARDS.map((card) => (
             <div
               key={card.rank}
-              className={`w-[38px] h-[54px] sm:w-[46px] sm:h-[66px] rounded-[8px] sm:rounded-[9px] bg-gradient-to-b from-[#FFFEFA] via-[#FAF4E8] to-[#EFE5D1] border border-[#CFC0A7] shadow-[0_5px_12px_rgba(38,29,18,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col items-start justify-start pt-1 pl-1 sm:pt-1.5 sm:pl-1.5 ${card.tilt}`}
+              className={`w-[38px] h-[54px] sm:w-[46px] sm:h-[66px] rounded-[8px] sm:rounded-[9px] bg-gradient-to-b from-[#FFFEFA] via-[#FAF4E8] to-[#EFE5D1] border border-[#CFC0A7] dark:border-[#D4C5AE] shadow-[0_5px_12px_rgba(38,29,18,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_8px_18px_rgba(0,0,0,0.58)] flex flex-col items-start justify-start pt-1 pl-1 sm:pt-1.5 sm:pl-1.5 ${card.tilt}`}
             >
               <span
                 className={`font-display text-[13px] sm:text-[15px] font-bold leading-none ${
@@ -679,38 +831,73 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           ))}
         </div>
 
-        {/* Standalone Last Donkey Medallion */}
+        {/* Standalone Transparent Official Last Donkey Shield Logo */}
         <div
           data-testid="home-brand-logo"
-          className="relative z-10 w-[108px] h-[108px] sm:w-[128px] sm:h-[128px] rounded-[24px] sm:rounded-[28px] p-[4px] sm:p-[5px] skeuo-logo-medallion select-none"
+          className="relative z-10 w-[114px] h-[114px] sm:w-[136px] sm:h-[136px] flex items-center justify-center select-none"
         >
-          <div className="relative w-full h-full rounded-[20px] sm:rounded-[23px] overflow-hidden bg-[#0F472E]">
-            <img
-              src="/logo-home.png"
-              alt="Last Donkey"
-              className="w-full h-full object-cover select-none"
-              draggable={false}
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_2px_7px_rgba(5,24,14,0.42),inset_0_0_0_1px_rgba(249,235,182,0.28)]"
-            />
-          </div>
+          <img
+            src="/logo-home.png"
+            alt="Last Donkey"
+            className="w-full h-full object-contain select-none drop-shadow-[0_10px_18px_rgba(40,28,14,0.32)] dark:drop-shadow-[0_12px_24px_rgba(0,0,0,0.72)]"
+            draggable={false}
+          />
         </div>
 
-        {/* Subtitle with Subtle Gold Divider Lines */}
-        <div className="mt-2 sm:mt-2.5 flex items-center justify-center gap-2.5 sm:gap-3.5 w-full max-w-[300px] sm:max-w-[360px]">
-          <span
+        {/* Brushed-Gold Swallowtail Ribbon Banner Beneath the Logo */}
+        <div
+          data-testid="home-gold-ribbon"
+          className="relative z-20 -mt-1 sm:-mt-1.5 inline-flex items-center justify-center max-w-full select-none"
+        >
+          <svg
             aria-hidden="true"
-            className="h-[1px] flex-1 max-w-[54px] sm:max-w-[74px] skeuo-gold-divider-left"
-          />
-          <p className="text-[10.5px] sm:text-[12px] font-bold uppercase tracking-[0.2em] text-[#5C411D] leading-none whitespace-nowrap">
-            CLASSIC CARD GAME
-          </p>
-          <span
+            viewBox="0 0 26 24"
+            className="w-[20px] h-[19px] sm:w-[25px] sm:h-[23px] -mr-[5px] translate-y-[2.5px] drop-shadow-[0_2px_3px_rgba(58,40,14,0.24)] dark:drop-shadow-[0_3px_5px_rgba(0,0,0,0.65)] shrink-0"
+          >
+            <defs>
+              <linearGradient id="homeGoldRibbonLeft" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#dfb960" />
+                <stop offset="55%" stopColor="#bd9137" />
+                <stop offset="100%" stopColor="#8d661c" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M25 2H2L9.5 12L2 22H25V2Z"
+              fill="url(#homeGoldRibbonLeft)"
+              stroke="#8B651D"
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
+            <path d="M25 2L19 5.5V22H25V2Z" fill="rgba(72,48,10,0.34)" />
+          </svg>
+
+          <div className="relative z-10 skeuo-gold-ribbon px-3 sm:px-4.5 h-[22px] sm:h-[25px] rounded-[5px] flex items-center justify-center">
+            <p className="text-[9.5px] sm:text-[11px] font-extrabold uppercase tracking-[0.13em] sm:tracking-[0.17em] text-[#3B2609] leading-none whitespace-nowrap [text-shadow:0_1px_0_rgba(255,248,220,0.68)]">
+              CLASSIC CARD GAME · RANG VAPAS
+            </p>
+          </div>
+
+          <svg
             aria-hidden="true"
-            className="h-[1px] flex-1 max-w-[54px] sm:max-w-[74px] skeuo-gold-divider-right"
-          />
+            viewBox="0 0 26 24"
+            className="w-[20px] h-[19px] sm:w-[25px] sm:h-[23px] -ml-[5px] translate-y-[2.5px] drop-shadow-[0_2px_3px_rgba(58,40,14,0.24)] dark:drop-shadow-[0_3px_5px_rgba(0,0,0,0.65)] shrink-0"
+          >
+            <defs>
+              <linearGradient id="homeGoldRibbonRight" x1="1" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#dfb960" />
+                <stop offset="55%" stopColor="#bd9137" />
+                <stop offset="100%" stopColor="#8d661c" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M1 2H24L16.5 12L24 22H1V2Z"
+              fill="url(#homeGoldRibbonRight)"
+              stroke="#8B651D"
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
+            <path d="M1 2L7 5.5V22H1V2Z" fill="rgba(72,48,10,0.34)" />
+          </svg>
         </div>
       </section>
 
@@ -721,7 +908,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           <SkeuoPanel
             aria-label="Rejoin previous room"
             data-testid="rejoin-room-banner"
-            className="max-w-xl mx-auto lg:max-w-none mb-3 sm:mb-4 p-3.5 sm:p-4 border-[#D6B159] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+            className="max-w-xl mx-auto lg:max-w-none mb-3 sm:mb-4 p-3.5 sm:p-4 border-[#D6B159] dark:border-[#9B7228] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
           >
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -729,17 +916,17 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   Seat Reserved
                 </span>
-                <span className="font-mono text-xs font-extrabold text-[#4B3610] tracking-wider">
+                <span className="font-mono text-xs font-extrabold text-[#4B3610] dark:text-[#F6C86E] tracking-wider">
                   Room {rejoinableRoom.roomCode}
                 </span>
                 {rejoinableRoom.isHost && (
-                  <span className="text-[11px] font-bold text-[#9A6812]">Host</span>
+                  <span className="text-[11px] font-bold text-[#9A6812] dark:text-[#F5A342]">Host</span>
                 )}
               </div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#231D17] leading-snug">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#231D17] dark:text-[#F4F7FC] leading-snug">
                 Return to {rejoinableRoom.tableName}
               </h2>
-              <p className="text-xs sm:text-sm text-[#5C4F41] tabular-nums">
+              <p className="text-xs sm:text-sm text-[#5C4F41] dark:text-[#A6B3C8] tabular-nums">
                 {rejoinableRoom.seatCount}/{rejoinableRoom.capacity} seats ·{' '}
                 {rejoinableRoom.rematchActive
                   ? 'Rematch waiting for you'
@@ -770,7 +957,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   type="button"
                   data-testid="welcome-leave-rejoinable-room-btn"
                   onClick={() => setConfirmLeaveRejoin(true)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#8D2418] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+                  className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#8D2418] dark:text-[#FCA5A5] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
                 >
                   <LogOut className="w-4 h-4" aria-hidden="true" />
                   Leave Room
@@ -793,7 +980,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmLeaveRejoin(false)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] px-3 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] dark:text-[#EDF2F9] text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     Cancel
                   </button>
@@ -820,10 +1007,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 />
               </div>
               <div className="min-w-0">
-                <h2 className="font-display text-base sm:text-lg font-bold text-[#1B4930] leading-snug">
+                <h2 className="font-display text-base sm:text-lg font-bold text-[#1B4930] dark:text-[#F4F7FC] leading-snug">
                   New to Last Donkey?
                 </h2>
-                <p className="mt-0.5 text-xs sm:text-sm text-[#5A4D3F] leading-relaxed">
+                <p className="mt-0.5 text-xs sm:text-sm text-[#5A4D3F] dark:text-[#A6B3C8] leading-relaxed">
                   Foxy can teach you card basics, game rules, and guide a relaxed practice round—in
                   English or Telugu.
                 </p>
@@ -842,7 +1029,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 type="button"
                 data-testid="prompt-skip-for-now"
                 onClick={onSkipLearnToPlay}
-                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#3A3025] text-sm font-semibold cursor-pointer whitespace-nowrap touch-manipulation"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#3A3025] dark:text-[#CBD5E1] text-sm font-semibold cursor-pointer whitespace-nowrap touch-manipulation"
               >
                 Skip for Now
               </button>
@@ -855,7 +1042,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             {externalError && (
               <div
                 role="alert"
-                className="rounded-2xl bg-[#FFF0EC] border border-[#DC8F80] px-4 py-3 text-sm text-[#8E2014] flex items-center justify-between gap-3 shadow-xs"
+                className="rounded-2xl bg-[#FFF0EC] dark:bg-[#3A1916] border border-[#DC8F80] dark:border-[#993B32] px-4 py-3 text-sm text-[#8E2014] dark:text-[#FCA5A5] flex items-center justify-between gap-3 shadow-xs"
               >
                 <span>{externalError}</span>
                 {onDismissError && (
@@ -870,7 +1057,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </div>
             )}
             {inviteInfo && (
-              <div className="rounded-2xl bg-[#ECF8F0] border border-[#8AC4A0] px-4 py-3 text-sm text-[#154A2C] shadow-xs">
+              <div className="rounded-2xl bg-[#ECF8F0] dark:bg-[#143323] border border-[#8AC4A0] dark:border-[#2C8454] px-4 py-3 text-sm text-[#154A2C] dark:text-[#86EFAC] shadow-xs">
                 {inviteInfo}
               </div>
             )}
@@ -886,63 +1073,63 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')}
-                  className="w-full min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-emerald text-left flex items-center justify-between gap-3 cursor-pointer"
+                  className="w-full min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-emerald midnight-play-online text-left flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/14 border border-white/25 flex items-center justify-center shrink-0 shadow-inner">
+                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/14 dark:bg-[#22C55E] border border-white/25 dark:border-[#86EFAC]/55 flex items-center justify-center shrink-0 shadow-inner dark:shadow-[0_0_14px_rgba(34,197,94,0.55)]">
                       <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current text-[#F8FFF9] ml-0.5" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
                       <div className="font-display text-lg sm:text-xl font-bold text-[#F9FFF9] leading-tight">
                         Play Online
                       </div>
-                      <div className="text-xs text-[#D5EFE0] leading-snug mt-0.5">
+                      <div className="text-xs text-[#D5EFE0] dark:text-[#B8EAD0] leading-snug mt-0.5">
                         Host or join public tables
                       </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#D5EFE0] shrink-0" aria-hidden="true" />
+                  <ChevronRight className="w-5 h-5 text-[#D5EFE0] dark:text-[#86EFAC] shrink-0" aria-hidden="true" />
                 </button>
 
-                {/* Secondary Warm Ivory CTA — Private Games with Friends */}
+                {/* Secondary CTA — Private Games with Friends (Classic Ivory / Midnight Warm-Bronze) */}
                 <button
                   type="button"
                   onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')}
-                  className="w-full min-h-[56px] sm:min-h-[60px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-ivory text-left flex items-center justify-between gap-3 cursor-pointer"
+                  className="w-full min-h-[56px] sm:min-h-[60px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-ivory midnight-friends-btn text-left flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#EFE5D2] border border-[#D4C4A8] flex items-center justify-center shrink-0 shadow-inner text-[#6D532B]">
+                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#EFE5D2] dark:bg-[#492D19] border border-[#D4C4A8] dark:border-[#945B2D] flex items-center justify-center shrink-0 shadow-inner text-[#6D532B] dark:text-[#F5923E]">
                       <Users className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <div className="font-display text-lg sm:text-xl font-bold text-[#231D17] leading-tight">
+                      <div className="font-display text-lg sm:text-xl font-bold text-[#231D17] dark:text-[#F4F7FC] leading-tight">
                         Play with Friends
                       </div>
-                      <div className="text-xs text-[#645748] leading-snug mt-0.5">
+                      <div className="text-xs text-[#645748] dark:text-[#A4B0C4] leading-snug mt-0.5">
                         Create a private room and invite
                       </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#7A6B5A] shrink-0" aria-hidden="true" />
+                  <ChevronRight className="w-5 h-5 text-[#7A6B5A] dark:text-[#9AA7BD] shrink-0" aria-hidden="true" />
                 </button>
 
-                {/* 2-Column Tactile Ivory Modes — Practice vs Bots & Pass & Play */}
+                {/* 2-Column Tactile Modes — Practice vs Bots & Pass & Play */}
                 <div className="grid grid-cols-2 gap-2.5 lg:gap-3">
                   <button
                     type="button"
                     onClick={() => onOpenPractice(safeName(), chosenAvatarOrUndefined)}
-                    className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
+                    className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] dark:text-[#EDF2F9] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
                   >
-                    <Bot className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] shrink-0" aria-hidden="true" />
+                    <Bot className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
                     <span className="whitespace-nowrap">Practice vs Bots</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onOpenPassAndPlay(safeName(), chosenAvatarOrUndefined)}
-                    className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
+                    className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] dark:text-[#EDF2F9] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
                   >
-                    <Users className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] shrink-0" aria-hidden="true" />
+                    <Users className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] dark:text-[#9EB0CA] shrink-0" aria-hidden="true" />
                     <span className="whitespace-nowrap">Pass &amp; Play</span>
                   </button>
                 </div>
@@ -952,7 +1139,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               {isDesktopLayout && (
                 <div
                   data-testid="desktop-merged-join-by-code"
-                  className="mt-4 pt-3.5 border-t border-[#D8CBB5]/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]"
+                  className="mt-4 pt-3.5 border-t border-[#D8CBB5]/85 dark:border-[#2B3548] shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
                 >
                   {joinByCodeForm}
                 </div>
@@ -971,11 +1158,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           <div className="lg:col-span-6 w-full max-w-lg mx-auto lg:max-w-none lg:flex lg:flex-col">
             <SkeuoPanel screws className="px-5 py-[18px] lg:py-5 lg:flex-1 lg:flex lg:flex-col">
               <div className="flex items-center justify-between gap-2.5">
-                <h2 className="font-display text-lg sm:text-xl font-bold text-[#1B4930] flex items-center gap-2 flex-wrap leading-tight">
-                  <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-[#1E6B42] shrink-0" aria-hidden="true" />
+                <h2 className="font-display text-lg sm:text-xl font-bold text-[#1B4930] dark:text-[#F4F7FC] flex items-center gap-2 flex-wrap leading-tight">
+                  <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-[#1E6B42] dark:text-[#F38A35] shrink-0" aria-hidden="true" />
                   <span>Public Rooms</span>
                   {hasLoadedRooms && !roomsError && (
-                    <span className="text-xs font-sans font-bold text-[#1E6B42] tabular-nums">
+                    <span className="text-xs font-sans font-bold text-[#1E6B42] dark:text-[#4ADE80] tabular-nums">
                       ({openJoinableCount} open)
                     </span>
                   )}
@@ -985,7 +1172,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   onClick={() => loadPublic({ force: true })}
                   disabled={loadingRooms}
                   aria-label="Refresh public rooms"
-                  className="skeuo-btn-silver min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center text-[#2C241B] cursor-pointer disabled:opacity-60 shrink-0"
+                  className="skeuo-btn-silver min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center text-[#2C241B] dark:text-[#E6ECF7] cursor-pointer disabled:opacity-60 shrink-0"
                 >
                   <RefreshCw className={`w-4 h-4 ${loadingRooms ? 'animate-spin' : ''}`} />
                 </button>
@@ -1004,7 +1191,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                         className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           active
                             ? 'skeuo-segment-active-emerald'
-                            : 'text-[#5A4D3F] hover:text-[#231D17]'
+                            : 'text-[#5A4D3F] dark:text-[#98A6BD] hover:text-[#231D17] dark:hover:text-[#F2F5FA]'
                         }`}
                       >
                         {cap === 'all' ? 'All' : `${cap}P`}
@@ -1020,7 +1207,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     openOnlyFilter
                       ? 'skeuo-btn-emerald'
-                      : 'skeuo-btn-ivory text-[#3C3126]'
+                      : 'skeuo-btn-ivory text-[#3C3126] dark:text-[#CBD5E1]'
                   }`}
                 >
                   {openOnlyFilter ? 'Open Seats Only' : 'All Status'}
@@ -1030,7 +1217,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               {publicJoinError && (
                 <div
                   role="alert"
-                  className="mt-2.5 rounded-2xl bg-[#FFF0EC] border border-[#DC8F80] px-3.5 py-2.5 text-xs text-[#8E2014] flex items-center justify-between gap-2"
+                  className="mt-2.5 rounded-2xl bg-[#FFF0EC] dark:bg-[#3A1916] border border-[#DC8F80] dark:border-[#993B32] px-3.5 py-2.5 text-xs text-[#8E2014] dark:text-[#FCA5A5] flex items-center justify-between gap-2"
                 >
                   <span>{publicJoinError}</span>
                   <button
@@ -1047,18 +1234,18 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <div className="mt-2.5 sm:mt-3 space-y-2 lg:flex-1 lg:flex lg:flex-col">
                 {!hasLoadedRooms && loadingRooms ? (
                   <div className="rounded-2xl skeuo-card-inset px-4 py-5 text-center lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center">
-                    <RefreshCw className="w-5 h-5 text-[#1E6B42] animate-spin mx-auto" />
-                    <p className="mt-2 text-sm font-semibold text-[#3C3126]">
+                    <RefreshCw className="w-5 h-5 text-[#1E6B42] dark:text-[#4ADE80] animate-spin mx-auto" />
+                    <p className="mt-2 text-sm font-semibold text-[#3C3126] dark:text-[#CBD5E1]">
                       Loading public rooms...
                     </p>
                   </div>
                 ) : roomsError ? (
                   <div
                     role="alert"
-                    className="rounded-2xl bg-[#FFF0EC] border border-[#DC8F80] px-4 py-5 text-center space-y-2 lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center"
+                    className="rounded-2xl bg-[#FFF0EC] dark:bg-[#3A1916] border border-[#DC8F80] dark:border-[#993B32] px-4 py-5 text-center space-y-2 lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center"
                   >
-                    <AlertCircle className="w-5 h-5 text-[#B4281B] mx-auto" />
-                    <p className="text-sm font-semibold text-[#8E2014]">{roomsError}</p>
+                    <AlertCircle className="w-5 h-5 text-[#B4281B] dark:text-[#FCA5A5] mx-auto" />
+                    <p className="text-sm font-semibold text-[#8E2014] dark:text-[#FCA5A5]">{roomsError}</p>
                     <button
                       type="button"
                       onClick={() => loadPublic({ force: true })}
@@ -1069,15 +1256,25 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   </div>
                 ) : filteredPublicRooms.length === 0 ? (
                   <div className="rounded-2xl skeuo-card-inset border-dashed px-4 py-4 sm:py-5 text-center space-y-1.5 lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center">
-                    <p className="text-sm font-bold text-[#2D251C]">
+                    {publicRooms.length === 0 && !loadingRooms && !roomsError && (
+                      <img
+                        src="/assets/mascot-public-rooms-donkey.png"
+                        alt="Cheerful Last Donkey mascot enjoying coffee with playing cards"
+                        data-testid="public-rooms-empty-mascot"
+                        className="h-[82px] sm:h-[112px] w-auto mx-auto mb-1 object-contain select-none drop-shadow-[0_6px_12px_rgba(48,34,18,0.16)] dark:drop-shadow-[0_8px_18px_rgba(0,0,0,0.62)]"
+                        draggable={false}
+                      />
+                    )}
+                    <p className="text-sm font-bold text-[#2D251C] dark:text-[#F2F5FA]">
                       {publicRooms.length === 0
                         ? 'No public rooms right now'
                         : 'No public rooms match this filter'}
                     </p>
-                    <p className="text-xs text-[#6E6051] leading-relaxed">
+                    <p className="text-xs text-[#6E6051] dark:text-[#9AA7BD] leading-relaxed">
                       {publicRooms.length === 0 ? (
                         <>
-                          Tap <strong>Play Online</strong> to host a public table.
+                          Tap <strong className="dark:text-[#F2F5FA]">Play Online</strong> to host a
+                          public table.
                         </>
                       ) : (
                         'Reset your filters to view other public rooms.'
@@ -1090,7 +1287,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                           setCapacityFilter('all');
                           setOpenOnlyFilter(false);
                         }}
-                        className="mt-1 min-h-[36px] px-3.5 py-1 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] cursor-pointer"
+                        className="mt-1 min-h-[36px] px-3.5 py-1 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] dark:text-[#EDF2F9] cursor-pointer"
                       >
                         Show All Public Rooms
                       </button>
@@ -1107,10 +1304,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                           : 'Waiting';
                     const statusColorClass =
                       room.status === 'playing'
-                        ? 'text-[#7C4E07] bg-[#FFF4DC] border-[#DFC075]'
+                        ? 'text-[#7C4E07] bg-[#FFF4DC] border-[#DFC075] dark:text-[#FCD34D] dark:bg-[#342812] dark:border-[#7B5D1F]'
                         : room.isFull
-                          ? 'text-[#6E6051] bg-[#EAE0CE] border-[#CFC3AE]'
-                          : 'text-[#154A2C] bg-[#ECF8F0] border-[#8EC8A3]';
+                          ? 'text-[#6E6051] bg-[#EAE0CE] border-[#CFC3AE] dark:text-[#9AA7BD] dark:bg-[#1E2534] dark:border-[#344056]'
+                          : 'text-[#154A2C] bg-[#ECF8F0] border-[#8EC8A3] dark:text-[#86EFAC] dark:bg-[#133322] dark:border-[#2A7C4F]';
                     const timerLabel =
                       room.turnTimerSeconds === 0 ? 'Timer Off' : `${room.turnTimerSeconds}s timer`;
 
@@ -1121,10 +1318,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                       >
                         <div className="min-w-0 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-sm sm:text-base text-[#231D17] truncate max-w-full">
+                            <span className="font-bold text-sm sm:text-base text-[#231D17] dark:text-[#F4F7FC] truncate max-w-full">
                               {room.tableName}
                             </span>
-                            <span className="font-mono text-xs text-[#1B5B39] font-bold shrink-0">
+                            <span className="font-mono text-xs text-[#1B5B39] dark:text-[#4ADE80] font-bold shrink-0">
                               {room.roomCode}
                             </span>
                             <span
@@ -1134,16 +1331,16 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                             </span>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5A4D3F] tabular-nums">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5A4D3F] dark:text-[#A4B1C6] tabular-nums">
                             <span className="inline-flex items-center gap-1">
                               {room.aiHostActive ? (
-                                <Bot className="w-3.5 h-3.5 text-[#1E6B42] shrink-0" />
+                                <Bot className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80] shrink-0" />
                               ) : (
-                                <User className="w-3.5 h-3.5 text-[#6E6051] shrink-0" />
+                                <User className="w-3.5 h-3.5 text-[#6E6051] dark:text-[#8E9CB4] shrink-0" />
                               )}
                               <span className="truncate max-w-[140px]">Host: {room.hostName}</span>
                             </span>
-                            <span aria-hidden="true" className="text-[#B8AA95]">
+                            <span aria-hidden="true" className="text-[#B8AA95] dark:text-[#475569]">
                               ·
                             </span>
                             <span>
@@ -1154,12 +1351,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                             </span>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#6E6051] tabular-nums">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#6E6051] dark:text-[#8A98B0] tabular-nums">
                             <span className="inline-flex items-center gap-1 font-semibold">
-                              <Clock className="w-3 h-3 text-[#1E6B42]" />
+                              <Clock className="w-3 h-3 text-[#1E6B42] dark:text-[#4ADE80]" />
                               {timerLabel}
                             </span>
-                            <span aria-hidden="true" className="text-[#B8AA95]">
+                            <span aria-hidden="true" className="text-[#B8AA95] dark:text-[#475569]">
                               ·
                             </span>
                             <span className="font-semibold">
@@ -1178,7 +1375,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                             {isJoiningThis ? 'Joining...' : 'Join'}
                           </button>
                         ) : (
-                          <span className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl skeuo-recessed text-[#6E6051] text-xs font-semibold whitespace-nowrap shrink-0">
+                          <span className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl skeuo-recessed text-[#6E6051] dark:text-[#8E9CB4] text-xs font-semibold whitespace-nowrap shrink-0">
                             {room.status === 'playing' ? 'In Progress' : 'Room Full'}
                           </span>
                         )}

@@ -179,17 +179,17 @@ export const StartupSplashScreen: React.FC<StartupSplashScreenProps> = ({
             </div>
           </div>
 
-          {/* Original Last Donkey · Rang Vapas Crest — visible at frame 0 for seamless Android splash handoff */}
-          <div className="startup-splash-emblem relative z-10 p-[3px] rounded-[28px] sm:rounded-[32px] bg-gradient-to-b from-[#F4D98D] via-[#C69B3D] to-[#7D5C1B] shadow-[0_18px_40px_rgba(3,16,9,0.6),0_0_28px_rgba(240,180,41,0.18)]">
+          {/* Official Last Donkey Standalone Shield Crest */}
+          <div className="startup-splash-emblem relative z-10 w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center">
             <img
               ref={logoImgRef}
               src="/logo.png"
               alt="Last Donkey — Rang Vapas logo"
-              width={144}
-              height={144}
+              width={160}
+              height={160}
               onLoad={() => setLogoLoaded(true)}
               onError={() => setLogoLoaded(true)}
-              className="w-32 h-32 sm:w-36 sm:h-36 rounded-[25px] sm:rounded-[29px] object-cover block bg-[#0C3724]"
+              className="w-full h-full object-contain block drop-shadow-[0_18px_32px_rgba(3,16,9,0.65)]"
               draggable={false}
             />
           </div>

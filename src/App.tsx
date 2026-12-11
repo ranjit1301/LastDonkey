@@ -87,6 +87,7 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { StartupSplashScreen } from './components/StartupSplashScreen';
+import { ThemeSelectorModal } from './components/ThemeSelectorModal';
 import { WelcomeScreen } from './screens/WelcomeScreen';
 import {
   recordTutorialPromptChoice,
@@ -99,6 +100,12 @@ import {
   shouldShowStartupSplash,
   syncBootThemeColor,
 } from './lib/startupSplash';
+import {
+  applyThemeToDocument,
+  loadSavedTheme,
+  saveTheme,
+  type AppTheme,
+} from './lib/theme';
 
 type AppScreen =
   | 'welcome'
@@ -127,6 +134,18 @@ export default function App() {
   const [createInitialMode, setCreateInitialMode] = useState<CreateRoomMode>('online');
   const [createInitialVisibility, setCreateInitialVisibility] = useState<'public' | 'private'>('private');
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [theme, setTheme] = useState<AppTheme>(() => loadSavedTheme());
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
+
+  useEffect(() => {
+    applyThemeToDocument(theme);
+  }, [theme]);
+
+  const handleSelectTheme = useCallback((nextTheme: AppTheme) => {
+    const saved = saveTheme(nextTheme);
+    setTheme(saved);
+    applyThemeToDocument(saved);
+  }, []);
 
   // Incoming URL invitation params (/?room=XXXXXX&invite=TOKEN, /join?..., or /invite/XXXXXX?...)
   const [incomingInvite, setIncomingInvite] = useState<{
@@ -1382,21 +1401,21 @@ export default function App() {
             </div>
             <h2
               id="multitab-conflict-title"
-              className="mt-4 font-display text-xl sm:text-2xl font-bold text-[#1B4930]"
+              className="mt-4 font-display text-xl sm:text-2xl font-bold text-[#1B4930] dark:text-[#F4F7FC]"
             >
               {multiTabConflict.mode === 'duplicate_detected'
                 ? 'Game Already Open in Another Tab'
                 : 'Session Moved to Another Tab'}
             </h2>
-            <p className="mt-2 text-sm text-[#5A4D3F] leading-relaxed">
+            <p className="mt-2 text-sm text-[#5A4D3F] dark:text-[#A9B5C9] leading-relaxed">
               {multiTabConflict.message}
             </p>
             {multiTabConflict.roomCode && (
-              <p className="mt-2 text-xs font-mono font-bold text-[#1E6B42]">
+              <p className="mt-2 text-xs font-mono font-bold text-[#1E6B42] dark:text-[#4ADE80]">
                 Room: {multiTabConflict.roomCode}
               </p>
             )}
-            <p className="mt-2 text-xs text-[#6E6051] leading-relaxed">
+            <p className="mt-2 text-xs text-[#6E6051] dark:text-[#8E9CB4] leading-relaxed">
               {multiTabConflict.mode === 'duplicate_detected'
                 ? 'Leaving it open in the other tab will keep that game uninterrupted so you can start or join a different table here.'
                 : 'Returning home will not affect your active seat in the other tab.'}
@@ -1405,7 +1424,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleKeepSessionInOtherTab}
-                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] dark:text-[#EDF2F9] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Home className="w-4 h-4" aria-hidden="true" />
                 {multiTabConflict.mode === 'duplicate_detected'
@@ -1427,6 +1446,13 @@ export default function App() {
         </div>
       )}
 
+      <ThemeSelectorModal
+        open={themeModalOpen}
+        activeTheme={theme}
+        onSelectTheme={handleSelectTheme}
+        onClose={() => setThemeModalOpen(false)}
+      />
+
       {toasts.length > 0 && (
         <div
           aria-live="polite"
@@ -1438,16 +1464,13 @@ export default function App() {
               role={t.kind === 'error' ? 'alert' : 'status'}
               className={`max-w-md rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-lg border ${
                 t.kind === 'error'
-                  ? 'bg-[#FFF0EC] text-[#8E2014] border-[#DC8F80]'
+                  ? 'bg-[#FFF0EC] text-[#8E2014] border-[#DC8F80] dark:bg-[#3A1916] dark:text-[#FCA5A5] dark:border-[#993B32]'
                   : t.kind === 'warning'
-                    ? 'bg-[#FFF6DF] text-[#6B4306] border-[#DDB862]'
+                    ? 'bg-[#FFF6DF] text-[#6B4306] border-[#DDB862] dark:bg-[#332712] dark:text-[#FCD34D] dark:border-[#966E23]'
                     : t.kind === 'success'
-                      ? 'bg-[#ECF8F0] text-[#154A2C] border-[#86C59E]'
-                      : 'bg-[#FAF5EB] text-[#231D17] border-[#CFC3AE]'
+                      ? 'bg-[#ECF8F0] text-[#154A2C] border-[#86C59E] dark:bg-[#143223] dark:text-[#86EFAC] dark:border-[#2C8454]'
+                      : 'bg-[#FAF5EB] text-[#231D17] border-[#CFC3AE] dark:bg-[#1D2330] dark:text-[#F2F5FA] dark:border-[#344056]'
               }`}
-              style={{
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.85), 0 8px 20px rgba(38,29,18,0.18)',
-              }}
             >
               {t.message}
             </div>
@@ -1557,6 +1580,7 @@ export default function App() {
             }
             setScreen('tutorial');
           }}
+          onOpenThemes={() => setThemeModalOpen(true)}
           showLearnToPlayPrompt={
             showLearnPrompt && !incomingInvite && !restoringRoomCode && !onlineRoom && !rejoinableRoom
           }
@@ -1864,6 +1888,8 @@ export default function App() {
                   <SettingsScreen
                     settings={settings}
                     onUpdate={updateSettings}
+                    theme={theme}
+                    onSelectTheme={handleSelectTheme}
                     onBack={() => setTableOverlay(null)}
                     backLabel="Return to Table"
                   />
@@ -1955,6 +1981,8 @@ export default function App() {
       <SettingsScreen
         settings={settings}
         onUpdate={updateSettings}
+        theme={theme}
+        onSelectTheme={handleSelectTheme}
         onBack={() => setScreen(returnScreen)}
         backLabel={returnScreen === 'table' ? 'Return to Table' : 'Back'}
       />

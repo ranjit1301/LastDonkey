@@ -34,7 +34,7 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
       aria-modal="true"
       aria-labelledby="make-host-modal-title"
       data-testid="make-host-confirm-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#18120C]/60 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#18120C]/60 dark:bg-black/72 backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onCancel();
@@ -46,7 +46,7 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
           type="button"
           onClick={onCancel}
           aria-label="Close confirmation"
-          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full skeuo-btn-silver flex items-center justify-center text-[#282119] cursor-pointer"
+          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full skeuo-btn-silver flex items-center justify-center text-[#282119] dark:text-[#E6ECF7] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -70,13 +70,13 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
 
           <h2
             id="make-host-modal-title"
-            className="font-display text-xl font-bold text-[#282119]"
+            className="font-display text-xl font-bold text-[#282119] dark:text-[#F4F7FC]"
           >
             Transfer Host to {targetSeat.name}?
           </h2>
 
-          <p className="text-sm text-[#5C4E41] leading-relaxed">
-            <strong>{targetSeat.name}</strong> will immediately become the room host with full host
+          <p className="text-sm text-[#5C4E41] dark:text-[#A4B2C7] leading-relaxed">
+            <strong className="text-[#282119] dark:text-[#F4F7FC]">{targetSeat.name}</strong> will immediately become the room host with full host
             controls, and you will become a normal player.
           </p>
         </div>
@@ -86,7 +86,7 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
             type="button"
             data-testid="make-host-cancel"
             onClick={onCancel}
-            className="flex-1 min-h-[44px] px-4 rounded-xl skeuo-btn-ivory text-sm font-semibold text-[#282119] cursor-pointer"
+            className="flex-1 min-h-[44px] px-4 rounded-xl skeuo-btn-ivory text-sm font-semibold text-[#282119] dark:text-[#F2F5FA] cursor-pointer"
           >
             Cancel
           </button>

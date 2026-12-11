@@ -154,10 +154,10 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(!welcomeSource.includes('0326'));
     assert.ok(!welcomeSource.includes('0198'));
     assert.ok(welcomeSource.includes('/logo-home.png'));
-    assert.ok(welcomeSource.includes('CLASSIC CARD GAME'));
-    assert.ok(welcomeSource.includes('skeuo-logo-medallion'));
+    assert.ok(welcomeSource.includes('CLASSIC CARD GAME · RANG VAPAS'));
+    assert.ok(welcomeSource.includes('data-testid="home-brand-logo"'));
+    assert.ok(welcomeSource.includes('/assets/mascot-public-rooms-donkey.png'));
     assert.ok(!welcomeSource.includes('skeuo-emblem-plaque'));
-    assert.ok(!welcomeSource.includes('Rang Vapas'));
     assert.ok(!welcomeSource.includes('Open tables anyone can join'));
     assert.ok(!welcomeSource.includes('Private or 6-char code'));
     assert.ok(welcomeSource.includes('env(safe-area-inset-top'));

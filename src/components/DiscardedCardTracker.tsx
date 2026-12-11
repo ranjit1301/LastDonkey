@@ -28,9 +28,9 @@ const TrackerBody: React.FC<{ removedCards: readonly Card[] }> = ({ removedCards
         return (
           <div key={suit} className="rounded-xl skeuo-card-inset p-2.5">
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#231D17]">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#231D17] dark:text-[#F4F7FC]">
                 <span
-                  className={`text-sm leading-none px-1.5 py-0.5 rounded bg-white border border-[#D4C7B2] shadow-xs ${
+                  className={`text-sm leading-none px-1.5 py-0.5 rounded bg-white border border-[#D4C7B2] dark:border-[#3A465C] shadow-xs ${
                     red ? 'text-[#C62828]' : 'text-[#1A1A1A]'
                   }`}
                 >
@@ -38,13 +38,13 @@ const TrackerBody: React.FC<{ removedCards: readonly Card[] }> = ({ removedCards
                 </span>
                 <span>{SUIT_NAMES[suit]}</span>
               </div>
-              <span className="text-[11px] font-mono font-bold text-[#645748] tabular-nums">
+              <span className="text-[11px] font-mono font-bold text-[#645748] dark:text-[#9AA8BE] tabular-nums">
                 {cards.length}/13
               </span>
             </div>
 
             {cards.length === 0 ? (
-              <p className="text-[11px] text-[#7D6E5D] italic">None discarded yet</p>
+              <p className="text-[11px] text-[#7D6E5D] dark:text-[#8492A8] italic">None discarded yet</p>
             ) : (
               <div className="flex flex-wrap gap-1">
                 {cards.map((card) => (
@@ -86,19 +86,19 @@ export const DiscardedCardTracker: React.FC<DiscardedCardTrackerProps> = ({
     return (
       <aside
         aria-label="Discarded cards tracker"
-        className="hidden lg:flex lg:flex-col w-72 shrink-0 border-l border-[#CFC3AE] bg-[#F7F1E5] overflow-hidden shadow-inner"
+        className="hidden lg:flex lg:flex-col w-72 shrink-0 border-l border-[#CFC3AE] dark:border-[#2B3446] bg-[#F7F1E5] dark:bg-[#131720] overflow-hidden shadow-inner"
       >
-        <div className="px-4 py-3 border-b border-[#DCD0BC] bg-gradient-to-b from-[#FBF7EE] to-[#EFE6D4] flex items-center justify-between gap-2">
+        <div className="px-4 py-3 border-b border-[#DCD0BC] dark:border-[#2B3446] bg-gradient-to-b from-[#FBF7EE] to-[#EFE6D4] dark:from-[#1D2330] dark:to-[#161B25] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[#1E6B42]" />
+            <Layers className="w-4 h-4 text-[#1E6B42] dark:text-[#4ADE80]" />
             <div>
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#1B4930]">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#1B4930] dark:text-[#F4F7FC]">
                 Discarded Cards
               </h2>
-              <p className="text-[10px] text-[#645748]">Easy Mode · Successful tricks only</p>
+              <p className="text-[10px] text-[#645748] dark:text-[#9AA8BE]">Easy Mode · Successful tricks only</p>
             </div>
           </div>
-          <span className="text-xs font-mono font-bold text-[#1E6B42] tabular-nums">
+          <span className="text-xs font-mono font-bold text-[#1E6B42] dark:text-[#4ADE80] tabular-nums">
             {removedCards.length}/52
           </span>
         </div>
@@ -114,24 +114,24 @@ export const DiscardedCardTracker: React.FC<DiscardedCardTrackerProps> = ({
 
   return (
     <div
-      className="lg:hidden fixed inset-0 z-40 bg-[#1A140E]/55 backdrop-blur-[2px] flex justify-end"
+      className="lg:hidden fixed inset-0 z-40 bg-[#1A140E]/55 dark:bg-black/72 backdrop-blur-[2px] flex justify-end"
       role="dialog"
       aria-modal="true"
       aria-labelledby="discard-drawer-title"
       onClick={onClose}
     >
       <div
-        className="w-[86vw] max-w-xs h-full bg-[#F7F1E5] border-l border-[#CFC3AE] shadow-2xl flex flex-col"
+        className="w-[86vw] max-w-xs h-full bg-[#F7F1E5] dark:bg-[#131720] border-l border-[#CFC3AE] dark:border-[#2B3446] shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 py-3.5 border-b border-[#DCD0BC] bg-gradient-to-b from-[#FBF7EE] to-[#EFE6D4] flex items-center justify-between gap-2">
+        <div className="px-4 py-3.5 border-b border-[#DCD0BC] dark:border-[#2B3446] bg-gradient-to-b from-[#FBF7EE] to-[#EFE6D4] dark:from-[#1D2330] dark:to-[#161B25] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Layers className="w-4 h-4 text-[#1E6B42] shrink-0" aria-hidden="true" />
+            <Layers className="w-4 h-4 text-[#1E6B42] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
-              <h2 id="discard-drawer-title" className="text-sm font-bold text-[#1B4930] truncate">
+              <h2 id="discard-drawer-title" className="text-sm font-bold text-[#1B4930] dark:text-[#F4F7FC] truncate">
                 Discarded Cards ({removedCards.length}/52)
               </h2>
-              <p className="text-[11px] text-[#645748]">
+              <p className="text-[11px] text-[#645748] dark:text-[#9AA8BE]">
                 Successful tricks only · Returned cards stay in play
               </p>
             </div>
@@ -140,7 +140,7 @@ export const DiscardedCardTracker: React.FC<DiscardedCardTrackerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close discarded cards drawer"
-            className="w-8 h-8 rounded-full skeuo-btn-silver text-[#231D17] flex items-center justify-center cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-full skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

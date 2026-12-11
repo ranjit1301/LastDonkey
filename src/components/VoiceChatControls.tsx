@@ -171,7 +171,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
               : 'skeuo-btn-emerald'
             : panelOpen
               ? 'skeuo-btn-brass text-[#3A280A]'
-              : 'skeuo-btn-silver text-[#2B231B]'
+              : 'skeuo-btn-silver text-[#2B231B] dark:text-[#E2E8F0]'
         }`}
       >
         {snapshot.joined && snapshot.speakerMuted ? (
@@ -204,14 +204,14 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
             role="dialog"
             aria-label="Private room voice chat controls"
             data-testid="voice-chat-popover"
-            className="fixed sm:absolute right-2 sm:right-0 top-12 sm:top-11 z-50 w-[min(92vw,310px)] rounded-2xl skeuo-panel p-3.5 text-[#231D17]"
+            className="fixed sm:absolute right-2 sm:right-0 top-12 sm:top-11 z-50 w-[min(92vw,310px)] rounded-2xl skeuo-panel p-3.5 text-[#231D17] dark:text-[#F1F5F9]"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1B4930]">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1B4930] dark:text-[#6EE7B7]">
                   Private Room Voice
                 </h3>
-                <p className="text-[11px] text-[#645748]">
+                <p className="text-[11px] text-[#645748] dark:text-[#9AA5B8]">
                   {snapshot.joined
                     ? `${activeParticipants.length} in voice · ${
                         snapshot.mode === 'ptt' ? 'Push-to-Talk' : 'Open Mic'
@@ -223,7 +223,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                 type="button"
                 onClick={() => setPanelOpen(false)}
                 aria-label="Close voice panel"
-                className="w-7 h-7 rounded-full skeuo-btn-silver flex items-center justify-center text-[#231D17] cursor-pointer"
+                className="w-7 h-7 rounded-full skeuo-btn-silver flex items-center justify-center text-[#231D17] dark:text-[#E2E8F0] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -232,14 +232,14 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
             {snapshot.error && (
               <div
                 role="alert"
-                className="mt-2.5 rounded-xl bg-[#FFF0EC] border border-[#DC8F80] px-2.5 py-2 text-[11px] text-[#8E2014] flex items-start justify-between gap-2"
+                className="mt-2.5 rounded-xl bg-[#FFF0EC] border border-[#DC8F80] px-2.5 py-2 text-[11px] text-[#8E2014] dark:bg-[#2F1414] dark:border-[#F87171]/40 dark:text-[#FCA5A5] flex items-start justify-between gap-2"
               >
                 <span>{snapshot.error}</span>
                 <button
                   type="button"
                   onClick={onDismissError}
                   aria-label="Dismiss voice error"
-                  className="text-[#8E2014] hover:opacity-75 cursor-pointer shrink-0"
+                  className="text-[#8E2014] dark:text-[#FCA5A5] hover:opacity-75 cursor-pointer shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -258,7 +258,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                   <Headphones className="w-4 h-4" aria-hidden="true" />
                   {snapshot.joining ? 'Connecting Mic...' : 'Join Voice Channel'}
                 </button>
-                <p className="mt-2 text-[10px] text-[#6E6051] leading-relaxed">
+                <p className="mt-2 text-[10px] text-[#6E6051] dark:text-[#9AA5B8] leading-relaxed">
                   Peer-to-peer WebRTC audio. Microphone permission is requested only when you join.
                 </p>
               </div>
@@ -304,7 +304,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                     type="button"
                     onClick={onLeaveVoice}
                     data-testid="voice-leave-button"
-                    className="py-2 px-2 rounded-xl text-[11px] font-bold flex flex-col items-center gap-1 cursor-pointer skeuo-btn-ivory text-[#8E2014]"
+                    className="py-2 px-2 rounded-xl text-[11px] font-bold flex flex-col items-center gap-1 cursor-pointer skeuo-btn-ivory text-[#8E2014] dark:text-[#FCA5A5]"
                   >
                     <PhoneOff className="w-4 h-4" aria-hidden="true" />
                     <span>Leave</span>
@@ -313,7 +313,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
 
                 {/* Voice Mode Toggle */}
                 <div className="flex items-center justify-between gap-2 rounded-xl skeuo-card-inset px-2.5 py-1.5">
-                  <span className="text-[11px] font-bold text-[#3C3126]">Input Mode</span>
+                  <span className="text-[11px] font-bold text-[#3C3126] dark:text-[#CBD5E1]">Input Mode</span>
                   <div className="inline-flex rounded-lg skeuo-segment-track p-0.5">
                     <button
                       type="button"
@@ -321,7 +321,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                       className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
                         snapshot.mode === 'open'
                           ? 'skeuo-segment-active-emerald'
-                          : 'text-[#5A4D3F] hover:text-[#231D17]'
+                          : 'text-[#5A4D3F] hover:text-[#231D17] dark:text-[#9AA5B8] dark:hover:text-[#F4F6FA]'
                       }`}
                     >
                       Open Mic
@@ -332,7 +332,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                       className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
                         snapshot.mode === 'ptt'
                           ? 'skeuo-segment-active-emerald'
-                          : 'text-[#5A4D3F] hover:text-[#231D17]'
+                          : 'text-[#5A4D3F] hover:text-[#231D17] dark:text-[#9AA5B8] dark:hover:text-[#F4F6FA]'
                       }`}
                     >
                       Push-to-Talk
@@ -354,7 +354,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                     className={`w-full min-h-[38px] rounded-xl text-xs font-bold select-none touch-none inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       snapshot.pttPressed
                         ? 'skeuo-btn-emerald ring-2 ring-[#86EFAC]'
-                        : 'skeuo-btn-ivory text-[#1B4930]'
+                        : 'skeuo-btn-ivory text-[#1B4930] dark:text-[#6EE7B7]'
                     }`}
                   >
                     <Radio className="w-3.5 h-3.5" aria-hidden="true" />
@@ -363,12 +363,12 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                 )}
 
                 {/* Active Voice Participants */}
-                <div className="pt-1.5 border-t border-[#E0D5C2]">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6051] mb-1.5">
+                <div className="pt-1.5 border-t border-[#E0D5C2] dark:border-white/10">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6051] dark:text-[#9AA5B8] mb-1.5">
                     In Channel ({activeParticipants.length})
                   </div>
                   {activeParticipants.length === 0 ? (
-                    <p className="text-[11px] text-[#6E6051]">Waiting for teammates to join...</p>
+                    <p className="text-[11px] text-[#6E6051] dark:text-[#9AA5B8]">Waiting for teammates to join...</p>
                   ) : (
                     <ul className="space-y-1 max-h-36 overflow-y-auto pr-0.5">
                       {activeParticipants.map((p) => {
@@ -390,7 +390,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                                       : 'bg-[#94A3B8]'
                                 }`}
                               />
-                              <span className="truncate font-bold text-[#231D17]">
+                              <span className="truncate font-bold text-[#231D17] dark:text-[#F1F5F9]">
                                 {p.name}
                                 {isMe ? ' (You)' : ''}
                               </span>
@@ -398,7 +398,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                             <div className="flex items-center gap-1 shrink-0">
                               {p.micMuted && (
                                 <MicOff
-                                  className="w-3.5 h-3.5 text-[#B4281B]"
+                                  className="w-3.5 h-3.5 text-[#B4281B] dark:text-[#FCA5A5]"
                                   aria-label="Mic muted"
                                 />
                               )}
@@ -413,7 +413,7 @@ export const VoiceChatControls: React.FC<VoiceChatControlsProps> = ({
                                   className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
                                     isPeerMuted
                                       ? 'skeuo-btn-danger'
-                                      : 'skeuo-btn-silver text-[#231D17]'
+                                      : 'skeuo-btn-silver text-[#231D17] dark:text-[#E2E8F0]'
                                   }`}
                                 >
                                   {isPeerMuted ? 'Muted' : 'Mute'}

@@ -52,9 +52,29 @@
       href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      html[data-theme="midnight"],
+      html[data-theme="midnight"] body {
+        background-color: #11141B;
+        color: #F2F5FA;
+      }
+    </style>
     <script>
       (function () {
         try {
+          var savedTheme = window.localStorage.getItem('last_donkey_theme_v1');
+          var isMidnight = savedTheme === 'midnight';
+          var root = document.documentElement;
+          root.dataset.theme = isMidnight ? 'midnight' : 'classic';
+          if (isMidnight) {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
+          }
+
+          var meta = document.querySelector('meta[name="theme-color"]');
           var seen = window.sessionStorage.getItem('last_donkey_startup_splash_seen_v1') === '1';
           var hasInvite =
             /[?&]room=/.test(window.location.search) ||
@@ -63,15 +83,16 @@
             window.sessionStorage.getItem('last_donkey_online_session_v1')
           );
           if (!seen && !hasInvite && !hasOnlineSession) {
-            document.documentElement.classList.add('ld-boot-emerald');
-            var meta = document.querySelector('meta[name="theme-color"]');
+            root.classList.add('ld-boot-emerald');
             if (meta) meta.setAttribute('content', '#0C3724');
+          } else if (meta) {
+            meta.setAttribute('content', isMidnight ? '#11141B' : '#EFE7D8');
           }
         } catch (e) {}
       })();
     </script>
   </head>
-  <body class="bg-[#EFE7D8] text-[#231D17] antialiased selection:bg-[#1E6B42]/20 selection:text-[#231D17]">
+  <body class="bg-[#EFE7D8] dark:bg-[#11141B] text-[#231D17] dark:text-[#F2F5FA] antialiased selection:bg-[#1E6B42]/20 dark:selection:bg-[#2FB671]/30 selection:text-[#231D17] dark:selection:text-[#F8FAFC]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

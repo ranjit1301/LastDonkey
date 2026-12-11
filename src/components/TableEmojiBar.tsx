@@ -93,7 +93,9 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
         data-testid="table-emoji-trigger"
         title={onCooldown ? `Wait ${remainingSec}s before next emoji` : 'Send emoji reaction'}
         className={`relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
-          open ? 'skeuo-btn-brass text-[#3A280A]' : 'skeuo-btn-silver text-[#6D532B]'
+          open
+            ? 'skeuo-btn-brass text-[#3A280A] dark:text-[#1C1306]'
+            : 'skeuo-btn-silver text-[#6D532B] dark:text-[#E6ECF7]'
         } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
       >
         <Smile className="w-4 h-4" aria-hidden="true" />
@@ -114,15 +116,15 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
             role="dialog"
             aria-label="Send emoji reaction"
             data-testid="table-emoji-popover"
-            className="fixed sm:absolute right-2 sm:right-0 top-12 sm:top-11 z-50 w-[min(92vw,310px)] rounded-2xl skeuo-panel p-3 text-[#231D17]"
+            className="fixed sm:absolute right-2 sm:right-0 top-12 sm:top-11 z-50 w-[min(92vw,310px)] rounded-2xl skeuo-panel p-3 text-[#231D17] dark:text-[#F4F7FC]"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[#1B4930]">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#1B4930] dark:text-[#F4F7FC]">
                 Table Reactions
               </span>
               <div className="flex items-center gap-2">
                 {onCooldown && (
-                  <span className="text-[10px] font-bold text-[#8E6520] tabular-nums">
+                  <span className="text-[10px] font-bold text-[#8E6520] dark:text-[#FBBF24] tabular-nums">
                     Ready in {remainingSec}s
                   </span>
                 )}
@@ -130,7 +132,7 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label="Close emoji picker"
-                  className="w-6 h-6 rounded-full skeuo-btn-silver flex items-center justify-center text-[#231D17] cursor-pointer"
+                  className="w-6 h-6 rounded-full skeuo-btn-silver flex items-center justify-center text-[#231D17] dark:text-[#E6ECF7] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -138,7 +140,7 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
             </div>
 
             <div className="mb-2.5">
-              <div className="text-[10px] font-bold text-[#645748] mb-1">Send to:</div>
+              <div className="text-[10px] font-bold text-[#645748] dark:text-[#9AA8BE] mb-1">Send to:</div>
               <div className="flex flex-wrap gap-1">
                 <button
                   type="button"
@@ -146,7 +148,7 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
                   className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
                     selectedTarget === 'all'
                       ? 'skeuo-btn-emerald'
-                      : 'skeuo-btn-ivory text-[#2D251C]'
+                      : 'skeuo-btn-ivory text-[#2D251C] dark:text-[#E6EEF9]'
                   }`}
                 >
                   <Users className="w-3 h-3" aria-hidden="true" />
@@ -160,7 +162,7 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
                     className={`max-w-[116px] truncate px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
                       selectedTarget === target.id
                         ? 'skeuo-btn-emerald'
-                        : 'skeuo-btn-ivory text-[#2D251C]'
+                        : 'skeuo-btn-ivory text-[#2D251C] dark:text-[#E6EEF9]'
                     }`}
                     title={target.name}
                   >
@@ -188,14 +190,14 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
                   <span className="text-xl leading-none" aria-hidden="true">
                     {item.emoji}
                   </span>
-                  <span className="text-[9px] font-bold text-[#3C3126] leading-tight truncate max-w-full">
+                  <span className="text-[9px] font-bold text-[#3C3126] dark:text-[#D5DFEE] leading-tight truncate max-w-full">
                     {item.label}
                   </span>
                 </button>
               ))}
             </div>
 
-            <p className="mt-2 text-[10px] text-[#6E6051] text-center">
+            <p className="mt-2 text-[10px] text-[#6E6051] dark:text-[#9AA8BE] text-center">
               {(EMOJI_COOLDOWN_MS / 1000).toFixed(1)}s cooldown between reactions
             </p>
           </motion.div>
@@ -251,7 +253,7 @@ export const EmojiReactionBubble: React.FC<EmojiReactionBubbleProps> = ({
           {def.emoji}
         </span>
       </motion.div>
-      <div className="mt-0.5 max-w-[148px] px-2 py-0.5 rounded-full bg-[#FAF6ED]/95 border border-[#C79A3F] text-[9px] sm:text-[10px] font-bold text-[#231D17] whitespace-nowrap truncate shadow-md">
+      <div className="mt-0.5 max-w-[148px] px-2 py-0.5 rounded-full bg-[#FAF6ED]/95 dark:bg-[#171D28]/95 border border-[#C79A3F] dark:border-[#F59E0B]/70 text-[9px] sm:text-[10px] font-bold text-[#231D17] dark:text-[#F4F7FC] whitespace-nowrap truncate shadow-md">
         {reaction.senderName} → {targetText}
       </div>
     </motion.div>

@@ -31,15 +31,15 @@ const GESTURE_ANIMATION: Record<
 };
 
 const TONE_BUBBLE_CLASSES: Record<'neutral' | 'correct' | 'wrong', string> = {
-  neutral: 'skeuo-panel text-[#282119]',
-  correct: 'bg-[#EEF7F1] border-2 border-[#7EC197] text-[#143D23] shadow-[0_8px_22px_rgba(32,54,36,0.14)]',
-  wrong: 'bg-[#FDF4EC] border-2 border-[#E2A17E] text-[#6B240E] shadow-[0_8px_22px_rgba(68,36,18,0.14)]',
+  neutral: 'skeuo-panel text-[#282119] dark:text-[#F4F6FA]',
+  correct: 'bg-[#EEF7F1] border-2 border-[#7EC197] text-[#143D23] dark:bg-[#112A1E] dark:border-[#34D399]/50 dark:text-[#ECFDF5] shadow-[0_8px_22px_rgba(32,54,36,0.14)]',
+  wrong: 'bg-[#FDF4EC] border-2 border-[#E2A17E] text-[#6B240E] dark:bg-[#2C1810] dark:border-[#FB923C]/50 dark:text-[#FFEDD5] shadow-[0_8px_22px_rgba(68,36,18,0.14)]',
 };
 
 const TONE_BADGE_CLASSES: Record<'neutral' | 'correct' | 'wrong', string> = {
-  neutral: 'text-[#1B4930]',
-  correct: 'text-[#156C3A]',
-  wrong: 'text-[#B53D15]',
+  neutral: 'text-[#1B4930] dark:text-[#6EE7B7]',
+  correct: 'text-[#156C3A] dark:text-[#6EE7B7]',
+  wrong: 'text-[#B53D15] dark:text-[#FDBA74]',
 };
 
 /**
@@ -103,7 +103,7 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
           </div>
         </motion.div>
         <div className="mt-1 text-center">
-          <span className="inline-block px-2 py-0.5 rounded-full skeuo-card-inset text-[10px] font-bold tracking-wide text-[#1B4930]">
+          <span className="inline-block px-2 py-0.5 rounded-full skeuo-card-inset text-[10px] font-bold tracking-wide text-[#1B4930] dark:text-[#6EE7B7]">
             {nameLabel}
           </span>
         </div>
@@ -122,10 +122,10 @@ export const FoxyMascot: React.FC<FoxyMascotProps> = ({
           aria-hidden="true"
           className={`pointer-events-none hidden sm:block absolute -left-2 top-6 w-3.5 h-3.5 rotate-45 border-l-2 border-b-2 ${
             tone === 'correct'
-              ? 'bg-[#EEF7F1] border-[#7EC197]'
+              ? 'bg-[#EEF7F1] border-[#7EC197] dark:bg-[#112A1E] dark:border-[#34D399]/50'
               : tone === 'wrong'
-                ? 'bg-[#FDF4EC] border-[#E2A17E]'
-                : 'bg-[#F8F3E8] border-[#D6C9B3]'
+                ? 'bg-[#FDF4EC] border-[#E2A17E] dark:bg-[#2C1810] dark:border-[#FB923C]/50'
+                : 'bg-[#F8F3E8] border-[#D6C9B3] dark:bg-[#191E2A] dark:border-white/12'
           }`}
         />
 

@@ -32,15 +32,15 @@ export const ConnectionBanner: React.FC<ConnectionBannerProps> = ({
   const containerClasses =
     variant === 'table'
       ? isFailed
-        ? 'bg-[#FFF0EC] text-[#8E2014] border-b border-[#DC8F80]'
+        ? 'bg-[#FFF0EC] dark:bg-[#2C1719] text-[#8E2014] dark:text-[#FCA5A5] border-b border-[#DC8F80] dark:border-[#9B342E]'
         : isConnecting
-          ? 'bg-[#ECF8F0] text-[#154A2C] border-b border-[#96CCA9]'
-          : 'bg-[#FFF6DF] text-[#593B07] border-b border-[#DDB862]'
+          ? 'bg-[#ECF8F0] dark:bg-[#132C21] text-[#154A2C] dark:text-[#6EE7B7] border-b border-[#96CCA9] dark:border-[#267A50]'
+          : 'bg-[#FFF6DF] dark:bg-[#2A2013] text-[#593B07] dark:text-[#FDE68A] border-b border-[#DDB862] dark:border-[#926B22]'
       : isFailed
-        ? 'rounded-2xl bg-[#FFF0EC] text-[#8E2014] border border-[#DC8F80]'
+        ? 'rounded-2xl bg-[#FFF0EC] dark:bg-[#2C1719] text-[#8E2014] dark:text-[#FCA5A5] border border-[#DC8F80] dark:border-[#9B342E]'
         : isConnecting
-          ? 'rounded-2xl bg-[#ECF8F0] text-[#154A2C] border border-[#96CCA9]'
-          : 'rounded-2xl bg-[#FFF6DF] text-[#593B07] border border-[#DDB862]';
+          ? 'rounded-2xl bg-[#ECF8F0] dark:bg-[#132C21] text-[#154A2C] dark:text-[#6EE7B7] border border-[#96CCA9] dark:border-[#267A50]'
+          : 'rounded-2xl bg-[#FFF6DF] dark:bg-[#2A2013] text-[#593B07] dark:text-[#FDE68A] border border-[#DDB862] dark:border-[#926B22]';
 
   const retryButtonClasses = isFailed ? 'skeuo-btn-danger' : 'skeuo-btn-emerald';
 
@@ -77,7 +77,7 @@ export const ConnectionBanner: React.FC<ConnectionBannerProps> = ({
             <button
               type="button"
               onClick={onReturnHome}
-              className="min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer skeuo-btn-ivory text-[#231D17]"
+              className="min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer skeuo-btn-ivory text-[#231D17] dark:text-[#F2F5FA]"
             >
               <Home className="w-3 h-3" aria-hidden="true" />
               Home

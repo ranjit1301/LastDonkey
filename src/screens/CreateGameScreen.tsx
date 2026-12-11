@@ -156,7 +156,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                     className={`min-h-[46px] px-1.5 sm:px-2.5 py-2 rounded-xl text-[11px] sm:text-sm font-bold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition-all cursor-pointer ${
                       active
                         ? 'skeuo-segment-active-emerald'
-                        : 'text-[#5A4D3F] hover:text-[#231D17]'
+                        : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -172,7 +172,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                 <div>
                   <label
                     htmlFor="create-host-name"
-                    className="block text-sm font-bold text-[#2D251C] mb-1.5"
+                    className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-1.5"
                   >
                     Your Name
                   </label>
@@ -183,14 +183,14 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                     value={hostName}
                     onChange={(e) => setHostName(e.target.value)}
                     placeholder="Your nickname"
-                    className="w-full min-h-[48px] px-4 rounded-xl skeuo-input text-[#231D17] font-semibold"
+                    className="w-full min-h-[48px] px-4 rounded-xl skeuo-input text-[#231D17] dark:text-[#F4F7FC] font-semibold"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="create-table-name"
-                    className="block text-sm font-bold text-[#2D251C] mb-1.5"
+                    className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-1.5"
                   >
                     Room Name (optional)
                   </label>
@@ -201,13 +201,13 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                     value={tableName}
                     onChange={(e) => setTableName(e.target.value)}
                     placeholder="Evening Rang Vapas"
-                    className="w-full min-h-[48px] px-4 rounded-xl skeuo-input text-[#231D17] font-semibold"
+                    className="w-full min-h-[48px] px-4 rounded-xl skeuo-input text-[#231D17] dark:text-[#F4F7FC] font-semibold"
                   />
                 </div>
               </div>
 
               <div>
-                <span className="block text-sm font-bold text-[#2D251C] mb-1.5">Your Avatar</span>
+                <span className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-1.5">Your Avatar</span>
                 <div className="rounded-2xl skeuo-card-inset p-3">
                   <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -226,12 +226,12 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                         </span>
                       )}
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#231D17] leading-snug">
+                        <div className="text-xs font-bold text-[#231D17] dark:text-[#F4F7FC] leading-snug">
                           {selectedAvatarProfile
                             ? selectedAvatarProfile.name
                             : 'Auto-Assigned Character'}
                         </div>
-                        <div className="text-[11px] text-[#6E6051] leading-snug">
+                        <div className="text-[11px] text-[#6E6051] dark:text-[#9AA8BE] leading-snug">
                           {selectedAvatarProfile
                             ? selectedAvatarProfile.personality
                             : 'An unused character will be assigned automatically'}
@@ -243,7 +243,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                       data-testid="create-avatar-trigger"
                       aria-expanded={avatarPickerOpen}
                       onClick={() => setAvatarPickerOpen((prev) => !prev)}
-                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5"
+                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6EEF9] cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5"
                     >
                       <span>
                         {avatarPickerOpen
@@ -253,14 +253,14 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                             : 'Choose Avatar'}
                       </span>
                       {avatarPickerOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-[#1E6B42]" aria-hidden="true" />
+                        <ChevronUp className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80]" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-[#1E6B42]" aria-hidden="true" />
+                        <ChevronDown className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80]" aria-hidden="true" />
                       )}
                     </button>
                   </div>
                   {avatarPickerOpen && (
-                    <div className="mt-3 pt-3 border-t border-[#DCD0BC]">
+                    <div className="mt-3 pt-3 border-t border-[#DCD0BC] dark:border-[#2C3548]">
                       <AvatarPicker
                         selectedAvatarId={selectedAvatarId}
                         onSelect={(id) => {
@@ -279,8 +279,8 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             {/* Room Capacity (Fixed 2-6 Players) */}
             <div>
               <div className="flex items-baseline justify-between gap-2 mb-2.5">
-                <span className="text-sm font-bold text-[#2D251C]">Room Capacity</span>
-                <span className="text-xs font-mono text-[#1E6B42] font-bold tabular-nums">
+                <span className="text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9]">Room Capacity</span>
+                <span className="text-xs font-mono text-[#1E6B42] dark:text-[#4ADE80] font-bold tabular-nums">
                   Deal: {dealingCounts.join(' · ')} cards
                 </span>
               </div>
@@ -297,7 +297,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                       className={`min-h-[50px] rounded-2xl font-display font-bold text-base tabular-nums transition-all cursor-pointer ${
                         active
                           ? 'skeuo-btn-emerald'
-                          : 'skeuo-btn-ivory text-[#2D251C]'
+                          : 'skeuo-btn-ivory text-[#2D251C] dark:text-[#E6EEF9]'
                       }`}
                     >
                       {count}P
@@ -305,7 +305,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                   );
                 })}
               </div>
-              <p className="mt-2 text-xs text-[#6E6051]">
+              <p className="mt-2 text-xs text-[#6E6051] dark:text-[#9AA8BE]">
                 Fixed room size: game starts once all {capacity} seats are filled. Extra cards
                 always go to the first seats clockwise.
               </p>
@@ -317,7 +317,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             {/* Private vs Public Room Toggle (Online Only) */}
             {createMode === 'online' && (
               <div>
-                <span className="block text-sm font-bold text-[#2D251C] mb-2.5">
+                <span className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-2.5">
                   Room Visibility
                 </span>
                 <div
@@ -331,15 +331,15 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                     onClick={() => setVisibility('private')}
                     className={`p-4 rounded-2xl text-left transition-all cursor-pointer ${
                       visibility === 'private'
-                        ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] border-[#1E6B42]'
-                        : 'skeuo-card-inset hover:bg-[#FAF5EB]'
+                        ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] dark:ring-[#34D399] border-[#1E6B42] dark:border-[#34D399]'
+                        : 'skeuo-card-inset hover:bg-[#FAF5EB] dark:hover:bg-[#1E2534]'
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-display font-bold text-base text-[#231D17]">
-                      <Lock className="w-4 h-4 text-[#A47A2A]" aria-hidden="true" />
+                    <div className="flex items-center gap-2 font-display font-bold text-base text-[#231D17] dark:text-[#F4F7FC]">
+                      <Lock className="w-4 h-4 text-[#A47A2A] dark:text-[#FBBF24]" aria-hidden="true" />
                       Private Room
                     </div>
-                    <p className="mt-1 text-xs text-[#645748] leading-relaxed">
+                    <p className="mt-1 text-xs text-[#645748] dark:text-[#A4B2C7] leading-relaxed">
                       Invite friends by 6-character code or revocable link. Hidden from public
                       discovery and stays open until you cancel.
                     </p>
@@ -351,15 +351,15 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                     onClick={() => setVisibility('public')}
                     className={`p-4 rounded-2xl text-left transition-all cursor-pointer ${
                       visibility === 'public'
-                        ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] border-[#1E6B42]'
-                        : 'skeuo-card-inset hover:bg-[#FAF5EB]'
+                        ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] dark:ring-[#34D399] border-[#1E6B42] dark:border-[#34D399]'
+                        : 'skeuo-card-inset hover:bg-[#FAF5EB] dark:hover:bg-[#1E2534]'
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-display font-bold text-base text-[#231D17]">
-                      <Globe className="w-4 h-4 text-[#1E6B42]" aria-hidden="true" />
+                    <div className="flex items-center gap-2 font-display font-bold text-base text-[#231D17] dark:text-[#F4F7FC]">
+                      <Globe className="w-4 h-4 text-[#1E6B42] dark:text-[#4ADE80]" aria-hidden="true" />
                       Public Room
                     </div>
-                    <p className="mt-1 text-xs text-[#645748] leading-relaxed">
+                    <p className="mt-1 text-xs text-[#645748] dark:text-[#A4B2C7] leading-relaxed">
                       Listed in Public Rooms so players can join open seats directly until full.
                     </p>
                   </button>
@@ -370,7 +370,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             {/* Turn Timer Setting */}
             {createMode === 'online' && (
               <div>
-                <span className="block text-sm font-bold text-[#2D251C] mb-2">
+                <span className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-2">
                   Turn Timer (Auto-Plays Random Legal Card)
                 </span>
                 <div
@@ -387,7 +387,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                       className={`min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all ${
                         turnTimerSeconds === sec
                           ? 'skeuo-segment-active-emerald'
-                          : 'text-[#5A4D3F] hover:text-[#231D17]'
+                          : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
                       }`}
                     >
                       {sec === 0 ? 'Off' : `${sec}s`}

@@ -153,14 +153,10 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
       className={`inline-flex items-center gap-1.5 shrink-0 ${className}`}
     >
       <div
-        className="relative rounded-full flex items-center justify-center shrink-0"
+        className="relative rounded-full flex items-center justify-center shrink-0 analog-timer-bezel"
         style={{
           width: dim,
           height: dim,
-          background:
-            'radial-gradient(circle at 30% 25%, #FAF7F1 0%, #DFD7C8 55%, #B9AE9C 100%)',
-          boxShadow:
-            'inset 0 1px 1.5px rgba(255,255,255,0.9), 0 2px 6px rgba(42,32,18,0.28)',
           padding: 3,
         }}
       >
@@ -169,13 +165,12 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
           className="w-full h-full overflow-visible"
           aria-hidden="true"
         >
-          {/* Ivory recessed dial face */}
+          {/* Recessed dial face */}
           <circle
             cx="22"
             cy="22"
             r="19"
-            fill="#FBF7EE"
-            stroke="#C3B6A0"
+            className="analog-timer-face"
             strokeWidth="1"
           />
           {/* 12 subtle radial tick marks */}
@@ -195,6 +190,7 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
                 x2={x2}
                 y2={y2}
                 stroke={i % 3 === 0 ? '#786B5A' : '#B5A894'}
+                className={i % 3 === 0 ? 'analog-timer-tick-major' : 'analog-timer-tick-minor'}
                 strokeWidth={i % 3 === 0 ? 1.2 : 0.8}
                 strokeLinecap="round"
               />
@@ -222,7 +218,7 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
             strokeDashoffset={dashOffset}
             transform="rotate(-90 22 22)"
           />
-          {/* Subtle brass indicator needle */}
+          {/* Subtle indicator needle */}
           <g transform={`rotate(${needleAngleDeg} 22 22)`}>
             <line
               x1="22"
@@ -241,6 +237,8 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
             y="25.5"
             textAnchor="middle"
             fill={textColor}
+            data-urgency={urgency}
+            className="analog-timer-text"
             fontSize="11.5"
             fontWeight="800"
             fontFamily="var(--font-mono)"
@@ -331,18 +329,18 @@ export const SkeuoTopBar: React.FC<SkeuoTopBarProps> = ({
               type="button"
               onClick={onBack}
               aria-label={backLabel}
-              className="skeuo-btn-silver min-h-[40px] min-w-[40px] px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold text-[#282119] cursor-pointer shrink-0"
+              className="skeuo-btn-silver min-h-[40px] min-w-[40px] px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold text-[#282119] dark:text-[#E6ECF7] cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
               {backLabel !== 'Back' && <span className="hidden xs:inline">{backLabel}</span>}
             </button>
           )}
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#1B4930] leading-tight truncate">
+            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#1B4930] dark:text-[#F4F7FC] leading-tight truncate">
               {title}
             </h1>
             {subtitle && (
-              <p className="text-[11px] sm:text-xs text-[#635648] truncate mt-0.5">{subtitle}</p>
+              <p className="text-[11px] sm:text-xs text-[#635648] dark:text-[#9AA7BD] truncate mt-0.5">{subtitle}</p>
             )}
           </div>
         </div>

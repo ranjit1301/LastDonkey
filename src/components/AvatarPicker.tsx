@@ -55,8 +55,8 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
 
   return (
     <div className="space-y-2.5" role="group" aria-label={ariaLabel} data-testid="avatar-picker">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E6051]">
-        <span className="font-bold text-[#2D251C] leading-snug">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E6051] dark:text-[#9AA8BE]">
+        <span className="font-bold text-[#2D251C] dark:text-[#E6EEF9] leading-snug">
           {activeProfile
             ? `${activeProfile.name} · ${activeProfile.personality}`
             : 'Auto-assign an unused character on join'}
@@ -65,7 +65,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
           <button
             type="button"
             onClick={() => onSelect('')}
-            className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg skeuo-btn-silver text-[11px] font-bold text-[#2D251C] cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg skeuo-btn-silver text-[11px] font-bold text-[#2D251C] dark:text-[#E6ECF7] cursor-pointer shrink-0"
           >
             <Shuffle className="w-3 h-3" aria-hidden="true" />
             Auto
@@ -97,7 +97,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
                     : cat.id === 'supervillains'
                       ? 'bg-gradient-to-b from-[#612765] to-[#411744] text-white shadow-xs'
                       : 'skeuo-segment-active-emerald'
-                  : 'text-[#5A4D3F] hover:text-[#231D17]'
+                  : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
               }`}
             >
               {CATEGORY_ICON[cat.id]}
@@ -105,7 +105,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
               {hasSelectedInCategory && !isActive && (
                 <span
                   aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[#1E6B42] shrink-0"
+                  className="w-1.5 h-1.5 rounded-full bg-[#1E6B42] dark:bg-[#4ADE80] shrink-0"
                 />
               )}
             </button>
@@ -143,10 +143,10 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
               onClick={() => onSelect(profile.id)}
               className={`relative min-w-0 flex flex-col items-center justify-start gap-1 rounded-2xl p-1.5 sm:p-2 transition-all text-center ${
                 isSelected
-                  ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] border-[#1E6B42] cursor-pointer'
+                  ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] dark:ring-[#34D399] border-[#1E6B42] dark:border-[#34D399] cursor-pointer'
                   : isTaken
                     ? 'skeuo-recessed opacity-45 cursor-not-allowed'
-                    : 'skeuo-card-inset hover:bg-[#FAF5EB] cursor-pointer'
+                    : 'skeuo-card-inset hover:bg-[#FAF5EB] dark:hover:bg-[#1E2534] cursor-pointer'
               }`}
             >
               <PlayerAvatar
@@ -157,7 +157,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
                 size="sm"
                 animated={false}
               />
-              <span className="text-[10px] font-bold text-[#2D251C] leading-[1.15] line-clamp-2 w-full">
+              <span className="text-[10px] font-bold text-[#2D251C] dark:text-[#E6EEF9] leading-[1.15] line-clamp-2 w-full">
                 {profile.name}
               </span>
               {isSelected && (

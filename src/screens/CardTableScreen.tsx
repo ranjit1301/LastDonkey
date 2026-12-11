@@ -1176,24 +1176,24 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             }
             className={`w-9 h-9 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 ${
               exitAllowedNow
-                ? 'skeuo-btn-silver text-[#2B231B] cursor-pointer'
-                : 'skeuo-recessed text-[#9A8C7B] opacity-60 cursor-not-allowed'
+                ? 'skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] cursor-pointer'
+                : 'skeuo-recessed text-[#9A8C7B] dark:text-[#667389] opacity-60 cursor-not-allowed'
             }`}
           >
             <LogOut className="w-4 h-4" aria-hidden="true" />
           </button>
 
-          <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed font-mono font-bold tracking-[0.08em] sm:tracking-[0.12em] text-[11px] sm:text-xs text-[#1B4930] whitespace-nowrap shrink-0">
+          <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed font-mono font-bold tracking-[0.08em] sm:tracking-[0.12em] text-[11px] sm:text-xs text-[#1B4930] dark:text-[#DCE6F5] whitespace-nowrap shrink-0">
             {roomCode}
           </span>
 
           <span
             className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tracking-wide border whitespace-nowrap ${
               difficulty === 'easy'
-                ? 'bg-[#ECF8F0] text-[#154A2C] border-[#8EC8A3]'
+                ? 'bg-[#ECF8F0] text-[#154A2C] border-[#8EC8A3] dark:bg-[#132C21] dark:text-[#6EE7B7] dark:border-[#267A50]'
                 : difficulty === 'medium'
-                  ? 'bg-[#FFF5DF] text-[#7D4F09] border-[#DFBC69]'
-                  : 'bg-[#FFF0EC] text-[#8E2014] border-[#DC8F80]'
+                  ? 'bg-[#FFF5DF] text-[#7D4F09] border-[#DFBC69] dark:bg-[#2A2013] dark:text-[#FCD34D] dark:border-[#926B22]'
+                  : 'bg-[#FFF0EC] text-[#8E2014] border-[#DC8F80] dark:bg-[#2D1719] dark:text-[#FCA5A5] dark:border-[#9B342E]'
             }`}
           >
             {DIFFICULTY_META[difficulty].label}
@@ -1207,9 +1207,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               type="button"
               onClick={() => setDiscardDrawerOpen(true)}
               aria-label={`Open discarded cards tracker (${gameState.removedCards.length} discarded)`}
-              className="lg:hidden min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full skeuo-btn-ivory text-[11px] font-bold text-[#231D17] inline-flex items-center gap-1 cursor-pointer tabular-nums whitespace-nowrap"
+              className="lg:hidden min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full skeuo-btn-ivory text-[11px] font-bold text-[#231D17] dark:text-[#E6EEF9] inline-flex items-center gap-1 cursor-pointer tabular-nums whitespace-nowrap"
             >
-              <Layers className="w-3.5 h-3.5 text-[#1E6B42] shrink-0" aria-hidden="true" />
+              <Layers className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
               <span className="hidden min-[380px]:inline">Out:</span>
               <span>{gameState.removedCards.length}</span>
             </button>
@@ -1219,9 +1219,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             <div
               className={`${
                 difficulty === 'easy' ? 'hidden lg:inline-flex' : 'inline-flex'
-              } px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed text-[11px] sm:text-xs font-bold text-[#2D251C] items-center gap-1.5 tabular-nums whitespace-nowrap`}
+              } px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed text-[11px] sm:text-xs font-bold text-[#2D251C] dark:text-[#DCE6F5] items-center gap-1.5 tabular-nums whitespace-nowrap`}
             >
-              <Trash2 className="w-3.5 h-3.5 text-[#8E6520]" aria-hidden="true" />
+              <Trash2 className="w-3.5 h-3.5 text-[#8E6520] dark:text-[#F59E0B]" aria-hidden="true" />
               <span>Out: {gameState.removedCards.length}</span>
             </div>
           )}
@@ -1234,8 +1234,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               aria-pressed={settings.openHandsTesting}
               className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
                 settings.openHandsTesting
-                  ? 'skeuo-btn-brass text-[#3A280A]'
-                  : 'skeuo-btn-silver text-[#2B231B]'
+                  ? 'skeuo-btn-brass text-[#3A280A] dark:text-[#FFF2D4]'
+                  : 'skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7]'
               }`}
             >
               {settings.openHandsTesting ? (
@@ -1286,7 +1286,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             onClick={onToggleSound}
             aria-label={settings.soundEnabled ? 'Mute sound' : 'Unmute sound'}
             aria-pressed={settings.soundEnabled}
-            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer"
           >
             {settings.soundEnabled ? (
               <Volume2 className="w-4 h-4" aria-hidden="true" />
@@ -1299,7 +1299,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             type="button"
             onClick={onOpenRules}
             aria-label="How to play"
-            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer"
           >
             <BookOpen className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -1308,7 +1308,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             type="button"
             onClick={onOpenSettings}
             aria-label="Settings"
-            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer"
           >
             <Settings className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -1328,7 +1328,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Pending Host Transfer Request in-game */}
       {onlineRoom?.pendingHostTransfer &&
         onlineRoom.pendingHostTransfer.toPlayerId === onlineRoom.yourPlayerId && (
-          <div className="bg-[#FFF4DA] border-b border-[#D8B256] text-[#3A280A] px-4 py-1.5 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-center gap-3 z-20 shadow-xs">
+          <div className="bg-[#FFF4DA] dark:bg-[#2A2013] border-b border-[#D8B256] dark:border-[#926B22] text-[#3A280A] dark:text-[#FDE68A] px-4 py-1.5 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-center gap-3 z-20 shadow-xs">
             <span>
               <strong>{onlineRoom.pendingHostTransfer.fromPlayerName}</strong> wants to transfer
               Host ownership to you.
@@ -1344,7 +1344,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               <button
                 type="button"
                 onClick={() => onOnlineRespondHostTransfer?.(false)}
-                className="px-3 py-1 rounded-lg skeuo-btn-ivory text-[#231D17] text-xs font-bold cursor-pointer"
+                className="px-3 py-1 rounded-lg skeuo-btn-ivory text-[#231D17] dark:text-[#F2F5FA] text-xs font-bold cursor-pointer"
               >
                 Decline
               </button>
@@ -1408,11 +1408,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           ? 'collector-tile-glow'
                           : isTurn
                             ? 'active-turn-seat'
-                            : opp.finished
-                              ? 'bg-[#EDF8F1] border-[#96CCA9] opacity-90'
-                              : opp.removed
-                                ? 'bg-[#F3ECE4] border-[#D5C9BA] opacity-65'
-                                : 'skeuo-panel'
+                              : opp.finished
+                                ? 'bg-[#EDF8F1] border-[#96CCA9] dark:bg-[#132C21] dark:border-[#2C885B] opacity-90'
+                                : opp.removed
+                                  ? 'bg-[#F3ECE4] border-[#D5C9BA] dark:bg-[#1B202C] dark:border-[#323C4F] opacity-65'
+                                  : 'skeuo-panel'
                     }`}
                   >
                     <AnimatePresence>
@@ -1463,7 +1463,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           mobileLayout.isDenseMobileOpponents
                             ? 'text-[10px] sm:text-[13px]'
                             : 'text-[11px] sm:text-[13px]'
-                        } font-display font-bold text-[#231D17] truncate leading-tight`}
+                        } font-display font-bold text-[#231D17] dark:text-[#F4F7FC] truncate leading-tight`}
                         title={opp.name}
                       >
                         {opp.name}
@@ -1474,17 +1474,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           isHorizontalOnMobile
                             ? 'justify-start'
                             : 'justify-center sm:justify-start'
-                        } text-[10px] sm:text-[11px] text-[#5A4D3F] tabular-nums leading-tight flex items-center gap-1 max-w-full overflow-hidden`}
+                        } text-[10px] sm:text-[11px] text-[#5A4D3F] dark:text-[#9AA8BE] tabular-nums leading-tight flex items-center gap-1 max-w-full overflow-hidden`}
                       >
                         {opp.removed ? (
-                          <span className="text-[#B4281B] font-bold truncate">Removed</span>
+                          <span className="text-[#B4281B] dark:text-[#F87171] font-bold truncate">Removed</span>
                         ) : opp.finished ? (
-                          <span className="text-[#1B6B3F] font-bold truncate">
+                          <span className="text-[#1B6B3F] dark:text-[#4ADE80] font-bold truncate">
                             Safe #{opp.finishOrder}
                           </span>
                         ) : (
                           <>
-                            <span className="px-1.5 py-[1px] rounded skeuo-recessed font-mono font-bold text-[#231D17] whitespace-nowrap shrink-0">
+                            <span
+                              className={`px-1.5 py-[1px] rounded skeuo-recessed font-mono font-bold whitespace-nowrap shrink-0 ${
+                                isTurn
+                                  ? 'text-[#231D17] dark:text-[#4ADE80] dark:border-[#2E9E66]/65'
+                                  : 'text-[#231D17] dark:text-[#DCE6F5]'
+                              }`}
+                            >
                               {mobileLayout.isDenseMobileOpponents ? (
                                 <>
                                   <span className="sm:hidden">{opp.cardCount}c</span>
@@ -1502,13 +1508,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                               )}
                             </span>
                             {!opp.connected && opp.type === 'human' ? (
-                              <span className="inline-flex items-center gap-0.5 text-[#B4281B] font-bold whitespace-nowrap truncate">
+                              <span className="inline-flex items-center gap-0.5 text-[#B4281B] dark:text-[#F87171] font-bold whitespace-nowrap truncate">
                                 <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
                                 <span className="hidden sm:inline">Off</span>
                               </span>
                             ) : isTurn ? (
                               <span
-                                className={`text-[#17683C] font-extrabold whitespace-nowrap truncate ${
+                                className={`text-[#17683C] dark:text-[#4ADE80] font-extrabold whitespace-nowrap truncate ${
                                   mobileLayout.isDenseMobileOpponents ? 'hidden sm:inline' : ''
                                 }`}
                               >
@@ -1516,7 +1522,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                               </span>
                             ) : hasPlayedThisTrick ? (
                               <span
-                                className={`text-[#1E6B42] font-bold whitespace-nowrap truncate ${
+                                className={`text-[#1E6B42] dark:text-[#6EE7B7] font-bold whitespace-nowrap truncate ${
                                   mobileLayout.isDenseMobileOpponents ? 'hidden sm:inline' : ''
                                 }`}
                               >
@@ -1539,30 +1545,45 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             data-testid="original-center-felt"
             className="flex-1 min-h-[176px] sm:min-h-[220px] w-full max-w-5xl mx-auto rounded-[22px] sm:rounded-[28px] skeuo-table-well flex flex-col items-center justify-between gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5 relative z-10 overflow-hidden"
           >
-            {/* Subtle inlaid champagne parlor court hairline for realistic table depth */}
+            {/* Subtle inlaid champagne/gold parlor court hairline for realistic table depth */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-2 sm:inset-3 rounded-[16px] sm:rounded-[22px] border border-[#F3E2B4]/14"
+              className="pointer-events-none absolute inset-2 sm:inset-3 rounded-[16px] sm:rounded-[22px] border border-[#F3E2B4]/14 dark:border-[#C9A858]/24"
             />
+            {/* Midnight-only muted-gold corner suit filigree */}
+            <span
+              aria-hidden="true"
+              className="hidden dark:block pointer-events-none select-none absolute top-3.5 left-4 sm:top-4 sm:left-5 text-base sm:text-xl text-[#C9A858]/32 leading-none"
+            >
+              ♠
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden dark:block pointer-events-none select-none absolute top-3.5 right-4 sm:top-4 sm:right-5 text-base sm:text-xl text-[#C9A858]/32 leading-none"
+            >
+              ♣
+            </span>
 
             {/* Zone 1 (Top): Led Suit Plaque / Trick Lead Cue */}
             <div className="relative z-10 flex items-center justify-center gap-2 flex-wrap shrink-0">
               {ledSuit ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full skeuo-emblem-plaque text-[#231D17] px-3 sm:px-4 py-0.5 sm:py-1 text-xs sm:text-sm font-bold">
-                  <span className="text-[#645748] font-semibold">Suit:</span>
+                <div className="inline-flex items-center gap-1.5 rounded-full skeuo-emblem-plaque dark:bg-none dark:bg-[#17202C]/90 dark:border dark:border-[#394860] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] text-[#231D17] dark:text-[#EBF2FC] px-3 sm:px-4 py-0.5 sm:py-1 text-xs sm:text-sm font-bold">
+                  <span className="text-[#645748] dark:text-[#A4B3C8] font-semibold">Suit:</span>
                   <span
                     className={`text-sm sm:text-base leading-none ${
-                      isRedSuit(ledSuit) ? 'text-[#C62828]' : 'text-[#1A1A1A]'
+                      isRedSuit(ledSuit)
+                        ? 'text-[#C62828] dark:text-[#F87171]'
+                        : 'text-[#1A1A1A] dark:text-[#F4F7FC]'
                     }`}
                   >
                     {SUIT_SYMBOLS[ledSuit]}
                   </span>
-                  <span className="text-xs font-bold text-[#231D17]">
+                  <span className="text-xs font-bold text-[#231D17] dark:text-[#5EEAD4]">
                     {SUIT_NAMES[ledSuit]}
                   </span>
                 </div>
               ) : (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#0F3522]/75 border border-white/15 px-3 sm:px-3.5 py-0.5 sm:py-1 text-[11px] sm:text-xs font-semibold text-[#EAF6EE] tabular-nums shadow-xs">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#0F3522]/75 dark:bg-[#15212A]/88 border border-white/15 dark:border-[#394860] px-3 sm:px-3.5 py-0.5 sm:py-1 text-[11px] sm:text-xs font-semibold text-[#EAF6EE] tabular-nums shadow-xs">
                   <Sparkles className="w-3.5 h-3.5 text-[#ECCB72] shrink-0" aria-hidden="true" />
                   <span>
                     {gameState.isFirstTurnOfGame
@@ -1624,7 +1645,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                             ? 'cutting-card-glow'
                             : isFailedCard
                               ? 'ring-2 ring-[#F5B731]/90 shadow-[0_0_14px_rgba(245,183,49,0.5)]'
-                              : ''
+                              : 'midnight-table-card-glow'
                         }`}
                       >
                         <PlayingCard
@@ -1638,7 +1659,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           mobileLayout.playedCardSize === 'xs'
                             ? 'text-[10px] sm:text-xs max-w-[54px] sm:max-w-[96px]'
                             : 'text-[11px] sm:text-xs max-w-[74px] sm:max-w-[96px]'
-                        } px-1.5 py-[2px] rounded-md bg-[#0E311E]/62 border border-white/10 font-semibold text-[#F1FAF4] truncate text-center leading-tight`}
+                        } px-1.5 py-[2px] rounded-md bg-[#0E311E]/62 dark:bg-[#111922]/80 border border-white/10 dark:border-[#37485E]/55 font-semibold text-[#F1FAF4] truncate text-center leading-tight`}
                         title={owner?.name ?? 'Player'}
                       >
                         {owner?.name ?? 'Player'}
@@ -1678,30 +1699,30 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   role="status"
                   aria-live="polite"
                   data-testid="your-turn-banner"
-                  className="w-full max-w-lg rounded-2xl skeuo-panel border-[#248F54] text-[#231D17] px-3 sm:px-4 py-1.5 shrink-0 shadow-[0_4px_14px_rgba(24,126,71,0.18)]"
+                  className="w-full max-w-lg rounded-2xl skeuo-panel border-[#248F54] dark:bg-none dark:bg-[#141F24]/88 dark:border-[#34D399]/65 text-[#231D17] dark:text-[#F4F7FC] px-3 sm:px-4 py-1.5 shrink-0 shadow-[0_4px_14px_rgba(24,126,71,0.18)] dark:shadow-[0_8px_22px_rgba(0,0,0,0.48)]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 min-w-0">
                         <span
                           aria-hidden="true"
-                          className="turn-dot-pulse w-2.5 h-2.5 rounded-full bg-[#1F9B58] ring-2 ring-[#9FE0B9] shrink-0"
+                          className="turn-dot-pulse w-2.5 h-2.5 rounded-full bg-[#1F9B58] dark:bg-[#34D399] ring-2 ring-[#9FE0B9] dark:ring-[#34D399]/35 shrink-0"
                         />
-                        <span className="font-display font-extrabold text-xs sm:text-sm tracking-wide uppercase text-[#145B35] shrink-0">
+                        <span className="font-display font-extrabold text-xs sm:text-sm tracking-wide uppercase text-[#145B35] dark:text-[#4ADE80] shrink-0">
                           {turnState.turnBanner.headline}
                         </span>
-                        <span className="hidden sm:inline text-xs font-semibold text-[#5A4D3F] truncate">
+                        <span className="hidden sm:inline text-xs font-semibold text-[#5A4D3F] dark:text-[#A4B2C7] truncate">
                           · {turnState.turnBanner.subtext}
                         </span>
                       </div>
-                      <p className="sm:hidden text-[11px] font-semibold mt-0.5 leading-snug text-[#5A4D3F] truncate">
+                      <p className="sm:hidden text-[11px] font-semibold mt-0.5 leading-snug text-[#5A4D3F] dark:text-[#A4B2C7] truncate">
                         {turnState.turnBanner.subtext}
                       </p>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {perspectivePlayer.consecutiveMissedTurns > 0 && (
-                        <span className="text-[10px] font-bold bg-[#FFF0EC] border border-[#DC8F80] text-[#8E2014] px-2 py-0.5 rounded-md">
+                        <span className="text-[10px] font-bold bg-[#FFF0EC] dark:bg-[#2F181A] border border-[#DC8F80] dark:border-[#9B342E] text-[#8E2014] dark:text-[#FCA5A5] px-2 py-0.5 rounded-md">
                           Missed {perspectivePlayer.consecutiveMissedTurns}/3
                         </span>
                       )}
@@ -1720,10 +1741,10 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   key="reconnecting-banner"
                   role="status"
                   aria-live="polite"
-                  className="w-full max-w-md px-4 py-1.5 rounded-2xl skeuo-panel border-[#D8B256] text-[#3A280A] text-center shrink-0"
+                  className="w-full max-w-md px-4 py-1.5 rounded-2xl skeuo-panel border-[#D8B256] dark:bg-none dark:bg-[#282013]/90 dark:border-[#D97706]/65 text-[#3A280A] dark:text-[#FDE68A] text-center shrink-0"
                 >
                   <div className="text-xs sm:text-sm font-bold">{turnState.turnBanner.headline}</div>
-                  <p className="text-[11px] text-[#6B4A10]">{turnState.turnBanner.subtext}</p>
+                  <p className="text-[11px] text-[#6B4A10] dark:text-[#FCD34D]">{turnState.turnBanner.subtext}</p>
                 </div>
               ) : turnState.turnBanner.mode === 'other_turn' ? (
                 <div
@@ -1731,23 +1752,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   role="status"
                   aria-live="polite"
                   data-testid="other-turn-banner"
-                  className="w-full max-w-md px-3.5 py-1.5 rounded-2xl bg-[#FAF6ED]/96 border border-[#D4C7B2] text-[#231D17] shadow-md shrink-0"
+                  className="w-full max-w-md px-3.5 py-1.5 rounded-2xl bg-[#FAF6ED]/96 dark:bg-[#141E25]/84 border border-[#D4C7B2] dark:border-[#344858] text-[#231D17] dark:text-[#F4F7FC] shadow-md dark:shadow-[0_8px_20px_rgba(0,0,0,0.45)] shrink-0"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 min-w-0">
                         <span
                           aria-hidden="true"
-                          className="turn-dot-pulse w-2 h-2 rounded-full bg-[#1F9B58] shrink-0"
+                          className="turn-dot-pulse w-2 h-2 rounded-full bg-[#1F9B58] dark:bg-[#34D399] shrink-0"
                         />
-                        <span className="font-display font-bold text-xs sm:text-sm text-[#1B4930] truncate">
+                        <span className="font-display font-bold text-xs sm:text-sm text-[#1B4930] dark:text-[#4ADE80] truncate">
                           {turnState.turnBanner.headline}
                         </span>
-                        <span className="hidden sm:inline text-xs text-[#645748] truncate">
+                        <span className="hidden sm:inline text-xs text-[#645748] dark:text-[#A0AEBF] truncate">
                           · {turnState.turnBanner.subtext}
                         </span>
                       </div>
-                      <p className="sm:hidden text-[11px] text-[#645748] mt-0.5 leading-snug truncate">
+                      <p className="sm:hidden text-[11px] text-[#645748] dark:text-[#A0AEBF] mt-0.5 leading-snug truncate">
                         {turnState.turnBanner.subtext}
                       </p>
                     </div>
@@ -1765,7 +1786,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   key="fallback-status"
                   role="status"
                   aria-live="polite"
-                  className="px-4 py-1.5 rounded-xl bg-[#FAF6ED]/94 border border-[#D4C7B2] text-xs sm:text-sm font-semibold text-[#231D17] text-center max-w-md shrink-0 shadow-xs"
+                  className="px-4 py-1.5 rounded-xl bg-[#FAF6ED]/94 dark:bg-[#141E25]/86 border border-[#D4C7B2] dark:border-[#344858] text-xs sm:text-sm font-semibold text-[#231D17] dark:text-[#F4F7FC] text-center max-w-md shrink-0 shadow-xs"
                 >
                   {turnState.turnBanner.headline}
                 </div>
@@ -1780,15 +1801,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             className="relative z-20 shrink-0 w-full max-w-5xl mx-auto"
           >
             {perspectivePlayer.removed ? (
-              <div className="rounded-2xl bg-[#FFF0EC] border border-[#DC8F80] p-3.5 text-center text-sm font-medium text-[#8E2014] shadow-xs">
+              <div className="rounded-2xl bg-[#FFF0EC] dark:bg-[#2C1719] border border-[#DC8F80] dark:border-[#9B342E] p-3.5 text-center text-sm font-medium text-[#8E2014] dark:text-[#FCA5A5] shadow-xs">
                 You were removed from this ongoing game after 3 consecutive missed turns. You can
                 join the next game once this round finishes.
               </div>
             ) : perspectivePlayer.finished ? (
-              <div className="rounded-2xl skeuo-panel border-[#8EC8A3] p-3.5 text-center text-sm text-[#231D17] flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="rounded-2xl skeuo-panel border-[#8EC8A3] dark:border-[#2C885B] p-3.5 text-center text-sm text-[#231D17] dark:text-[#E6EEF9] flex flex-col sm:flex-row items-center justify-between gap-3">
                 <div className="text-center sm:text-left">
                   You finished safe in{' '}
-                  <strong className="text-[#1B5B39]">#{perspectivePlayer.finishOrder}</strong>{' '}
+                  <strong className="text-[#1B5B39] dark:text-[#4ADE80]">#{perspectivePlayer.finishOrder}</strong>{' '}
                   place!{' '}
                   {canFinishGameNow
                     ? otherActiveHumansCount === 0
@@ -1809,7 +1830,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 )}
               </div>
             ) : hidePassAndPlayHand ? (
-              <div className="rounded-2xl skeuo-panel p-3.5 text-center text-sm font-medium text-[#5A4D3F]">
+              <div className="rounded-2xl skeuo-panel p-3.5 text-center text-sm font-medium text-[#5A4D3F] dark:text-[#A4B2C7]">
                 {gameState.phase === 'trick_result'
                   ? 'Trick resolved — cards stay hidden until the next player takes the device.'
                   : activeTurnPlayer?.type === 'bot'
@@ -1842,7 +1863,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     {ruleNotice && (
                       <p
                         role="alert"
-                        className="text-center text-xs font-bold text-[#B4281B] mb-0.5"
+                        className="text-center text-xs font-bold text-[#B4281B] dark:text-[#FCA5A5] mb-0.5"
                       >
                         {ruleNotice}
                       </p>
@@ -1930,24 +1951,24 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span
-                              className="font-display text-xs sm:text-sm font-bold text-[#231D17] truncate"
+                              className="font-display text-xs sm:text-sm font-bold text-[#231D17] dark:text-[#F4F7FC] truncate"
                               title={perspectivePlayer.name}
                             >
                               {perspectivePlayer.name}
                             </span>
                             {turnState.canActNow && (
-                              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-[#14683A] shrink-0">
+                              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-[#14683A] dark:text-[#4ADE80] shrink-0">
                                 · Your Turn
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-[#645748] tabular-nums truncate leading-tight">
-                            <span className="font-mono font-bold text-[#231D17]">
+                          <div className="text-[11px] text-[#645748] dark:text-[#9AA8BE] tabular-nums truncate leading-tight">
+                            <span className="font-mono font-bold text-[#231D17] dark:text-[#DCE6F5]">
                               {perspectivePlayer.cardCount}{' '}
                               {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
                             </span>
                             {turnState.canActNow && (
-                              <span className="ml-1 text-[#14683A] font-bold">
+                              <span className="ml-1 text-[#14683A] dark:text-[#4ADE80] font-bold">
                                 · {turnState.legalCards.length} playable
                               </span>
                             )}
@@ -1961,10 +1982,10 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         onClick={handleConfirmPlay}
                         className={`min-h-[42px] sm:min-h-[44px] min-w-[132px] sm:min-w-[176px] px-3.5 sm:px-5 py-1.5 rounded-full font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all shrink-0 ${
                           turnState.canPlaySelectedCard
-                            ? 'skeuo-btn-emerald ring-2 ring-[#22A358]/55 cursor-pointer'
+                            ? 'skeuo-btn-emerald midnight-action-orange ring-2 ring-[#22A358]/55 dark:ring-[#FB923C]/55 cursor-pointer'
                             : turnState.canActNow
-                              ? 'skeuo-btn-ivory border-[#248F54] text-[#145B35] cursor-not-allowed'
-                              : 'skeuo-recessed text-[#8A7D6D] cursor-not-allowed'
+                              ? 'skeuo-btn-ivory border-[#248F54] text-[#145B35] dark:border-[#F97316]/65 dark:text-[#FDBA74] cursor-not-allowed'
+                              : 'skeuo-recessed text-[#8A7D6D] dark:text-[#8E9BB2] cursor-not-allowed'
                         }`}
                       >
                         <span
@@ -1972,8 +1993,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                             turnState.canPlaySelectedCard
                               ? 'bg-white/20 text-white'
                               : turnState.canActNow
-                                ? 'bg-[#E5F4EB] text-[#145B35]'
-                                : 'bg-[#DDD3C1] text-[#8A7D6D]'
+                                ? 'bg-[#E5F4EB] text-[#145B35] dark:bg-[#F97316]/18 dark:text-[#FB923C]'
+                                : 'bg-[#DDD3C1] text-[#8A7D6D] dark:bg-[#232B3A] dark:text-[#8E9BB2]'
                           }`}
                         >
                           <ArrowUp className="w-4 h-4" aria-hidden="true" />
@@ -2016,17 +2037,17 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           aria-modal="true"
           aria-labelledby="privacy-curtain-title"
         >
-          <div className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] p-6 sm:p-7 text-center">
+          <div className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] dark:text-[#F4F7FC] p-6 sm:p-7 text-center">
             <div
               className="w-14 h-14 mx-auto rounded-full skeuo-enamel-frame flex items-center justify-center font-display text-xl font-bold text-[#231D17]"
               style={{ backgroundColor: activeTurnPlayer.avatarColor }}
             >
               {activeTurnPlayer.name.slice(0, 1).toUpperCase()}
             </div>
-            <h2 id="privacy-curtain-title" className="mt-4 font-display text-2xl font-bold text-[#1B4930]">
+            <h2 id="privacy-curtain-title" className="mt-4 font-display text-2xl font-bold text-[#1B4930] dark:text-[#F4F7FC]">
               Pass Device to {activeTurnPlayer.name}
             </h2>
-            <p className="mt-2 text-sm text-[#5A4D3F]">
+            <p className="mt-2 text-sm text-[#5A4D3F] dark:text-[#A4B2C7]">
               Turn timer is paused until you tap below.
             </p>
             <button
@@ -2039,7 +2060,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             <button
               type="button"
               onClick={onToggleOpenHands}
-              className="mt-3 w-full py-2 text-xs font-bold text-[#5A4D3F] hover:text-[#1E6B42] cursor-pointer"
+              className="mt-3 w-full py-2 text-xs font-bold text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#1E6B42] dark:hover:text-[#4ADE80] cursor-pointer"
             >
               Switch to Open Hands (Testing Mode)
             </button>
@@ -2050,24 +2071,24 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Voluntary Exit Confirmation Modal */}
       {confirmLeave && (
         <div
-          className="fixed inset-0 z-50 bg-[#1A140E]/60 backdrop-blur-[3px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1A140E]/60 dark:bg-black/72 backdrop-blur-[3px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-exit-title"
           onClick={() => setConfirmLeave(false)}
         >
           <div
-            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] p-6"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] dark:text-[#F4F7FC] p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id="confirm-exit-title" className="font-display text-xl font-bold text-[#1B4930]">
+            <h2 id="confirm-exit-title" className="font-display text-xl font-bold text-[#1B4930] dark:text-[#F4F7FC]">
               {isFinishedOnlineExit
                 ? 'Leave Ongoing Table?'
                 : isPassAndPlay
                   ? `Exit Game as ${perspectivePlayer.name}?`
                   : 'Exit Game Between Tricks?'}
             </h2>
-            <p className="mt-2 text-sm text-[#5A4D3F] leading-relaxed">
+            <p className="mt-2 text-sm text-[#5A4D3F] dark:text-[#A4B2C7] leading-relaxed">
               {isFinishedOnlineExit
                 ? perspectivePlayer.finished
                   ? 'You have already secured a safe finishing position. Use Finish Game to view results without affecting remaining players, or leave the table now.'
@@ -2084,7 +2105,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmLeave(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] text-sm font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] dark:text-[#F2F5FA] text-sm font-semibold cursor-pointer"
               >
                 {isFinishedOnlineExit ? 'Continue Watching' : 'Keep Playing'}
               </button>
@@ -2110,20 +2131,20 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Safe-Finished Player: Finish Game Confirmation Dialog */}
       {confirmFinishPractice && canFinishGameNow && (
         <div
-          className="fixed inset-0 z-50 bg-[#1A140E]/60 backdrop-blur-[3px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1A140E]/60 dark:bg-black/72 backdrop-blur-[3px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="finish-practice-title"
           onClick={() => setConfirmFinishPractice(false)}
         >
           <div
-            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] p-6"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] dark:text-[#F4F7FC] p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id="finish-practice-title" className="font-display text-xl font-bold text-[#1B4930]">
+            <h2 id="finish-practice-title" className="font-display text-xl font-bold text-[#1B4930] dark:text-[#F4F7FC]">
               Finish Game?
             </h2>
-            <p className="mt-2 text-sm text-[#5A4D3F] leading-relaxed">
+            <p className="mt-2 text-sm text-[#5A4D3F] dark:text-[#A4B2C7] leading-relaxed">
               {otherActiveHumansCount === 0
                 ? `Your safe #${perspectivePlayer.finishOrder ?? 1} position is locked. The remaining bots will finish automatically under standard rules to determine the Last Donkey.`
                 : `Your safe #${perspectivePlayer.finishOrder ?? 1} position is locked. You will go to the Results page while the remaining players continue playing — your stats and history will update automatically once the match ends.`}
@@ -2132,7 +2153,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmFinishPractice(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] text-sm font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl skeuo-btn-ivory text-[#231D17] dark:text-[#F2F5FA] text-sm font-semibold cursor-pointer"
               >
                 Continue Watching
               </button>

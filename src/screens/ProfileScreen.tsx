@@ -92,11 +92,11 @@ const StatsCard: React.FC<{
   >
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0">
-        <h3 className="font-display text-base font-bold text-[#282119] flex items-center gap-2">
+        <h3 className="font-display text-base font-bold text-[#282119] dark:text-[#F4F6FA] flex items-center gap-2">
           {icon}
           <span className="truncate">{title}</span>
         </h3>
-        <p className="text-[11px] text-[#635648] mt-0.5">{subtitle}</p>
+        <p className="text-[11px] text-[#635648] dark:text-[#9AA5B8] mt-0.5">{subtitle}</p>
       </div>
       <span
         className={`px-2.5 py-0.5 rounded-full text-xs font-mono font-bold tabular-nums shrink-0 ${accentClass}`}
@@ -108,17 +108,17 @@ const StatsCard: React.FC<{
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center tabular-nums">
       <div className="rounded-xl skeuo-recessed py-2 px-1.5 flex flex-col items-center gap-1">
         <MechanicalCounter value={stats.gamesPlayed} minDigits={3} size="sm" label="Played" />
-        <div className="text-[11px] font-semibold text-[#5E5244]">Played</div>
+        <div className="text-[11px] font-semibold text-[#5E5244] dark:text-[#9AA5B8]">Played</div>
         <span className="sr-only">{stats.gamesPlayed}</span>
       </div>
       <div className="rounded-xl skeuo-recessed py-2 px-1.5 flex flex-col items-center gap-1">
         <MechanicalCounter value={stats.wins} minDigits={3} size="sm" label="Wins" />
-        <div className="text-[11px] font-semibold text-[#1E5B3A]">Wins</div>
+        <div className="text-[11px] font-semibold text-[#1E5B3A] dark:text-[#6EE7B7]">Wins</div>
         <span className="sr-only">{stats.wins}</span>
       </div>
       <div className="rounded-xl skeuo-recessed py-2 px-1.5 flex flex-col items-center gap-1">
         <MechanicalCounter value={stats.losses} minDigits={3} size="sm" label="Losses" />
-        <div className="text-[11px] font-semibold text-[#B52F21]">Losses</div>
+        <div className="text-[11px] font-semibold text-[#B52F21] dark:text-[#FCA5A5]">Losses</div>
         <span className="sr-only">{stats.losses}</span>
       </div>
       <div className="rounded-xl skeuo-recessed py-2 px-1.5 flex flex-col items-center gap-1">
@@ -129,7 +129,7 @@ const StatsCard: React.FC<{
           size="sm"
           label="Win %"
         />
-        <div className="text-[11px] font-semibold text-[#8E5810]">Win %</div>
+        <div className="text-[11px] font-semibold text-[#8E5810] dark:text-[#FCD34D]">Win %</div>
         <span className="sr-only">{stats.winPercentage}%</span>
       </div>
     </div>
@@ -155,37 +155,37 @@ const HistoryCard: React.FC<{
           entry.yourStatus === 'departed_safe' && entry.yourFinishOrder
             ? `Safe #${entry.yourFinishOrder} · Game in Progress`
             : 'Game in Progress',
-        className: 'bg-[#FDF4DF] text-[#8A4F00] border-[#D9B768]',
+        className: 'bg-[#FDF4DF] text-[#8A4F00] border-[#D9B768] dark:bg-[#2A2010] dark:text-[#FCD34D] dark:border-[#F59E0B]/40',
       };
     }
     if (entry.status === 'interrupted') {
       return {
         label: 'Interrupted',
-        className: 'bg-[#EFE7D8] text-[#635648] border-[#D3C6B0]',
+        className: 'bg-[#EFE7D8] text-[#635648] border-[#D3C6B0] dark:bg-[#1E2432] dark:text-[#A3AEBF] dark:border-white/12',
       };
     }
     if (entry.status === 'abandoned') {
       return {
         label: 'Abandoned',
-        className: 'bg-[#EFE7D8] text-[#635648] border-[#D3C6B0]',
+        className: 'bg-[#EFE7D8] text-[#635648] border-[#D3C6B0] dark:bg-[#1E2432] dark:text-[#A3AEBF] dark:border-white/12',
       };
     }
     if (entry.outcome === 'win') {
       return {
         label: entry.yourFinishOrder ? `Safe #${entry.yourFinishOrder} · Win` : 'Win',
-        className: 'bg-[#E6F3EA] text-[#1A4E30] border-[#A7CFAF]',
+        className: 'bg-[#E6F3EA] text-[#1A4E30] border-[#A7CFAF] dark:bg-[#112A1E] dark:text-[#6EE7B7] dark:border-[#34D399]/35',
       };
     }
     if (entry.outcome === 'loss') {
       return {
         label:
           entry.yourStatus === 'exited_forfeit' ? 'Forfeit · Loss' : 'Last Donkey · Loss',
-        className: 'bg-[#FCEBE8] text-[#9A2511] border-[#E39F93]',
+        className: 'bg-[#FCEBE8] text-[#9A2511] border-[#E39F93] dark:bg-[#2F1414] dark:text-[#FCA5A5] dark:border-[#F87171]/35',
       };
     }
     return {
       label: 'Exited Early',
-      className: 'bg-[#EFE7D8] text-[#635648] border-[#D3C6B0]',
+      className: 'bg-[#EFE7D8] text-[#635648] border-[#D3C6B0] dark:bg-[#1E2432] dark:text-[#A3AEBF] dark:border-white/12',
     };
   })();
 
@@ -197,8 +197,8 @@ const HistoryCard: React.FC<{
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${
                 entry.mode === 'practice_bots'
-                  ? 'bg-[#E6F3EA] text-[#1A4E30] border-[#A7CFAF]'
-                  : 'bg-[#EFE7D8] text-[#3A2E25] border-[#D3C6B0]'
+                  ? 'bg-[#E6F3EA] text-[#1A4E30] border-[#A7CFAF] dark:bg-[#112A1E] dark:text-[#6EE7B7] dark:border-[#34D399]/35'
+                  : 'bg-[#EFE7D8] text-[#3A2E25] border-[#D3C6B0] dark:bg-[#222938] dark:text-[#E2E8F0] dark:border-white/12'
               }`}
             >
               {entry.mode === 'practice_bots' ? (
@@ -208,16 +208,16 @@ const HistoryCard: React.FC<{
               )}
               {entry.mode === 'practice_bots' ? 'Practice' : 'Online'}
             </span>
-            <span className="font-semibold text-sm text-[#282119] truncate">
+            <span className="font-semibold text-sm text-[#282119] dark:text-[#F4F6FA] truncate">
               {entry.tableName || (entry.roomCode ? `Room ${entry.roomCode}` : 'Last Donkey Match')}
             </span>
             {entry.roomCode && (
-              <span className="font-mono text-[11px] font-bold text-[#1B4930]">
+              <span className="font-mono text-[11px] font-bold text-[#1B4930] dark:text-[#6EE7B7]">
                 {entry.roomCode}
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#635648] tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#635648] dark:text-[#9AA5B8] tabular-nums">
             <span>{entry.playerCount} players</span>
             <span>·</span>
             <span>{DIFFICULTY_META[entry.difficulty ?? 'easy'].label}</span>
@@ -236,18 +236,18 @@ const HistoryCard: React.FC<{
       </div>
 
       {entry.status === 'completed' && entry.donkeyName && (
-        <div className="text-xs text-[#5C4E41]">
+        <div className="text-xs text-[#5C4E41] dark:text-[#A3AEBF]">
           {entry.yourStatus === 'exited_forfeit'
             ? `Match ended by forfeit.`
             : `Last Donkey: `}
           {entry.yourStatus !== 'exited_forfeit' && (
-            <strong className="text-[#282119]">{entry.donkeyName}</strong>
+            <strong className="text-[#282119] dark:text-[#F4F6FA]">{entry.donkeyName}</strong>
           )}
         </div>
       )}
 
       {entry.status === 'ongoing' && (
-        <div className="text-xs text-[#7D5106]">
+        <div className="text-xs text-[#7D5106] dark:text-[#FCD34D]">
           {entry.yourStatus === 'departed_safe'
             ? 'Your safe finishing rank is locked. Final outcome and stats update automatically when remaining players finish.'
             : 'Match is currently active.'}
@@ -259,14 +259,14 @@ const HistoryCard: React.FC<{
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
-            className="text-xs font-bold text-[#1B4930] hover:text-[#143925] inline-flex items-center gap-1 cursor-pointer"
+            className="text-xs font-bold text-[#1B4930] hover:text-[#143925] dark:text-[#6EE7B7] dark:hover:text-[#A7F3D0] inline-flex items-center gap-1 cursor-pointer"
           >
             {expanded ? 'Hide Standings' : 'View Standings'}
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
           {expanded && (
-            <div className="mt-2 pt-2 border-t border-[#E3D8C5] divide-y divide-[#ECE2D1]">
+            <div className="mt-2 pt-2 border-t border-[#E3D8C5] dark:border-white/10 divide-y divide-[#ECE2D1] dark:divide-white/8">
               {entry.standings.map((s) => (
                 <div
                   key={s.seatPlayerId}
@@ -283,12 +283,12 @@ const HistoryCard: React.FC<{
                       size="xs"
                       animated={false}
                     />
-                    <span className="font-semibold text-[#282119] truncate">
+                    <span className="font-semibold text-[#282119] dark:text-[#F1F5F9] truncate">
                       {s.name}
                       {s.seatPlayerId === entry.yourSeatPlayerId ? ' (You)' : ''}
                     </span>
                   </div>
-                  <span className="font-mono font-semibold shrink-0 text-[#5C4E41]">
+                  <span className="font-mono font-semibold shrink-0 text-[#5C4E41] dark:text-[#A3AEBF]">
                     {s.finishOrder !== null
                       ? `#${s.finishOrder} Safe`
                       : s.isDonkey && !s.removed
@@ -493,7 +493,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             onClick={() => void refreshProfile()}
             disabled={loading}
             aria-label="Refresh profile and history"
-            className="skeuo-btn-silver min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-bold text-[#282119] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+            className="skeuo-btn-silver min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-bold text-[#282119] dark:text-[#F1F5F9] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -507,8 +507,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             role={feedback.kind === 'error' ? 'alert' : 'status'}
             className={`rounded-2xl px-4 py-3 text-sm font-medium border shadow-xs ${
               feedback.kind === 'error'
-                ? 'bg-[#FCEBE8] border-[#E39F93] text-[#8F2811]'
-                : 'bg-[#E6F3EA] border-[#9DC8AA] text-[#1A4E30]'
+                ? 'bg-[#FCEBE8] border-[#E39F93] text-[#8F2811] dark:bg-[#2F1414] dark:border-[#F87171]/40 dark:text-[#FCA5A5]'
+                : 'bg-[#E6F3EA] border-[#9DC8AA] text-[#1A4E30] dark:bg-[#112A1E] dark:border-[#34D399]/35 dark:text-[#6EE7B7]'
             }`}
           >
             {feedback.text}
@@ -533,15 +533,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-display text-xl font-bold text-[#282119] truncate">
+                  <span className="font-display text-xl font-bold text-[#282119] dark:text-[#F4F6FA] truncate">
                     {profile?.nickname ?? 'Guest Player'}
                   </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full skeuo-recessed text-[11px] font-semibold text-[#4E4235]">
-                    <UserCheck className="w-3 h-3 text-[#1B4930]" />
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full skeuo-recessed text-[11px] font-semibold text-[#4E4235] dark:text-[#CBD5E1]">
+                    <UserCheck className="w-3 h-3 text-[#1B4930] dark:text-[#6EE7B7]" />
                     Guest Profile
                   </span>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#635648]">
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#635648] dark:text-[#9AA5B8]">
                   <span className="font-mono" data-testid="profile-player-id">
                     ID: {profile?.playerId ?? 'Loading...'}
                   </span>
@@ -549,7 +549,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleCopy(profile.playerId, 'id')}
-                      className="inline-flex items-center gap-1 text-[#1B4930] hover:text-[#123722] font-bold cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[#1B4930] hover:text-[#123722] dark:text-[#6EE7B7] dark:hover:text-[#A7F3D0] font-bold cursor-pointer"
                     >
                       {copiedKey === 'id' ? (
                         <Check className="w-3 h-3" />
@@ -566,7 +566,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <button
               type="button"
               onClick={() => setAvatarPickerOpen((prev) => !prev)}
-              className="sm:ml-auto min-h-[40px] px-4 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#282119] cursor-pointer self-start sm:self-center"
+              className="sm:ml-auto min-h-[40px] px-4 py-2 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#282119] dark:text-[#F1F5F9] cursor-pointer self-start sm:self-center"
             >
               {avatarPickerOpen ? 'Close Avatar Picker' : 'Change Avatar'}
             </button>
@@ -590,7 +590,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               onChange={(e) => setNicknameInput(e.target.value)}
               aria-label="Profile nickname"
               placeholder="Your nickname"
-              className="flex-1 min-h-[44px] px-4 rounded-xl skeuo-input text-sm font-semibold text-[#282119] focus:outline-none"
+              className="flex-1 min-h-[44px] px-4 rounded-xl skeuo-input text-sm font-semibold text-[#282119] dark:text-[#F4F6FA] focus:outline-none"
             />
             <button
               type="submit"
@@ -601,7 +601,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </button>
           </form>
 
-          <p className="text-[11px] text-[#635648] leading-relaxed">
+          <p className="text-[11px] text-[#635648] dark:text-[#9AA5B8] leading-relaxed">
             No sign-up needed. Your stats and match history stay linked to your permanent Player ID,
             and you can optionally link an account in a future update without losing progress.
           </p>
@@ -622,11 +622,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             {/* Overall Combined Mechanical Odometer Counters (moved from Home screen) */}
             <div
               data-testid="overall-stats-odometer"
-              className="mt-2.5 rounded-2xl skeuo-card-inset px-2 py-3 grid grid-cols-3 divide-x divide-[#DFD4C0] text-center"
+              className="mt-2.5 rounded-2xl skeuo-card-inset px-2 py-3 grid grid-cols-3 divide-x divide-[#DFD4C0] dark:divide-white/10 text-center"
             >
               <div className="px-1 flex flex-col items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
-                  <Trophy className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126] dark:text-[#E2E8F0]">
+                  <Trophy className="w-3.5 h-3.5 text-[#B48632] dark:text-[#F59E0B] shrink-0" aria-hidden="true" />
                   <span className="truncate">Games</span>
                 </span>
                 <MechanicalCounter
@@ -638,8 +638,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </div>
 
               <div className="px-1 flex flex-col items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
-                  <Award className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126] dark:text-[#E2E8F0]">
+                  <Award className="w-3.5 h-3.5 text-[#B48632] dark:text-[#F59E0B] shrink-0" aria-hidden="true" />
                   <span className="truncate">Wins</span>
                 </span>
                 <MechanicalCounter
@@ -651,8 +651,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </div>
 
               <div className="px-1 flex flex-col items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126]">
-                  <BarChart3 className="w-3.5 h-3.5 text-[#B48632] shrink-0" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-display font-semibold text-[#3C3126] dark:text-[#E2E8F0]">
+                  <BarChart3 className="w-3.5 h-3.5 text-[#B48632] dark:text-[#F59E0B] shrink-0" aria-hidden="true" />
                   <span className="truncate">Win Rate</span>
                 </span>
                 <MechanicalCounter
@@ -669,18 +669,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <StatsCard
                 title="Online Competitive"
                 subtitle="Completed multiplayer rooms · Forfeits included"
-                icon={<Globe className="w-4 h-4 text-[#A97822] shrink-0" aria-hidden="true" />}
+                icon={<Globe className="w-4 h-4 text-[#A97822] dark:text-[#F59E0B] shrink-0" aria-hidden="true" />}
                 stats={onlineStats}
-                accentClass="bg-[#FDF4DF] text-[#7D500C] border border-[#DFC078]"
+                accentClass="bg-[#FDF4DF] text-[#7D500C] border border-[#DFC078] dark:bg-[#2A2010] dark:text-[#FCD34D] dark:border-[#F59E0B]/40"
                 progressTone="brass"
                 testId="online-stats-card"
               />
               <StatsCard
                 title="Practice vs Bots"
                 subtitle="Solo practice matches · Kept separate from Online"
-                icon={<Bot className="w-4 h-4 text-[#1B4930] shrink-0" aria-hidden="true" />}
+                icon={<Bot className="w-4 h-4 text-[#1B4930] dark:text-[#6EE7B7] shrink-0" aria-hidden="true" />}
                 stats={practiceStats}
-                accentClass="bg-[#E6F3EA] text-[#1A4E30] border border-[#A7CFAF]"
+                accentClass="bg-[#E6F3EA] text-[#1A4E30] border border-[#A7CFAF] dark:bg-[#112A1E] dark:text-[#6EE7B7] dark:border-[#34D399]/35"
                 progressTone="emerald"
                 testId="practice-stats-card"
               />
@@ -691,16 +691,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <ProfileAccordionSection
             sectionId="ongoing"
             title="Ongoing Games"
-            icon={<Clock className="w-4 h-4 text-[#A97822]" aria-hidden="true" />}
+            icon={<Clock className="w-4 h-4 text-[#A97822] dark:text-[#F59E0B]" aria-hidden="true" />}
             count={ongoingGames.length}
-            countClassName={ongoingGames.length > 0 ? 'text-[#8A4F00]' : 'text-[#635648]'}
+            countClassName={ongoingGames.length > 0 ? 'text-[#8A4F00] dark:text-[#FCD34D]' : 'text-[#635648] dark:text-[#9AA5B8]'}
             summary={ongoingGames.length > 0 ? 'In progress' : 'None active'}
             isExpanded={expandedSection === 'ongoing'}
             onToggle={() => handleToggleSection('ongoing')}
             testId="ongoing-games-section"
           >
             {ongoingGames.length === 0 ? (
-              <div className="mt-2.5 rounded-2xl skeuo-recessed border border-dashed border-[#C7BA9F] px-4 py-5 text-center text-xs text-[#635648]">
+              <div className="mt-2.5 rounded-2xl skeuo-recessed border border-dashed border-[#C7BA9F] dark:border-white/15 px-4 py-5 text-center text-xs text-[#635648] dark:text-[#9AA5B8]">
                 No ongoing games right now. If you finish safe early in a multiplayer match while
                 others continue playing, it appears here as <strong>Game in Progress</strong> until
                 final completion.
@@ -794,11 +794,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-lg font-bold text-[#282119] flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-[#A97822]" />
+              <h2 className="font-display text-lg font-bold text-[#282119] dark:text-[#F4F6FA] flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#A97822] dark:text-[#F59E0B]" />
                 <span>Recovery Code</span>
               </h2>
-              <p className="text-xs text-[#635648] mt-0.5">
+              <p className="text-xs text-[#635648] dark:text-[#9AA5B8] mt-0.5">
                 Use this private code to restore your profile and game history on another device or
                 browser.
               </p>
@@ -806,14 +806,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <button
               type="button"
               onClick={() => setRecoverOpen((prev) => !prev)}
-              className="min-h-[36px] px-3.5 py-1 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#1B4930] cursor-pointer"
+              className="min-h-[36px] px-3.5 py-1 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#1B4930] dark:text-[#6EE7B7] cursor-pointer"
             >
               {recoverOpen ? 'Cancel Restore' : 'Restore Another Profile'}
             </button>
           </div>
 
           <div className="rounded-2xl skeuo-recessed p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="font-mono text-sm font-bold tracking-wider text-[#282119]">
+            <div className="font-mono text-sm font-bold tracking-wider text-[#282119] dark:text-[#F4F6FA]">
               {recoveryCode
                 ? showRecoveryCode
                   ? recoveryCode
@@ -826,7 +826,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowRecoveryCode((prev) => !prev)}
-                    className="min-h-[36px] px-3 py-1 rounded-lg skeuo-btn-ivory text-xs font-semibold text-[#282119] inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-[36px] px-3 py-1 rounded-lg skeuo-btn-ivory text-xs font-semibold text-[#282119] dark:text-[#F1F5F9] inline-flex items-center gap-1 cursor-pointer"
                   >
                     {showRecoveryCode ? (
                       <EyeOff className="w-3.5 h-3.5" />
@@ -838,12 +838,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleCopy(recoveryCode, 'recovery')}
-                    className="min-h-[36px] px-3 py-1 rounded-lg skeuo-btn-ivory text-xs font-semibold text-[#282119] inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-[36px] px-3 py-1 rounded-lg skeuo-btn-ivory text-xs font-semibold text-[#282119] dark:text-[#F1F5F9] inline-flex items-center gap-1 cursor-pointer"
                   >
                     {copiedKey === 'recovery' ? (
-                      <Check className="w-3.5 h-3.5 text-[#1B4930]" />
+                      <Check className="w-3.5 h-3.5 text-[#1B4930] dark:text-[#6EE7B7]" />
                     ) : (
-                      <Copy className="w-3.5 h-3.5 text-[#A97822]" />
+                      <Copy className="w-3.5 h-3.5 text-[#A97822] dark:text-[#F59E0B]" />
                     )}
                     {copiedKey === 'recovery' ? 'Copied' : 'Copy Code'}
                   </button>
@@ -852,7 +852,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <button
                 type="button"
                 onClick={() => void handleRotateCode()}
-                className="min-h-[36px] px-3 py-1 rounded-lg skeuo-btn-silver text-xs font-semibold text-[#282119] inline-flex items-center gap-1 cursor-pointer"
+                className="min-h-[36px] px-3 py-1 rounded-lg skeuo-btn-silver text-xs font-semibold text-[#282119] dark:text-[#E2E8F0] inline-flex items-center gap-1 cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 {recoveryCode ? 'Rotate Code' : 'Generate Code'}
@@ -867,7 +867,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             >
               <label
                 htmlFor="recovery-code-input"
-                className="block text-xs font-bold text-[#282119]"
+                className="block text-xs font-bold text-[#282119] dark:text-[#F4F6FA]"
               >
                 Enter your saved Recovery Code (LD-XXXX-XXXX-XXXX)
               </label>
@@ -879,7 +879,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   value={recoverInput}
                   onChange={(e) => setRecoverInput(e.target.value.toUpperCase())}
                   placeholder="LD-XXXX-XXXX-XXXX"
-                  className="flex-1 min-h-[44px] px-3.5 rounded-xl skeuo-input font-mono text-sm font-semibold uppercase text-[#282119] focus:outline-none"
+                  className="flex-1 min-h-[44px] px-3.5 rounded-xl skeuo-input font-mono text-sm font-semibold uppercase text-[#282119] dark:text-[#F4F6FA] focus:outline-none"
                 />
                 <button
                   type="submit"
