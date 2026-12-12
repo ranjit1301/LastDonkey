@@ -84,5 +84,14 @@ Owner approved adult-only 18+ audience, lastdonkeygame@gmail.com support contact
 - Restored original parchment (`#FAF5ED`), sand cards (`#F4ECE0`/`#EFE6D8`), 3D terracotta (`#D95732`/`#A83C1E`) and forest-green (`#365B40`/`#233E2A`) buttons, full-screen dark green wool-felt table (`#1E5631`), deep forest header rail (`#1B4328`→`#14331E`), crisp white suit pill, warm amber turn banner (`#F0A500`), and `#FAF5ED` pre-paint bootstrap across Home, Lobby, Gameplay, Settings, and Results with `localStorage` persistence and zero gameplay logic changes.
 - **Actual tests run**: `npm test` (**372/372 passing** across 84 suites), `npx tsc --noEmit`, `npm run lint`, and `npm run build` clean. Headless browser/screenshot tooling (Chromium/Playwright) is not installed in this sandbox container, so rendered screenshots could not be captured here; manual visual check on desktop and mobile is recommended.
 
+## Rematch seating randomization — 2026-12-12 (workspace verified)
+- Added unbiased Fisher-Yates seating randomization with cyclic clockwise non-repetition for 3–6 player rematches and clean 2-player handling (`src/engine/seating.ts`, exported via `src/engine/index.ts`).
+- Wired rematch seating randomization across all four modes without altering game rules, bot intelligence, scoring, difficulty, themes, or gameplay timings:
+  - **Practice vs Bots & Pass & Play** (`src/App.tsx`): shuffles clockwise seating on `"Play Again"` rematches independently of deck shuffling while keeping local lobby seat-0 validity, selected bot characters, avatars, and bottom-anchored local perspective (`CardTableScreen.tsx`).
+  - **Public & Private Online Rooms** (`src/server/roomManager.ts`): shuffles seats authoritatively on the server during host-started (`startAcceptedRematch`) and AI-host (`finalizeRematchWindow`) rematches using `crypto.randomInt`, synchronizing the exact seating order across all connected WebSocket clients and reconnecting players while preserving `hostPlayerId`, registered profiles, verified flags, bot characters, avatars, independent deck shuffles, and `A♠` opening turn.
+- Added 10 automated regression tests (`src/engine/seating.test.ts` + `src/server/roomManager.test.ts`) covering Fisher-Yates fairness, cyclic non-repetition across 3–6P, 2P handling, deck independence, clockwise turn progression, host/profile/bot preservation, AI-host rematch, and WebSocket multi-client sync + mid-rematch reconnection.
+- **Actual tests run**: `npm test` (**382/382 passing** across 86 suites), `npx tsc --noEmit`, `npm run lint`, and `npm run build` clean.
+
+
 
 

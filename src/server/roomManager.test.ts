@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { afterEach, describe, it } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
-import { ACE_OF_SPADES_ID } from '../engine';
+import { ACE_OF_SPADES_ID, hasSameClockwiseSeatingOrder } from '../engine';
 import {
   DEFAULT_WAITING_HOST_DISCONNECT_GRACE_MS,
   RoomManager,
@@ -4117,19 +4117,33 @@ describe('Rematch Seat Preservation, Home Navigation & Rejoin (2–6 Players)', 
 
       // PlayerC accepts rematch -> all 3 seats ready -> Host starts full 3-player rematch!
       c3Return.send({ type: 'rematch_respond', accept: true });
-      await c1.waitFor('room_state', (m) => m.room.rematch?.readyToStart === true);
+      const readyState = await c1.waitFor('room_state', (m) => m.room.rematch?.readyToStart === true);
+      const preRematchVersion = readyState.room.stateVersion ?? 0;
 
       c1.send({ type: 'rematch_start' });
       const [hGame, p2Game, p3Game] = await Promise.all([
-        c1.waitFor('room_state', (m) => m.room.status === 'playing'),
-        c2.waitFor('room_state', (m) => m.room.status === 'playing'),
-        c3Return.waitFor('room_state', (m) => m.room.status === 'playing'),
+        c1.waitFor(
+          'room_state',
+          (m) => m.room.status === 'playing' && (m.room.stateVersion ?? 0) > preRematchVersion
+        ),
+        c2.waitFor(
+          'room_state',
+          (m) => m.room.status === 'playing' && (m.room.stateVersion ?? 0) > preRematchVersion
+        ),
+        c3Return.waitFor(
+          'room_state',
+          (m) => m.room.status === 'playing' && (m.room.stateVersion ?? 0) > preRematchVersion
+        ),
       ]);
       assert.equal(hGame.room.capacity, 3);
       assert.equal(hGame.room.seats.length, 3);
       assert.equal(p2Game.room.seats.length, 3);
       assert.equal(p3Game.room.seats.length, 3);
-      assert.equal(p3Game.room.seats[2].playerId, s3.playerId);
+      assert.ok(p3Game.room.seats.some((s) => s.playerId === s3.playerId));
+      assert.deepEqual(
+        hGame.room.seats.map((s) => s.playerId),
+        p3Game.room.seats.map((s) => s.playerId)
+      );
     } finally {
       await c1.close();
       await c2.close();
@@ -5369,6 +5383,427 @@ describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)'
     }
   });
 });
+
+describe('Rematch Seating Randomization (Online 2–6 Players, Public & Private, Sync & Reconnect)', () => {
+  it('randomizes clockwise seating across 2–6 players in public and private rematches, preserving host ownership, profiles, bot identities, Ace of Spades lead, and clockwise turn order', () => {
+    for (const visibility of ['public', 'private'] as const) {
+      for (const capacity of [2, 3, 4, 5, 6] as const) {
+        const { manager } = createTestManager({
+          rematchTimeoutMs: 15_000,
+          botDelayMs: 60_000,
+          trickSuccessDelayMs: 60_000,
+          trickFailDelayMs: 60_000,
+        });
+
+        try {
+          const host = manager.createRoom({
+            playerName: `Host_${visibility}_${capacity}`,
+            capacity,
+            visibility,
+            turnTimerSeconds: 0,
+            avatarId: 'babloo-uncle',
+            profilePlayerId: `prof-host-${visibility}-${capacity}`,
+            isVerifiedRegistered: true,
+          });
+          assert.equal(host.ok, true);
+          if (!host.ok) continue;
+
+          const humanIds: string[] = [host.playerId];
+          const expectedProfileBySeat = new Map<string, string>([
+            [host.playerId, `prof-host-${visibility}-${capacity}`],
+          ]);
+
+          // Fill up to capacity - 1 with verified humans; add 1 custom bot when capacity >= 3
+          const guestAvatars = ['wifi-baba', 'chotu-chaiwala', 'surili', 'gappu', 'mishra-ji'];
+          const botCount = capacity >= 3 ? 1 : 0;
+          const extraHumans = capacity - 1 - botCount;
+          for (let i = 0; i < extraHumans; i++) {
+            const joined = manager.joinRoom({
+              roomCode: host.room.roomCode,
+              playerName: `Guest_${i + 2}`,
+              avatarId: guestAvatars[i],
+              profilePlayerId: `prof-guest-${visibility}-${capacity}-${i}`,
+              isVerifiedRegistered: true,
+            });
+            assert.equal(joined.ok, true);
+            if (joined.ok) {
+              humanIds.push(joined.playerId);
+              expectedProfileBySeat.set(
+                joined.playerId,
+                `prof-guest-${visibility}-${capacity}-${i}`
+              );
+            }
+          }
+
+          let botId: string | null = null;
+          if (botCount === 1) {
+            const added = manager.addBot(host.room.roomCode, host.playerId);
+            assert.equal(added.ok, true);
+            const roomBefore = manager.getRoom(host.room.roomCode)!;
+            const botSeat = roomBefore.seats.find((s) => s.type === 'bot');
+            assert.ok(botSeat);
+            botId = botSeat.playerId;
+            const customBot = manager.updateBotCharacter(
+              host.room.roomCode,
+              host.playerId,
+              botSeat.playerId,
+              'solar-knight'
+            );
+            assert.equal(customBot.ok, true);
+          }
+
+          // Start initial match
+          assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
+          const room = manager.getRoom(host.room.roomCode)!;
+
+          // Run 3 consecutive rematches to verify non-repetition on every rematch
+          for (let round = 1; round <= 3; round++) {
+            const prevSeatOrder = room.seats.map((s) => s.playerId);
+            const prevGameOrder = room.gameState!.players.map((p) => p.id);
+            assert.deepEqual(prevSeatOrder, prevGameOrder);
+
+            // Snapshot prior hands to verify deck is independently reshuffled
+            const prevHands = new Map(
+              room.gameState!.players.map((p) => [p.id, p.hand.map((c) => c.id).join(',')])
+            );
+
+            // Finish match cleanly and run rematch acceptance
+            room.status = 'finished';
+            room.gameState!.phase = 'finished';
+            assert.equal(manager.requestRematch(room.roomCode, host.playerId).ok, true);
+            for (const hid of humanIds) {
+              if (hid === host.playerId) continue;
+              assert.equal(manager.respondRematch(room.roomCode, hid, true).ok, true);
+            }
+
+            const started = manager.startAcceptedRematch(room.roomCode, host.playerId);
+            assert.equal(
+              started.ok,
+              true,
+              `Rematch round ${round} failed for ${visibility} ${capacity}P`
+            );
+
+            const nextSeatOrder = room.seats.map((s) => s.playerId);
+            const nextGameOrder = room.gameState!.players.map((p) => p.id);
+            assert.deepEqual(nextSeatOrder, nextGameOrder);
+            assert.deepEqual([...nextSeatOrder].sort(), [...prevSeatOrder].sort());
+
+            if (capacity >= 3) {
+              assert.equal(
+                hasSameClockwiseSeatingOrder(prevSeatOrder, nextSeatOrder),
+                false,
+                `Rematch round ${round} repeated clockwise order in ${visibility} ${capacity}P`
+              );
+            } else {
+              assert.equal(nextSeatOrder.length, 2);
+            }
+
+            // Host ownership, registered profiles, and selected bot character are preserved
+            assert.equal(room.hostPlayerId, host.playerId);
+            for (const [seatId, profileId] of expectedProfileBySeat.entries()) {
+              assert.equal(room.seatProfileIds.get(seatId), profileId);
+              assert.equal(room.matchParticipantProfiles.get(seatId), profileId);
+              assert.equal(room.matchVerifiedProfileIds.has(profileId), true);
+            }
+            if (botId) {
+              const botSeatAfter = room.seats.find((s) => s.playerId === botId);
+              const botGameAfter = room.gameState!.players.find((p) => p.id === botId);
+              assert.ok(botSeatAfter && botGameAfter);
+              assert.equal(botSeatAfter.name, 'Solar Knight');
+              assert.equal(botSeatAfter.avatarId, 'solar-knight');
+              assert.equal(botGameAfter.name, 'Solar Knight');
+              assert.equal(botGameAfter.avatarId, 'solar-knight');
+            }
+
+            // 52-card conservation + Ace of Spades holder leads + clockwise turn advances in new order
+            const allCards = room.gameState!.players.flatMap((p) => p.hand.map((c) => c.id));
+            assert.equal(allCards.length, 52);
+            assert.equal(new Set(allCards).size, 52);
+            const anyHandChanged = room.gameState!.players.some(
+              (p) => prevHands.get(p.id) !== p.hand.map((c) => c.id).join(',')
+            );
+            assert.equal(anyHandChanged, true);
+
+            const aceIdx = room.gameState!.players.findIndex((p) =>
+              p.hand.some((c) => c.id === ACE_OF_SPADES_ID)
+            );
+            assert.ok(aceIdx >= 0);
+            const acePlayer = room.gameState!.players[aceIdx];
+            assert.equal(room.gameState!.currentTurnPlayerId, acePlayer.id);
+
+            // Play A♠ (if human, via playCardAction; verifies clockwise turn matches new shuffled seat order)
+            if (acePlayer.type === 'human') {
+              const playRes = manager.playCardAction(room.roomCode, acePlayer.id, ACE_OF_SPADES_ID);
+              assert.equal(playRes.ok, true);
+              const expectedNext = room.gameState!.players[(aceIdx + 1) % capacity].id;
+              assert.equal(room.gameState!.currentTurnPlayerId, expectedNext);
+            }
+          }
+        } finally {
+          manager.disposeAll();
+        }
+      }
+    }
+  });
+
+  it('randomizes clockwise seating when AI Room Host starts a rematch automatically', () => {
+    const { manager } = createTestManager({
+      rematchTimeoutMs: 15_000,
+      botDelayMs: 60_000,
+      trickSuccessDelayMs: 60_000,
+      trickFailDelayMs: 60_000,
+    });
+
+    try {
+      const host = manager.createRoom({
+        playerName: 'AiRematchP1',
+        capacity: 4,
+        visibility: 'public',
+        turnTimerSeconds: 0,
+      });
+      assert.equal(host.ok, true);
+      if (!host.ok) return;
+
+      const p2 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'AiRematchP2' });
+      const p3 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'AiRematchP3' });
+      const p4 = manager.joinRoom({ roomCode: host.room.roomCode, playerName: 'AiRematchP4' });
+      assert.equal(p2.ok && p3.ok && p4.ok, true);
+      if (!p2.ok || !p3.ok || !p4.ok) return;
+
+      assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
+      const room = manager.getRoom(host.room.roomCode)!;
+      const prevOrder = room.seats.map((s) => s.playerId);
+
+      // Enable AI host mode and finish match
+      room.aiHostActive = true;
+      room.hostPlayerId = null;
+      room.status = 'finished';
+      room.gameState!.phase = 'finished';
+
+      // All players vote yes -> AI host auto-starts rematch via finalizeRematchWindow
+      assert.equal(manager.requestRematch(room.roomCode, host.playerId).ok, true);
+      assert.equal(manager.respondRematch(room.roomCode, p2.playerId, true).ok, true);
+      assert.equal(manager.respondRematch(room.roomCode, p3.playerId, true).ok, true);
+      assert.equal(manager.respondRematch(room.roomCode, p4.playerId, true).ok, true);
+
+      assert.equal(room.status, 'playing');
+      const nextOrder = room.seats.map((s) => s.playerId);
+      assert.equal(hasSameClockwiseSeatingOrder(prevOrder, nextOrder), false);
+      assert.deepEqual(
+        nextOrder,
+        room.gameState!.players.map((p) => p.id)
+      );
+    } finally {
+      manager.disposeAll();
+    }
+  });
+
+  it('synchronizes the authoritative shuffled rematch seating order across all WebSocket clients and reconnecting players in public and private rooms', async () => {
+    for (const visibility of ['public', 'private'] as const) {
+      const runtime = createMultiplayerRuntime({
+        roomManagerOptions: {
+          cleanupIntervalMs: 0,
+          botDelayMs: 60_000,
+          trickSuccessDelayMs: 60_000,
+          trickFailDelayMs: 60_000,
+        },
+        heartbeatIntervalMs: 0,
+      });
+      const server = http.createServer();
+      const wss = new WebSocketServer({ server, path: '/ws' });
+      runtime.attach(wss);
+
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const addr = server.address();
+      assert.ok(addr && typeof addr !== 'string');
+      const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+      const c1 = await openWsClient(wsUrl);
+      const c2 = await openWsClient(wsUrl);
+      const c3 = await openWsClient(wsUrl);
+      let c2Reconn: Awaited<ReturnType<typeof openWsClient>> | null = null;
+
+      try {
+        c1.send({
+          type: 'create_room',
+          playerName: 'SyncHost',
+          capacity: 4,
+          visibility,
+          turnTimerSeconds: 30,
+          avatarId: 'babloo-uncle',
+        });
+        const s1 = await c1.waitFor('session_established');
+        await c1.waitFor('room_state', (m) => m.room.seats.length === 1);
+
+        c2.send({
+          type: 'join_room',
+          roomCode: s1.roomCode,
+          playerName: 'SyncGuest2',
+          avatarId: 'wifi-baba',
+        });
+        const s2 = await c2.waitFor('session_established');
+        await Promise.all([
+          c1.waitFor('room_state', (m) => m.room.seats.length === 2),
+          c2.waitFor('room_state', (m) => m.room.seats.length === 2),
+        ]);
+
+        c3.send({
+          type: 'join_room',
+          roomCode: s1.roomCode,
+          playerName: 'SyncGuest3',
+          avatarId: 'chotu-chaiwala',
+        });
+        await c3.waitFor('session_established');
+        await Promise.all([
+          c1.waitFor('room_state', (m) => m.room.seats.length === 3),
+          c2.waitFor('room_state', (m) => m.room.seats.length === 3),
+          c3.waitFor('room_state', (m) => m.room.seats.length === 3),
+        ]);
+
+        // Host adds a custom bot to fill the 4th seat
+        c1.send({ type: 'add_bot' });
+        const [stWithBot] = await Promise.all([
+          c1.waitFor('room_state', (m) => m.room.seats.length === 4),
+          c2.waitFor('room_state', (m) => m.room.seats.length === 4),
+          c3.waitFor('room_state', (m) => m.room.seats.length === 4),
+        ]);
+        const botSeat = stWithBot.room.seats.find((s) => s.type === 'bot')!;
+        c1.send({
+          type: 'update_bot_character',
+          targetPlayerId: botSeat.playerId,
+          avatarId: 'dark-empress',
+        });
+        await Promise.all([
+          c1.waitFor('room_state', (m) =>
+            m.room.seats.some((s) => s.playerId === botSeat.playerId && s.avatarId === 'dark-empress')
+          ),
+          c2.waitFor('room_state', (m) =>
+            m.room.seats.some((s) => s.playerId === botSeat.playerId && s.avatarId === 'dark-empress')
+          ),
+          c3.waitFor('room_state', (m) =>
+            m.room.seats.some((s) => s.playerId === botSeat.playerId && s.avatarId === 'dark-empress')
+          ),
+        ]);
+
+        // Start game 1
+        c1.send({ type: 'start_game' });
+        const [g1c1] = await Promise.all([
+          c1.waitFor('room_state', (m) => m.room.status === 'playing'),
+          c2.waitFor('room_state', (m) => m.room.status === 'playing'),
+          c3.waitFor('room_state', (m) => m.room.status === 'playing'),
+        ]);
+        const prevOrder = g1c1.room.seats.map((s) => s.playerId);
+        const firstMatchId = runtime.roomManager.getRoom(s1.roomCode)!.matchId;
+
+        // Finish game 1 on authoritative server, then run full WebSocket rematch flow
+        const serverRoom = runtime.roomManager.getRoom(s1.roomCode)!;
+        serverRoom.status = 'finished';
+        serverRoom.gameState!.phase = 'finished';
+
+        c1.send({ type: 'rematch_request' });
+        await Promise.all([
+          c1.waitFor('room_state', (m) => m.room.rematch !== null),
+          c2.waitFor('room_state', (m) => m.room.rematch !== null),
+          c3.waitFor('room_state', (m) => m.room.rematch !== null),
+        ]);
+
+        c2.send({ type: 'rematch_respond', accept: true });
+        c3.send({ type: 'rematch_respond', accept: true });
+        const readyForRematch = await c1.waitFor(
+          'room_state',
+          (m) => m.room.rematch?.readyToStart === true
+        );
+        const preRematchVersion = readyForRematch.room.stateVersion ?? 0;
+
+        c1.send({ type: 'rematch_start' });
+        const [rm1, rm2, rm3] = await Promise.all([
+          c1.waitFor(
+            'room_state',
+            (m) =>
+              m.room.status === 'playing' &&
+              m.room.rematch === null &&
+              (m.room.stateVersion ?? 0) > preRematchVersion
+          ),
+          c2.waitFor(
+            'room_state',
+            (m) =>
+              m.room.status === 'playing' &&
+              m.room.rematch === null &&
+              (m.room.stateVersion ?? 0) > preRematchVersion
+          ),
+          c3.waitFor(
+            'room_state',
+            (m) =>
+              m.room.status === 'playing' &&
+              m.room.rematch === null &&
+              (m.room.stateVersion ?? 0) > preRematchVersion
+          ),
+        ]);
+
+        assert.notEqual(runtime.roomManager.getRoom(s1.roomCode)!.matchId, firstMatchId);
+
+        const order1 = rm1.room.seats.map((s) => s.playerId);
+        const order2 = rm2.room.seats.map((s) => s.playerId);
+        const order3 = rm3.room.seats.map((s) => s.playerId);
+
+        // Every connected client receives the exact same authoritative shuffled seating order
+        assert.deepEqual(order1, order2);
+        assert.deepEqual(order1, order3);
+        assert.deepEqual(
+          order1,
+          rm1.room.gameState!.players.map((p) => p.id)
+        );
+        assert.equal(hasSameClockwiseSeatingOrder(prevOrder, order1), false);
+
+        // Host ownership and custom bot character preserved across all clients
+        assert.equal(rm1.room.hostPlayerId, s1.playerId);
+        assert.equal(rm2.room.hostPlayerId, s1.playerId);
+        assert.equal(rm3.room.hostPlayerId, s1.playerId);
+        const syncedBot = rm2.room.seats.find((s) => s.playerId === botSeat.playerId)!;
+        assert.equal(syncedBot.name, 'Dark Empress');
+        assert.equal(syncedBot.avatarId, 'dark-empress');
+
+        // Guest 2 disconnects mid-rematch and reconnects -> receives the exact shuffled seating order
+        await c2.close();
+        await c1.waitFor('room_state', (m) =>
+          m.room.seats.some((s) => s.playerId === s2.playerId && s.connected === false)
+        );
+
+        c2Reconn = await openWsClient(wsUrl);
+        c2Reconn.send({
+          type: 'reconnect',
+          roomCode: s1.roomCode,
+          sessionToken: s2.sessionToken,
+        });
+        const reconnState = await c2Reconn.waitFor(
+          'room_state',
+          (m) =>
+            m.room.status === 'playing' &&
+            m.room.seats.some((s) => s.playerId === s2.playerId && s.connected === true)
+        );
+
+        assert.deepEqual(
+          reconnState.room.seats.map((s) => s.playerId),
+          order1
+        );
+        assert.deepEqual(
+          reconnState.room.gameState!.players.map((p) => p.id),
+          order1
+        );
+        assert.equal(reconnState.room.yourPlayerId, s2.playerId);
+      } finally {
+        await c1.close();
+        await c2.close();
+        await c3.close();
+        if (c2Reconn) await c2Reconn.close();
+        runtime.dispose();
+        wss.close();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  });
+});
+
 
 
 

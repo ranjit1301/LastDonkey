@@ -10,6 +10,7 @@ import {
   isDifficultyMode,
   markPlayerConnection,
   playCard,
+  randomizeRematchSeatingOrder,
   removePlayerAndRedistribute,
   resolveRemainingBotMatch,
   type DifficultyMode,
@@ -157,19 +158,22 @@ export interface RoomManagerOptions {
   finishedRoomTimeoutMs?: number; // Default: 15 minutes
   cleanupIntervalMs?: number; // Default: 60s (0 disables background sweeper)
   rng?: () => number;
+  seatShuffleRng?: () => number;
 }
 
 export class RoomManager {
   private rooms = new Map<string, InternalRoom>();
   private expiredRoomCodes = new Set<string>();
   private sink: RoomEventSink;
-  private opts: Required<RoomManagerOptions>;
+  private opts: Required<Omit<RoomManagerOptions, 'seatShuffleRng'>>;
   private readonly hasCustomRng: boolean;
+  private readonly customSeatShuffleRng?: () => number;
   private cleanupTimer?: ReturnType<typeof setInterval>;
 
   constructor(sink: RoomEventSink, options: RoomManagerOptions = {}) {
     this.sink = sink;
     this.hasCustomRng = typeof options.rng === 'function';
+    this.customSeatShuffleRng = options.seatShuffleRng;
     this.opts = {
       publicVacancyTimeoutMs: options.publicVacancyTimeoutMs ?? 120_000,
       rematchTimeoutMs: options.rematchTimeoutMs ?? 30_000,
@@ -196,6 +200,16 @@ export class RoomManager {
         this.cleanupTimer.unref();
       }
     }
+  }
+
+  private getSeatShuffleRng(): () => number {
+    if (this.customSeatShuffleRng) {
+      return this.customSeatShuffleRng;
+    }
+    if (this.hasCustomRng) {
+      return this.opts.rng;
+    }
+    return () => crypto.randomInt(0, 0x1_0000_0000) / 0x1_0000_0000;
   }
 
   private generateCode(): string {
@@ -2056,7 +2070,11 @@ export class RoomManager {
     return { ok: true };
   }
 
-  private startGameInternal(room: InternalRoom, activeSeats?: RoomSeat[]): void {
+  private startGameInternal(
+    room: InternalRoom,
+    activeSeats?: RoomSeat[],
+    options?: { isRematch?: boolean }
+  ): void {
     this.cancelAiStartTimer(room);
     this.cancelHostGraceTimer(room);
     if (room.vacancyTimer) {
@@ -2069,7 +2087,17 @@ export class RoomManager {
       room.rematchTimer = undefined;
     }
 
-    const seatsToPlay = activeSeats ?? room.seats;
+    let seatsToPlay = activeSeats ? [...activeSeats] : [...room.seats];
+    if (options?.isRematch) {
+      const previousOrderIds =
+        room.gameState?.players.map((p) => p.id) ?? seatsToPlay.map((s) => s.playerId);
+      seatsToPlay = randomizeRematchSeatingOrder(
+        seatsToPlay,
+        (s) => s.playerId,
+        previousOrderIds,
+        this.getSeatShuffleRng()
+      );
+    }
 
     // Never automatically reduce room.capacity or detach seated players on game start.
     room.seats = seatsToPlay;
@@ -2968,7 +2996,7 @@ export class RoomManager {
       };
     }
 
-    this.startGameInternal(room, room.seats);
+    this.startGameInternal(room, room.seats, { isRematch: true });
     return { ok: true };
   }
 
@@ -3002,7 +3030,7 @@ export class RoomManager {
         'success',
         `AI Room Host starting ${room.capacity}-player rematch.`
       );
-      this.startGameInternal(room, room.seats);
+      this.startGameInternal(room, room.seats, { isRematch: true });
     } else {
       room.rematch.readyToStart = true;
       this.emitNote(

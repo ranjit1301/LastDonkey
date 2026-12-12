@@ -394,10 +394,11 @@ describe('Fictional Indian Bot Avatar Collection (12 Characters)', () => {
           );
           assert.equal(rematchStart.ok, true);
 
+          const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
           const rematchBots = created.room.seats
             .filter((s) => s.type === 'bot')
             .map((s) => ({ id: s.playerId, name: s.name, botAvatarId: s.botAvatarId }));
-          assert.deepEqual(rematchBots, originalBots);
+          assert.deepEqual([...rematchBots].sort(byId), [...originalBots].sort(byId));
         }
       }
     } finally {

@@ -11,9 +11,11 @@ import {
   chooseRandomLegalCard,
   continueAfterTrick,
   createInitialGameState,
+  createUnbiasedRng,
   formatCard,
   handleMissedTurn,
   playCard,
+  randomizeRematchSeatingOrder,
   resolveRemainingBotMatch,
   type GameState,
 } from './engine';
@@ -835,38 +837,52 @@ export default function App() {
   // =========================================================================
   // LOCAL OFFLINE PRACTICE / PASS-AND-PLAY ACTIONS
   // =========================================================================
-  const startLocalMatch = useCallback((config: LocalLobbyConfig) => {
-    const validation = validateLocalLobbyConfig(config);
-    if (!validation.ok) {
-      pushToast('error', validation.error);
-      return;
-    }
-    const safeConfig = validation.config;
-    setOnlineRoom(null);
-    setDepartedSafeSnapshot(null);
-    setTableOverlay(null);
-    setLocalTurnDeadlineAt(null);
-    setPracticeEndedEarly(false);
-    setLocalLobby(safeConfig);
-    updateSettings({ ...settingsRef.current, defaultDifficulty: safeConfig.difficulty });
-    const fresh = createInitialGameState(safeConfig.players, {
-      difficulty: safeConfig.difficulty,
-    });
-    const newMatchId =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `prac_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-    localMatchMetaRef.current = {
-      matchId: newMatchId,
-      startedAt: Date.now(),
-      submitted: false,
-    };
-    trickFeedbackGateRef.current.reset(newMatchId);
-    setLocalGameId(newMatchId);
-    setLocalGame(fresh);
-    setScreen('table');
-    playDealSound(settingsRef.current.soundEnabled);
-  }, [pushToast, updateSettings]);
+  const startLocalMatch = useCallback(
+    (
+      config: LocalLobbyConfig,
+      options?: { isRematch?: boolean; previousSeatOrder?: readonly string[] }
+    ) => {
+      const validation = validateLocalLobbyConfig(config);
+      if (!validation.ok) {
+        pushToast('error', validation.error);
+        return;
+      }
+      const safeConfig = validation.config;
+      setOnlineRoom(null);
+      setDepartedSafeSnapshot(null);
+      setTableOverlay(null);
+      setLocalTurnDeadlineAt(null);
+      setPracticeEndedEarly(false);
+      setLocalLobby(safeConfig);
+      updateSettings({ ...settingsRef.current, defaultDifficulty: safeConfig.difficulty });
+      const playersForMatch = options?.isRematch
+        ? randomizeRematchSeatingOrder(
+            safeConfig.players,
+            (p) => p.id,
+            options.previousSeatOrder,
+            createUnbiasedRng()
+          )
+        : safeConfig.players;
+      const fresh = createInitialGameState(playersForMatch, {
+        difficulty: safeConfig.difficulty,
+      });
+      const newMatchId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `prac_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localMatchMetaRef.current = {
+        matchId: newMatchId,
+        startedAt: Date.now(),
+        submitted: false,
+      };
+      trickFeedbackGateRef.current.reset(newMatchId);
+      setLocalGameId(newMatchId);
+      setLocalGame(fresh);
+      setScreen('table');
+      playDealSound(settingsRef.current.soundEnabled);
+    },
+    [pushToast, updateSettings]
+  );
 
   const handleFinishPracticeEarly = useCallback(() => {
     if (onlineRoom || localLobby.mode !== 'bots' || !localGame) return;
@@ -1742,7 +1758,7 @@ export default function App() {
               updateSettings({ ...settings, selectedAvatarId: hostAvatarId });
             }
           }}
-          onStartLocalGame={startLocalMatch}
+          onStartLocalGame={(config) => startLocalMatch(config)}
           onLeave={() => {
             if (onlineRoom) {
               leaveOnlineCompletely();
@@ -1971,7 +1987,12 @@ export default function App() {
             departedSafeSnapshot={activeGameState ? null : departedSafeSnapshot}
             practiceEndedEarly={!onlineRoom && practiceEndedEarly}
             animationsEnabled={settings.animationsEnabled}
-            onLocalPlayAgain={() => startLocalMatch(localLobby)}
+            onLocalPlayAgain={() =>
+              startLocalMatch(localLobby, {
+                isRematch: true,
+                previousSeatOrder: localGame?.players.map((p) => p.id),
+              })
+            }
             onBackToLobby={() => {
               setPracticeEndedEarly(false);
               setDepartedSafeSnapshot(null);
