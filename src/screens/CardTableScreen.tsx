@@ -57,7 +57,6 @@ import type { TableEmojiId } from '../lib/tableEmojis';
 import type { VoiceClientSnapshot, VoiceInputMode } from '../lib/voiceChatClient';
 import {
   buildSuccessTrickEventKey,
-  RELIEF_ANIMATION_TIMING_MS,
   shouldPlayGameAnimations,
   type ReliefAnimationFrame,
 } from '../lib/gameAnimations';
@@ -65,9 +64,11 @@ import {
   clearActiveTrickNotification,
   dismissTrickNotificationByToken,
   extractFailedTrickSnapshot,
-  FAILED_TRICK_TIMELINE_MS,
+  getFailedTrickTimelineMs,
+  getReliefAnimationTimelineMs,
   getTrickDisplayDurationMs,
   INITIAL_TRICK_NOTIFICATION_STATE,
+  ONLINE_GAME_SPEED,
   reconcileTrickNotification,
   TRICK_NOTIFICATION_DURATION_MS,
   type ActiveTrickNotification,
@@ -715,9 +716,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     ? `${gameState.lastOutcome.trickNumber}:${gameState.lastOutcome.type}:${gameState.lastOutcome.plays.length}:${gameState.lastOutcome.plays[gameState.lastOutcome.plays.length - 1]?.card.id ?? 'none'}`
     : 'none';
 
+  const effectiveGameSpeed = isOnline ? ONLINE_GAME_SPEED : settings.gameSpeed;
+
   // Authoritative Trick Result Notification lifecycle:
   // - Scoped by (effectiveGameId + trickId)
-  // - Auto-dismisses after 2.5 seconds (token-guarded so old timers can never dismiss newer notifications)
+  // - Auto-dismisses after the active speed/server duration (token-guarded so old timers can never dismiss newer notifications)
   // - Immediately removes any prior trick notification the moment a new trick starts, game finishes, or match restarts
   // - Rejects delayed/duplicate/outdated trick outcomes and suppresses replay on reconnect
   useEffect(() => {
@@ -725,7 +728,10 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       isOnline && typeof onlineRoom?.trickResolutionDurationMs === 'number'
         ? onlineRoom.trickResolutionDurationMs
         : lastOutcomeRef.current
-          ? getTrickDisplayDurationMs(lastOutcomeRef.current.type === 'failed')
+          ? getTrickDisplayDurationMs(
+              lastOutcomeRef.current.type === 'failed',
+              effectiveGameSpeed
+            )
           : trickNotificationDurationMs || TRICK_NOTIFICATION_DURATION_MS;
 
     const result = reconcileTrickNotification(notificationStateRef.current, {
@@ -769,6 +775,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     gameState.currentTrick.trickNumber,
     gameState.currentTrick.plays.length,
     isOnline,
+    effectiveGameSpeed,
     onlineRoom?.trickResolutionDurationMs,
     lastOutcomeSignature,
     suppressTrickReplay,
@@ -842,7 +849,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     clearFailedVisualTimers();
     setActiveFailedSnapshot(snapshot);
 
-    // Keep all played cards visible on the table throughout the full 5-second cut countdown.
+    const activeFailedDurationMs =
+      isOnline && typeof onlineRoom?.trickResolutionDurationMs === 'number'
+        ? onlineRoom.trickResolutionDurationMs
+        : getTrickDisplayDurationMs(true, effectiveGameSpeed);
+    const failedTimeline = getFailedTrickTimelineMs(activeFailedDurationMs);
+
+    // Keep all played cards visible on the table throughout the active cut resolution window.
     // Brief initial cut highlight pulse transitions to sustained collector "+N" impact indicator.
     setFailedTrajectories([]);
 
@@ -850,7 +863,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       setFailedVisualStage('collect_impact');
       const tClear = window.setTimeout(() => {
         resetFailedVisuals();
-      }, FAILED_TRICK_TIMELINE_MS.effectEnd);
+      }, failedTimeline.effectEnd);
       failedVisualTimersRef.current = [tClear];
       return;
     }
@@ -859,15 +872,18 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
     const tImpact = window.setTimeout(() => {
       setFailedVisualStage('collect_impact');
-    }, FAILED_TRICK_TIMELINE_MS.cutHighlightEnd);
+    }, failedTimeline.cutHighlightEnd);
 
     const tClear = window.setTimeout(() => {
       resetFailedVisuals();
-    }, FAILED_TRICK_TIMELINE_MS.effectEnd);
+    }, failedTimeline.effectEnd);
 
     failedVisualTimersRef.current = [tImpact, tClear];
   }, [
     effectiveGameId,
+    effectiveGameSpeed,
+    isOnline,
+    onlineRoom?.trickResolutionDurationMs,
     gameState.phase,
     lastOutcomeSignature,
     suppressTrickReplay,
@@ -905,7 +921,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     }
   }, [animationsActive, activeFailedSnapshot]);
 
-  // Synchronized 1.68s Sigh of Relief sequence for all active (non-finished) players simultaneously
+  // Synchronized Sigh of Relief sequence scaled strictly within the active successful-trick resolution window
   useEffect(() => {
     const activeSuccess = successOutcomeRef.current;
     if (!activeSuccess || !successEventKey || !animationsActive) {
@@ -923,28 +939,40 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       return;
     }
 
+    const activeSuccessDurationMs =
+      isOnline && typeof onlineRoom?.trickResolutionDurationMs === 'number'
+        ? onlineRoom.trickResolutionDurationMs
+        : getTrickDisplayDurationMs(false, effectiveGameSpeed);
+    const reliefTimeline = getReliefAnimationTimelineMs(activeSuccessDurationMs);
+
     clearReliefTimers();
     setReliefAnimState({ frame: 'hold', eligibleIds });
 
     const tExhale = window.setTimeout(() => {
       setReliefAnimState({ frame: 'exhale', eligibleIds });
-    }, RELIEF_ANIMATION_TIMING_MS.frame1ExhaleMs);
+    }, reliefTimeline.frame1ExhaleMs);
 
     const tSmile = window.setTimeout(() => {
       setReliefAnimState({ frame: 'smile', eligibleIds });
-    }, RELIEF_ANIMATION_TIMING_MS.frame2SmileMs);
+    }, reliefTimeline.frame2SmileMs);
 
     const tSettle = window.setTimeout(() => {
       setReliefAnimState({ frame: 'settle', eligibleIds });
-    }, RELIEF_ANIMATION_TIMING_MS.frame3SettleMs);
+    }, reliefTimeline.frame3SettleMs);
 
     const tDone = window.setTimeout(() => {
       setReliefAnimState({ frame: 'idle', eligibleIds: new Set() });
       reliefTimersRef.current = [];
-    }, RELIEF_ANIMATION_TIMING_MS.totalDurationMs);
+    }, reliefTimeline.totalDurationMs);
 
     reliefTimersRef.current = [tExhale, tSmile, tSettle, tDone];
-  }, [successEventKey, animationsActive]);
+  }, [
+    successEventKey,
+    animationsActive,
+    isOnline,
+    onlineRoom?.trickResolutionDurationMs,
+    effectiveGameSpeed,
+  ]);
 
   // Reset trick animation dedup keys when starting a fresh match (gameId change or trick 1)
   useEffect(() => {
@@ -976,10 +1004,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         .map((id) => players.find((p) => p.id === id)?.name ?? 'Player')
         .join(' & ');
       setCelebrationLabel(`${names} Finished Safe!`);
-      const timer = window.setTimeout(() => setCelebrationLabel(null), 1400);
+      const resolutionWindowMs = getTrickDisplayDurationMs(
+        outcome.type === 'failed',
+        effectiveGameSpeed
+      );
+      const hideMs = Math.min(1400, Math.max(600, resolutionWindowMs - 50));
+      const timer = window.setTimeout(() => setCelebrationLabel(null), hideMs);
       return () => window.clearTimeout(timer);
     }
-  }, [animationsActive, gameState.phase, gameState.lastOutcome, players]);
+  }, [animationsActive, effectiveGameSpeed, gameState.phase, gameState.lastOutcome, players]);
 
   // Authoritative facial expressions (server-computed in online mode, trickHistory-derived locally)
   const playerExpressions = useMemo<Record<string, PlayerFacialState>>(() => {
@@ -1097,6 +1130,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   return (
     <div
       data-testid="card-table-viewport"
+      data-game-speed={effectiveGameSpeed}
       className="h-[100dvh] max-h-[100dvh] flex flex-col skeuo-canvas overflow-hidden overscroll-none"
     >
       {/* Top Brushed Silver-Linen Header Bar */}

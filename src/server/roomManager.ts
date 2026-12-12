@@ -23,11 +23,7 @@ import {
 } from '../lib/botAvatars.ts';
 import { DEFAULT_TURN_TIMER_SECONDS, type TurnTimerSeconds } from '../lib/settings.ts';
 import { cloneTrickOutcome } from '../lib/trickHistory.ts';
-import {
-  BOT_PLAY_DELAY_MS,
-  TRICK_FAILED_DISPLAY_MS,
-  TRICK_SUCCESS_DISPLAY_MS,
-} from '../lib/trickLifecycle.ts';
+import { ONLINE_GAME_TIMINGS } from '../lib/gameTimings.ts';
 import { derivePlayerExpressionStates } from '../lib/facialExpressions.ts';
 import { EMOJI_COOLDOWN_MS, isValidTableEmojiId } from '../lib/tableEmojis.ts';
 import type {
@@ -177,9 +173,9 @@ export class RoomManager {
     this.opts = {
       publicVacancyTimeoutMs: options.publicVacancyTimeoutMs ?? 120_000,
       rematchTimeoutMs: options.rematchTimeoutMs ?? 30_000,
-      botDelayMs: options.botDelayMs ?? BOT_PLAY_DELAY_MS,
-      trickSuccessDelayMs: options.trickSuccessDelayMs ?? TRICK_SUCCESS_DISPLAY_MS,
-      trickFailDelayMs: options.trickFailDelayMs ?? TRICK_FAILED_DISPLAY_MS,
+      botDelayMs: options.botDelayMs ?? ONLINE_GAME_TIMINGS.botDelayMs,
+      trickSuccessDelayMs: options.trickSuccessDelayMs ?? ONLINE_GAME_TIMINGS.trickSuccessMs,
+      trickFailDelayMs: options.trickFailDelayMs ?? ONLINE_GAME_TIMINGS.trickFailedMs,
       aiAutoStartDelayMs: options.aiAutoStartDelayMs ?? 1200,
       waitingHostDisconnectGraceMs:
         options.waitingHostDisconnectGraceMs ?? DEFAULT_WAITING_HOST_DISCONNECT_GRACE_MS,

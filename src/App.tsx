@@ -1054,7 +1054,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [onlineRoom, screen, localGame, localGameId, settings.gameSpeed]);
 
-  // Local auto-advance after trick countdown (2s for successful tricks, 5s for cut/failed tricks)
+  // Local auto-advance after trick countdown (respects Fast / Normal / Relaxed game speed)
   const localTrickDurationMs = getTrickAutoAdvanceMs(
     settings.gameSpeed,
     localGame?.lastOutcome?.type === 'failed'
@@ -1812,10 +1812,17 @@ export default function App() {
               onRetryReconnect={handleRetryReconnect}
               onReturnHome={handleReturnHomeFromDisconnect}
               trickNotificationDurationMs={
-                onlineRoom?.trickResolutionDurationMs ??
-                (activeGameState.lastOutcome
-                  ? getTrickDisplayDurationMs(activeGameState.lastOutcome.type === 'failed')
-                  : TRICK_NOTIFICATION_DURATION_MS)
+                onlineRoom
+                  ? (onlineRoom.trickResolutionDurationMs ??
+                    (activeGameState.lastOutcome
+                      ? getTrickDisplayDurationMs(activeGameState.lastOutcome.type === 'failed')
+                      : TRICK_NOTIFICATION_DURATION_MS))
+                  : activeGameState.lastOutcome
+                    ? getTrickAutoAdvanceMs(
+                        settings.gameSpeed,
+                        activeGameState.lastOutcome.type === 'failed'
+                      )
+                    : TRICK_NOTIFICATION_DURATION_MS
               }
               trickResolutionEndsAt={
                 onlineRoom

@@ -274,10 +274,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
-                Practice Game Pace
+                Game Speed
               </h2>
               <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
-                Bot turn speed and trick banner timing in local games.
+                Bot turn speed and trick timing in Practice &amp; Pass &amp; Play. Online rooms use synchronized Normal pace.
               </p>
             </div>
             <div

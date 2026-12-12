@@ -6,44 +6,70 @@ import type {
   TrickPlay,
 } from '../engine/index.ts';
 import type { ClientGameStateView, ClientRoomState } from '../server/roomTypes.ts';
+import {
+  DEFAULT_GAME_SPEED,
+  GAME_SPEED_TIMINGS,
+  ONLINE_GAME_SPEED,
+  ONLINE_GAME_TIMINGS,
+  getBotPlayDelayMs,
+  getFailedTrickTimelineMs,
+  getGameSpeedTimings,
+  getReliefAnimationTimelineMs,
+  getTrickResolutionDurationMs,
+  normalizeGameSpeed,
+  type FailedTrickTimelineMs,
+  type GameSpeed,
+  type GameSpeedTimingProfile,
+  type ReliefAnimationTimelineMs,
+} from './gameTimings.ts';
 
-/** Authoritative delay before each bot plays a card across practice, private, and public games (ms). */
-export const BOT_PLAY_DELAY_MS = 1500;
+export {
+  DEFAULT_GAME_SPEED,
+  GAME_SPEED_TIMINGS,
+  ONLINE_GAME_SPEED,
+  ONLINE_GAME_TIMINGS,
+  getBotPlayDelayMs,
+  getFailedTrickTimelineMs,
+  getGameSpeedTimings,
+  getReliefAnimationTimelineMs,
+  getTrickResolutionDurationMs,
+  normalizeGameSpeed,
+  type FailedTrickTimelineMs,
+  type GameSpeed,
+  type GameSpeedTimingProfile,
+  type ReliefAnimationTimelineMs,
+};
 
-/** Authoritative visibility window for successful trick cards before the next trick begins (ms). */
-export const TRICK_SUCCESS_DISPLAY_MS = 2000;
+/** Default (Normal / synchronized online) delay before each bot plays a card (ms). */
+export const BOT_PLAY_DELAY_MS = ONLINE_GAME_TIMINGS.botDelayMs;
 
-/** Authoritative visibility window for failed (cut / Rang Vapas) trick cards before the next trick begins (ms). */
-export const TRICK_FAILED_DISPLAY_MS = 5000;
+/** Default (Normal / synchronized online) visibility window for successful trick cards (ms). */
+export const TRICK_SUCCESS_DISPLAY_MS = ONLINE_GAME_TIMINGS.trickSuccessMs;
 
-/** Returns the exact trick visibility duration in ms for a trick outcome. */
-export function getTrickDisplayDurationMs(isFailed: boolean): number {
-  return isFailed ? TRICK_FAILED_DISPLAY_MS : TRICK_SUCCESS_DISPLAY_MS;
+/** Default (Normal / synchronized online) visibility window for failed (cut / Rang Vapas) trick cards (ms). */
+export const TRICK_FAILED_DISPLAY_MS = ONLINE_GAME_TIMINGS.trickFailedMs;
+
+/** Returns the exact trick visibility duration in ms for a trick outcome and game speed. */
+export function getTrickDisplayDurationMs(
+  isFailed: boolean,
+  speed: GameSpeed = DEFAULT_GAME_SPEED
+): number {
+  return getTrickResolutionDurationMs(isFailed, speed);
 }
 
 /** Legacy default auto-dismiss timeout when an explicit outcome duration is not provided (ms). */
 export const TRICK_NOTIFICATION_DURATION_MS = TRICK_SUCCESS_DISPLAY_MS;
 
-/** Total duration of temporary cutter/collector highlights & collection visual effects (ms). */
+/** Default (Normal / synchronized online) failed-trick visual effect duration (ms). */
 export const FAILED_TRICK_EFFECT_DURATION_MS = TRICK_FAILED_DISPLAY_MS;
 
 /**
- * Visual highlight timeline for failed trick (Rang Vapas) 5-second countdown window.
- * All played trick cards stay visible on the table throughout the full 5-second countdown
- * until the next trick begins.
+ * Default (Normal / synchronized online) visual highlight timeline for failed tricks.
+ * For speed-scaled local timelines, use `getFailedTrickTimelineMs(durationMs)`.
  */
-export const FAILED_TRICK_TIMELINE_MS = {
-  /** Initial cut flash & card shake accent (ms). */
-  cutHighlightEnd: 360,
-  /** Brief pause before collector "+N" impact badge appears (ms). */
-  gatherEnd: 360,
-  /** Retained for animation overlay compatibility (ms). */
-  flightDuration: 640,
-  /** Collector "+N" badge appears promptly while cards stay visible on table (ms). */
-  flightEnd: 1000,
-  /** All temporary highlights & visual effects auto-clear cleanly at the end of the 5s window (ms). */
-  effectEnd: FAILED_TRICK_EFFECT_DURATION_MS,
-} as const;
+export const FAILED_TRICK_TIMELINE_MS: FailedTrickTimelineMs = getFailedTrickTimelineMs(
+  FAILED_TRICK_EFFECT_DURATION_MS
+);
 
 export type FailedTrickVisualStage =
   | 'idle'

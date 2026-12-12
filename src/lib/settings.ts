@@ -8,13 +8,17 @@ import {
   pickUniqueCharacterAvatar,
 } from './botAvatars.ts';
 import {
-  BOT_PLAY_DELAY_MS,
-  TRICK_FAILED_DISPLAY_MS,
-  TRICK_SUCCESS_DISPLAY_MS,
-} from './trickLifecycle.ts';
+  DEFAULT_GAME_SPEED,
+  GAME_SPEED_TIMINGS,
+  ONLINE_GAME_TIMINGS,
+  getBotPlayDelayMs,
+  getTrickResolutionDurationMs,
+  normalizeGameSpeed,
+  type GameSpeed,
+} from './gameTimings.ts';
 
+export { DEFAULT_GAME_SPEED, GAME_SPEED_TIMINGS, ONLINE_GAME_TIMINGS, type GameSpeed };
 export type PlayTapMode = 'confirm' | 'single-tap';
-export type GameSpeed = 'relaxed' | 'normal' | 'fast';
 export type TurnTimerSeconds = 0 | 10 | 15 | 20 | 30;
 
 export const DEFAULT_TURN_TIMER_SECONDS: TurnTimerSeconds = 20;
@@ -41,7 +45,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   animationsEnabled: true,
   playTapMode: 'confirm',
   sortOrder: 'desc',
-  gameSpeed: 'normal',
+  gameSpeed: DEFAULT_GAME_SPEED,
   autoAdvanceTricks: true,
   openHandsTesting: false,
   turnTimerSeconds: DEFAULT_TURN_TIMER_SECONDS,
@@ -77,6 +81,7 @@ export function loadSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      gameSpeed: normalizeGameSpeed(parsed.gameSpeed),
       selectedAvatarId: validAvatarId,
     };
   } catch {
@@ -92,12 +97,12 @@ export function saveSettings(settings: AppSettings): void {
   }
 }
 
-export function getBotDelayMs(_speed: GameSpeed): number {
-  return BOT_PLAY_DELAY_MS;
+export function getBotDelayMs(speed: GameSpeed): number {
+  return getBotPlayDelayMs(speed);
 }
 
-export function getTrickAutoAdvanceMs(_speed: GameSpeed, isFailed = false): number {
-  return isFailed ? TRICK_FAILED_DISPLAY_MS : TRICK_SUCCESS_DISPLAY_MS;
+export function getTrickAutoAdvanceMs(speed: GameSpeed, isFailed = false): number {
+  return getTrickResolutionDurationMs(isFailed, speed);
 }
 
 export type LocalMode = 'bots' | 'pass-and-play';

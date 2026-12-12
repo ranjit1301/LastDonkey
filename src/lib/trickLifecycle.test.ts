@@ -27,18 +27,27 @@ import {
   BOT_PLAY_DELAY_MS,
   buildTrickEventId,
   clearActiveTrickNotification,
+  DEFAULT_GAME_SPEED,
   dismissTrickNotificationByToken,
   extractFailedTrickSnapshot,
   FAILED_TRICK_EFFECT_DURATION_MS,
   FAILED_TRICK_TIMELINE_MS,
   formatTrickNotificationCopy,
+  GAME_SPEED_TIMINGS,
+  getFailedTrickTimelineMs,
+  getReliefAnimationTimelineMs,
+  getTrickDisplayDurationMs,
   INITIAL_TRICK_NOTIFICATION_STATE,
+  normalizeGameSpeed,
+  ONLINE_GAME_SPEED,
+  ONLINE_GAME_TIMINGS,
   reconcileTrickNotification,
   shouldAcceptRoomStateUpdate,
   TRICK_FAILED_DISPLAY_MS,
   TRICK_NOTIFICATION_DURATION_MS,
   TRICK_SUCCESS_DISPLAY_MS,
   TrickFeedbackGate,
+  type GameSpeed,
 } from './trickLifecycle.ts';
 import { RoomManager, type InternalRoom } from '../server/roomManager.ts';
 import type { ClientRoomState } from '../server/roomTypes.ts';
@@ -136,21 +145,58 @@ function makeSuccessOutcome(
 }
 
 describe('Trick Notification Lifecycle & Stuck Banner Root-Cause Guards', () => {
-  test('timing & visibility constants match specification (1.5s bot delay, 2s success trick, 5s failed/cut trick)', () => {
-    assert.equal(BOT_PLAY_DELAY_MS, 1500);
-    assert.equal(TRICK_SUCCESS_DISPLAY_MS, 2000);
-    assert.equal(TRICK_FAILED_DISPLAY_MS, 5000);
-    assert.equal(TRICK_NOTIFICATION_DURATION_MS, 2000);
-    assert.equal(FAILED_TRICK_EFFECT_DURATION_MS, 5000);
-    assert.equal(getBotDelayMs('fast'), 1500);
-    assert.equal(getBotDelayMs('normal'), 1500);
-    assert.equal(getBotDelayMs('relaxed'), 1500);
-    assert.equal(getTrickAutoAdvanceMs('fast', false), 2000);
-    assert.equal(getTrickAutoAdvanceMs('normal', false), 2000);
-    assert.equal(getTrickAutoAdvanceMs('fast', true), 5000);
-    assert.equal(getTrickAutoAdvanceMs('normal', true), 5000);
-    assert.ok(FAILED_TRICK_TIMELINE_MS.cutHighlightEnd < FAILED_TRICK_TIMELINE_MS.effectEnd);
-    assert.equal(FAILED_TRICK_TIMELINE_MS.effectEnd, 5000);
+  test('centralized game speed timings match Fast, Normal (default), and Relaxed specifications', () => {
+    assert.equal(DEFAULT_GAME_SPEED, 'normal');
+    assert.equal(DEFAULT_SETTINGS.gameSpeed, 'normal');
+    assert.equal(ONLINE_GAME_SPEED, 'normal');
+
+    // Fast: 400ms bot, 850ms success, 1500ms failed
+    assert.deepEqual(GAME_SPEED_TIMINGS.fast, {
+      botDelayMs: 400,
+      trickSuccessMs: 850,
+      trickFailedMs: 1500,
+    });
+    assert.equal(getBotDelayMs('fast'), 400);
+    assert.equal(getTrickAutoAdvanceMs('fast', false), 850);
+    assert.equal(getTrickAutoAdvanceMs('fast', true), 1500);
+    assert.equal(getTrickDisplayDurationMs(false, 'fast'), 850);
+    assert.equal(getTrickDisplayDurationMs(true, 'fast'), 1500);
+
+    // Normal (default & online): 750ms bot, 1350ms success, 2500ms failed
+    assert.deepEqual(GAME_SPEED_TIMINGS.normal, {
+      botDelayMs: 750,
+      trickSuccessMs: 1350,
+      trickFailedMs: 2500,
+    });
+    assert.deepEqual(ONLINE_GAME_TIMINGS, GAME_SPEED_TIMINGS.normal);
+    assert.equal(BOT_PLAY_DELAY_MS, 750);
+    assert.equal(TRICK_SUCCESS_DISPLAY_MS, 1350);
+    assert.equal(TRICK_FAILED_DISPLAY_MS, 2500);
+    assert.equal(TRICK_NOTIFICATION_DURATION_MS, 1350);
+    assert.equal(FAILED_TRICK_EFFECT_DURATION_MS, 2500);
+    assert.equal(getBotDelayMs('normal'), 750);
+    assert.equal(getTrickAutoAdvanceMs('normal', false), 1350);
+    assert.equal(getTrickAutoAdvanceMs('normal', true), 2500);
+    assert.equal(getTrickDisplayDurationMs(false, 'normal'), 1350);
+    assert.equal(getTrickDisplayDurationMs(true, 'normal'), 2500);
+
+    // Relaxed: 1100ms bot, 2100ms success, 3500ms failed
+    assert.deepEqual(GAME_SPEED_TIMINGS.relaxed, {
+      botDelayMs: 1100,
+      trickSuccessMs: 2100,
+      trickFailedMs: 3500,
+    });
+    assert.equal(getBotDelayMs('relaxed'), 1100);
+    assert.equal(getTrickAutoAdvanceMs('relaxed', false), 2100);
+    assert.equal(getTrickAutoAdvanceMs('relaxed', true), 3500);
+    assert.equal(getTrickDisplayDurationMs(false, 'relaxed'), 2100);
+    assert.equal(getTrickDisplayDurationMs(true, 'relaxed'), 3500);
+
+    // Untrusted/unknown speed normalizes safely to default 'normal'
+    assert.equal(normalizeGameSpeed(undefined), 'normal');
+    assert.equal(normalizeGameSpeed('turbo'), 'normal');
+    assert.equal(normalizeGameSpeed('fast'), 'fast');
+    assert.equal(normalizeGameSpeed('relaxed'), 'relaxed');
   });
 
   test('activates notification for failed & successful tricks with unique gameId+trickId and auto-dismisses by matching token', () => {
@@ -185,7 +231,8 @@ describe('Trick Notification Lifecycle & Stuck Banner Root-Cause Guards', () => 
     assert.ok(r1.state.active);
     assert.equal(r1.state.active.gameId, 'match-6p-1');
     assert.equal(r1.state.active.trickNumber, 14);
-    assert.equal(r1.state.active.durationMs, 5000);
+    assert.equal(r1.state.active.durationMs, TRICK_FAILED_DISPLAY_MS);
+    assert.equal(r1.state.active.durationMs, 2500);
     assert.equal(r1.state.active.trickId, buildTrickEventId('match-6p-1', failedOutcome));
 
     // Re-render / duplicate snapshot for same trickId must NOT reactivate or reset timer
@@ -920,19 +967,33 @@ describe('Settings, Sound/Haptic Deduplication & Reduced-Motion Guards', () => {
 });
 
 describe('Targeted Audit Regressions (Items 1–7)', () => {
-  test('Item 1 & 6: failed trick remains visible for full 5000ms and successful trick for 2000ms across all speeds', () => {
-    const fastFailedAdvanceMs = getTrickAutoAdvanceMs('fast', true);
-    const normalFailedAdvanceMs = getTrickAutoAdvanceMs('normal', true);
-    const successAdvanceMs = getTrickAutoAdvanceMs('normal', false);
+  test('Item 1 & 6: all three speed modes scale failed & relief animation timelines strictly within resolution durations', () => {
+    const speeds: GameSpeed[] = ['fast', 'normal', 'relaxed'];
 
-    assert.equal(fastFailedAdvanceMs, 5000);
-    assert.equal(normalFailedAdvanceMs, 5000);
-    assert.equal(successAdvanceMs, 2000);
-    assert.equal(FAILED_TRICK_TIMELINE_MS.effectEnd, 5000);
-    assert.ok(
-      FAILED_TRICK_TIMELINE_MS.cutHighlightEnd < normalFailedAdvanceMs,
-      'cut highlight accent completes promptly while played cards remain visible for the full 5s countdown'
-    );
+    for (const speed of speeds) {
+      const successMs = getTrickAutoAdvanceMs(speed, false);
+      const failedMs = getTrickAutoAdvanceMs(speed, true);
+      const failedTimeline = getFailedTrickTimelineMs(failedMs);
+      const reliefTimeline = getReliefAnimationTimelineMs(successMs);
+
+      assert.ok(
+        failedTimeline.cutHighlightEnd > 0 &&
+          failedTimeline.cutHighlightEnd < failedTimeline.flightEnd &&
+          failedTimeline.flightEnd < failedTimeline.effectEnd &&
+          failedTimeline.effectEnd <= failedMs,
+        `${speed}: failed trick timeline must finish within ${failedMs}ms`
+      );
+
+      assert.ok(
+        reliefTimeline.frame1ExhaleMs < reliefTimeline.frame2SmileMs &&
+          reliefTimeline.frame2SmileMs < reliefTimeline.frame3SettleMs &&
+          reliefTimeline.frame3SettleMs < reliefTimeline.totalDurationMs &&
+          reliefTimeline.totalDurationMs <= successMs,
+        `${speed}: relief animation timeline must finish within ${successMs}ms`
+      );
+    }
+
+    assert.equal(FAILED_TRICK_TIMELINE_MS.effectEnd, GAME_SPEED_TIMINGS.normal.trickFailedMs);
   });
 
   test('Item 2: autoAdvanceTricks defaults to true and duplicate continueAfterTrick calls are strict no-ops', () => {
@@ -1242,84 +1303,108 @@ describe('Targeted Audit Regressions (Items 1–7)', () => {
     }
   });
 
-  test('RoomManager pauses player turn timers and bot actions during trick_result countdown and exposes trickResolutionEndsAt', async () => {
-    const manager = new RoomManager(
-      {
-        onRoomUpdated: () => {},
-        onNotification: () => {},
-        onRoomClosed: () => {},
-      },
-      {
-        cleanupIntervalMs: 0,
-        rng: createSeededRng(42),
-      }
-    );
+  test('RoomManager enforces synchronized Normal timings (1350ms success / 2500ms failed) in public & private rooms with paused turn timers', async () => {
+    const visibilities = ['public', 'private'] as const;
 
-    try {
-      const created = manager.createRoom({
-        playerName: 'HostA',
-        capacity: 2,
-        visibility: 'public',
-        turnTimerSeconds: 30,
-        difficulty: 'easy',
-      });
-      assert.equal(created.ok, true);
-      if (!created.ok) return;
-
-      const joined = manager.joinRoom({
-        roomCode: created.room.roomCode,
-        playerName: 'GuestB',
-      });
-      assert.equal(joined.ok, true);
-      if (!joined.ok) return;
-
-      assert.equal(manager.startGame(created.room.roomCode, created.playerId).ok, true);
-      const room = created.room;
-      assert.ok(room.gameState);
-
-      // Force deterministic trick where player 0 leads A♠ and player 1 cuts with 7♥ (failed trick = 5000ms)
-      const p0 = room.gameState.players[0];
-      const p1 = room.gameState.players[1];
-      room.gameState = {
-        ...room.gameState,
-        phase: 'playing',
-        isFirstTurnOfGame: true,
-        currentTurnPlayerId: p0.id,
-        currentTrick: {
-          trickNumber: 1,
-          ledSuit: null,
-          plays: [],
-          expectedPlayerIds: [p0.id, p1.id],
+    for (const visibility of visibilities) {
+      const manager = new RoomManager(
+        {
+          onRoomUpdated: () => {},
+          onNotification: () => {},
+          onRoomClosed: () => {},
         },
-        players: [
-          { ...p0, hand: [card('spades', 14), card('clubs', 5)] },
-          { ...p1, hand: [card('hearts', 7), card('diamonds', 9)] },
-        ],
-      };
+        {
+          cleanupIntervalMs: 0,
+          rng: createSeededRng(42),
+        }
+      );
 
-      assert.equal(manager.playCardAction(room.roomCode, p0.id, 'spades-14').ok, true);
-      assert.equal(manager.playCardAction(room.roomCode, p1.id, 'hearts-7').ok, true);
+      try {
+        const created = manager.createRoom({
+          playerName: 'HostA',
+          capacity: 2,
+          visibility,
+          turnTimerSeconds: 30,
+          difficulty: 'easy',
+        });
+        assert.equal(created.ok, true);
+        if (!created.ok) return;
 
-      assert.equal(room.gameState.phase, 'trick_result');
-      assert.equal(room.gameState.lastOutcome?.type, 'failed');
-      // Turn timer & bot timers MUST be paused/cleared during the 5s cut countdown
-      assert.equal(room.turnDeadlineAt, null);
-      assert.equal(room.turnTimer, undefined);
-      assert.equal(room.botTimer, undefined);
-      assert.equal(room.trickResolutionDurationMs, 5000);
-      assert.ok(typeof room.trickResolutionEndsAt === 'number' && room.trickResolutionEndsAt > Date.now());
+        const joined = manager.joinRoom({
+          roomCode: created.room.roomCode,
+          playerName: 'GuestB',
+        });
+        assert.equal(joined.ok, true);
+        if (!joined.ok) return;
 
-      // Client view exposes synchronized trickResolutionEndsAt and trickResolutionDurationMs
-      const view = manager.buildClientView(room, p0.id);
-      assert.equal(view.turnDeadlineAt, null);
-      assert.equal(view.trickResolutionDurationMs, 5000);
-      assert.equal(view.trickResolutionEndsAt, room.trickResolutionEndsAt);
+        assert.equal(manager.startGame(created.room.roomCode, created.playerId).ok, true);
+        const room = created.room;
+        assert.ok(room.gameState);
 
-      // Playing a card during the trick_result countdown MUST be rejected cleanly
-      const blockedPlay = manager.playCardAction(room.roomCode, p0.id, 'clubs-5');
-      assert.equal(blockedPlay.ok, false);
-    } finally {
-      manager.disposeAll();
+        // 1. Successful trick -> synchronized Normal duration (1350ms) with paused turn timer
+        const p0 = room.gameState.players[0];
+        const p1 = room.gameState.players[1];
+        room.gameState = {
+          ...room.gameState,
+          phase: 'playing',
+          isFirstTurnOfGame: true,
+          currentTurnPlayerId: p0.id,
+          currentTrick: {
+            trickNumber: 1,
+            ledSuit: null,
+            plays: [],
+            expectedPlayerIds: [p0.id, p1.id],
+          },
+          players: [
+            { ...p0, hand: [card('spades', 14), card('clubs', 12), card('clubs', 5)] },
+            { ...p1, hand: [card('spades', 9), card('hearts', 7), card('diamonds', 9)] },
+          ],
+        };
+
+        assert.equal(manager.playCardAction(room.roomCode, p0.id, 'spades-14').ok, true);
+        assert.equal(manager.playCardAction(room.roomCode, p1.id, 'spades-9').ok, true);
+
+        assert.equal(room.gameState.phase, 'trick_result');
+        assert.equal(room.gameState.lastOutcome?.type, 'success');
+        assert.equal(room.turnDeadlineAt, null);
+        assert.equal(room.turnTimer, undefined);
+        assert.equal(room.botTimer, undefined);
+        assert.equal(room.trickResolutionDurationMs, ONLINE_GAME_TIMINGS.trickSuccessMs);
+        assert.equal(room.trickResolutionDurationMs, 1350);
+        assert.ok(
+          typeof room.trickResolutionEndsAt === 'number' && room.trickResolutionEndsAt > Date.now()
+        );
+        assert.equal(manager.playCardAction(room.roomCode, p0.id, 'clubs-12').ok, false);
+
+        // 2. Failed (cut) trick -> synchronized Normal duration (2500ms) with paused turn timer
+        room.gameState = continueAfterTrick(room.gameState);
+        assert.equal(room.gameState.phase, 'playing');
+
+        assert.equal(manager.playCardAction(room.roomCode, p0.id, 'clubs-12').ok, true);
+        assert.equal(manager.playCardAction(room.roomCode, p1.id, 'hearts-7').ok, true);
+
+        assert.equal(room.gameState.phase, 'trick_result');
+        assert.equal(room.gameState.lastOutcome?.type, 'failed');
+        assert.equal(room.turnDeadlineAt, null);
+        assert.equal(room.turnTimer, undefined);
+        assert.equal(room.botTimer, undefined);
+        assert.equal(room.trickResolutionDurationMs, ONLINE_GAME_TIMINGS.trickFailedMs);
+        assert.equal(room.trickResolutionDurationMs, 2500);
+        assert.ok(
+          typeof room.trickResolutionEndsAt === 'number' && room.trickResolutionEndsAt > Date.now()
+        );
+
+        const view = manager.buildClientView(room, p0.id);
+        assert.equal(view.turnDeadlineAt, null);
+        assert.equal(view.trickResolutionDurationMs, 2500);
+        assert.equal(view.trickResolutionEndsAt, room.trickResolutionEndsAt);
+
+        // Playing a card during the trick_result countdown MUST be rejected cleanly
+        const blockedPlay = manager.playCardAction(room.roomCode, p0.id, 'clubs-5');
+        assert.equal(blockedPlay.ok, false);
+      } finally {
+        manager.disposeAll();
+      }
     }
   });
 });

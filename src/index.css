@@ -973,19 +973,28 @@ select:focus-visible,
     animation: avatar-dizzy-wobble 0.48s ease-in-out both;
   }
   .trick-sweep-success {
-    animation: trick-sweep-success 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.45s forwards;
+    animation: trick-sweep-success 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.24s forwards;
+  }
+  [data-game-speed='fast'] {
+    --relief-duration: 0.8s;
+  }
+  [data-game-speed='normal'] {
+    --relief-duration: 1.3s;
+  }
+  [data-game-speed='relaxed'] {
+    --relief-duration: 1.68s;
   }
   .avatar-relief-dramatic {
-    animation: relief-motion-dramatic 1.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: relief-motion-dramatic var(--relief-duration, 1.3s) cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   .avatar-relief-graceful {
-    animation: relief-motion-graceful 1.68s ease-in-out both;
+    animation: relief-motion-graceful var(--relief-duration, 1.3s) ease-in-out both;
   }
   .avatar-relief-swagger {
-    animation: relief-motion-swagger 1.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: relief-motion-swagger var(--relief-duration, 1.3s) cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   .avatar-relief-calm {
-    animation: relief-motion-calm 1.68s ease-in-out both;
+    animation: relief-motion-calm var(--relief-duration, 1.3s) ease-in-out both;
   }
   .startup-splash-emblem {
     animation: startup-emblem-settle 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
