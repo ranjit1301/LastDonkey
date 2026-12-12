@@ -24,18 +24,21 @@ function createMemoryStorage(initial: Record<string, string> = {}): ThemeStorage
   };
 }
 
-describe('Last Donkey Theme System (Classic & Midnight)', () => {
-  it('supports exactly two themes with Classic as the default', () => {
-    assert.deepEqual(AVAILABLE_THEMES, ['classic', 'midnight']);
+describe('Last Donkey Theme System (Classic, Midnight & Legacy)', () => {
+  it('supports Classic (default), Midnight, and Legacy themes with accurate metadata', () => {
+    assert.deepEqual(AVAILABLE_THEMES, ['classic', 'midnight', 'legacy']);
     assert.equal(DEFAULT_THEME, 'classic');
     assert.equal(THEME_META.classic.name, 'Classic');
     assert.equal(THEME_META.midnight.name, 'Midnight');
+    assert.equal(THEME_META.legacy.name, 'Legacy');
     assert.equal(getThemeColor('classic'), '#EFE7D8');
     assert.equal(getThemeColor('midnight'), '#11141B');
+    assert.equal(getThemeColor('legacy'), '#FAF5ED');
   });
 
-  it('normalizes unknown or corrupt values safely back to classic', () => {
+  it('normalizes unknown or corrupt values safely back to classic while accepting legacy and midnight', () => {
     assert.equal(normalizeTheme('midnight'), 'midnight');
+    assert.equal(normalizeTheme('legacy'), 'legacy');
     assert.equal(normalizeTheme('classic'), 'classic');
     assert.equal(normalizeTheme('dark'), 'classic');
     assert.equal(normalizeTheme('neon'), 'classic');
@@ -44,13 +47,17 @@ describe('Last Donkey Theme System (Classic & Midnight)', () => {
     assert.equal(normalizeTheme(42), 'classic');
   });
 
-  it('persists and restores the selected theme locally per user without throwing on storage failure', () => {
+  it('persists and restores Classic, Midnight, and Legacy locally across restarts without throwing on storage failure', () => {
     const store = createMemoryStorage();
     assert.equal(loadSavedTheme(store), 'classic');
 
     saveTheme('midnight', store);
     assert.equal(store.getItem(THEME_STORAGE_KEY), 'midnight');
     assert.equal(loadSavedTheme(store), 'midnight');
+
+    saveTheme('legacy', store);
+    assert.equal(store.getItem(THEME_STORAGE_KEY), 'legacy');
+    assert.equal(loadSavedTheme(store), 'legacy');
 
     saveTheme('classic', store);
     assert.equal(store.getItem(THEME_STORAGE_KEY), 'classic');
@@ -66,16 +73,53 @@ describe('Last Donkey Theme System (Classic & Midnight)', () => {
     };
     assert.equal(loadSavedTheme(failingStore), 'classic');
     assert.equal(saveTheme('midnight', failingStore), 'midnight');
+    assert.equal(saveTheme('legacy', failingStore), 'legacy');
   });
 
-  it('prevents startup theme flash via pre-paint script in index.html and defines Midnight CSS tokens', () => {
+  it('prevents startup theme flash via pre-paint script in index.html and defines authentic Midnight & Legacy CSS tokens', () => {
     const root = process.cwd();
     const indexHtml = readFileSync(resolve(root, 'index.html'), 'utf8');
     const css = readFileSync(resolve(root, 'src/index.css'), 'utf8');
 
     assert.ok(indexHtml.includes(THEME_STORAGE_KEY));
-    assert.ok(indexHtml.includes("dataset.theme = 'midnight'") || indexHtml.includes('data-theme'));
+    assert.ok(indexHtml.includes("savedTheme === 'legacy'"));
+    assert.ok(indexHtml.includes('html[data-theme="legacy"]'));
+    assert.ok(indexHtml.includes('#FAF5ED'));
+
     assert.ok(css.includes('@custom-variant dark'));
     assert.ok(css.includes('[data-theme="midnight"]'));
+    assert.ok(css.includes('[data-theme="legacy"]'));
+
+    // Verify authentic original tokens recovered from commit c22fe52e11f915d261dd2ec402fc5f91dad25de5
+    const legacySection = css.slice(css.indexOf('[data-theme="legacy"]'));
+    for (const token of [
+      '#faf5ed',
+      '#f4ece0',
+      '#efe6d8',
+      '#d95732',
+      '#a83c1e',
+      '#365b40',
+      '#233e2a',
+      '#1e5631',
+      '#1b4328',
+      '#14331e',
+      '#f0a500',
+    ]) {
+      assert.ok(
+        legacySection.includes(token),
+        `Expected Legacy CSS section to preserve authentic original token ${token}`
+      );
+    }
+  });
+
+  it('exposes Legacy theme preview and selection options in ThemeSelectorModal and SettingsScreen', () => {
+    const root = process.cwd();
+    const modalSource = readFileSync(resolve(root, 'src/components/ThemeSelectorModal.tsx'), 'utf8');
+    const settingsSource = readFileSync(resolve(root, 'src/screens/SettingsScreen.tsx'), 'utf8');
+
+    assert.ok(modalSource.includes("themeId === 'legacy'"));
+    assert.ok(modalSource.includes('AVAILABLE_THEMES'));
+    assert.ok(settingsSource.includes('ThemePreviewArtwork'));
+    assert.ok(settingsSource.includes('AVAILABLE_THEMES'));
   });
 });

@@ -396,13 +396,13 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
           {scrollMetrics.canScrollLeft && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 w-7 sm:w-9 z-30 bg-gradient-to-r from-[#F6EFE2] via-[#F6EFE2]/75 dark:from-[#171C26] dark:via-[#171C26]/75 to-transparent rounded-l-lg"
+              className="hand-scroll-fade-left pointer-events-none absolute inset-y-0 left-0 w-7 sm:w-9 z-30 bg-gradient-to-r from-[#F6EFE2] via-[#F6EFE2]/75 dark:from-[#171C26] dark:via-[#171C26]/75 to-transparent rounded-l-lg"
             />
           )}
           {scrollMetrics.canScrollRight && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-7 sm:w-9 z-30 bg-gradient-to-l from-[#F6EFE2] via-[#F6EFE2]/75 dark:from-[#171C26] dark:via-[#171C26]/75 to-transparent rounded-r-lg"
+              className="hand-scroll-fade-right pointer-events-none absolute inset-y-0 right-0 w-7 sm:w-9 z-30 bg-gradient-to-l from-[#F6EFE2] via-[#F6EFE2]/75 dark:from-[#171C26] dark:via-[#171C26]/75 to-transparent rounded-r-lg"
             />
           )}
 

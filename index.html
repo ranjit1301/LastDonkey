@@ -58,14 +58,25 @@
         background-color: #11141B;
         color: #F2F5FA;
       }
+      html[data-theme="legacy"],
+      html[data-theme="legacy"] body {
+        background-color: #FAF5ED;
+        color: #261E18;
+      }
     </style>
     <script>
       (function () {
         try {
           var savedTheme = window.localStorage.getItem('last_donkey_theme_v1');
-          var isMidnight = savedTheme === 'midnight';
+          var activeTheme =
+            savedTheme === 'midnight'
+              ? 'midnight'
+              : savedTheme === 'legacy'
+                ? 'legacy'
+                : 'classic';
+          var isMidnight = activeTheme === 'midnight';
           var root = document.documentElement;
-          root.dataset.theme = isMidnight ? 'midnight' : 'classic';
+          root.dataset.theme = activeTheme;
           if (isMidnight) {
             root.classList.add('dark');
             root.style.colorScheme = 'dark';
@@ -86,7 +97,10 @@
             root.classList.add('ld-boot-emerald');
             if (meta) meta.setAttribute('content', '#0C3724');
           } else if (meta) {
-            meta.setAttribute('content', isMidnight ? '#11141B' : '#EFE7D8');
+            meta.setAttribute(
+              'content',
+              isMidnight ? '#11141B' : activeTheme === 'legacy' ? '#FAF5ED' : '#EFE7D8'
+            );
           }
         } catch (e) {}
       })();

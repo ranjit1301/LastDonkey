@@ -78,5 +78,11 @@ Owner approved adult-only 18+ audience, lastdonkeygame@gmail.com support contact
 - Room hosts can click any bot avatar or **Change Bot** button in waiting lobbies to open the shared `AvatarPicker`, preventing duplicate characters across all human and bot seats and broadcasting updates in real time over WebSocket (`update_bot_character`).
 - Enforced server-side host-only permissions, waiting-lobby-only guard, AI-hosted room protection, unchanged ranked eligibility, and full character persistence across gameplay and reconnections.
 
+## Legacy theme restoration — 2026-12-12 (workspace verified)
+- Recovered the authentic original Last Donkey theme verbatim from earliest source commit `c22fe52e11f915d261dd2ec402fc5f91dad25de5` (`2026-11-25`, `build: add PWA support and project configuration`, right after `450d8b5cb2cf51aa4f5df27875034cbb895dc004` initial scaffold).
+- Added selectable **Legacy** theme (`src/lib/theme.ts`, `src/index.css`, `index.html`, `src/lib/startupSplash.ts`, `src/lib/homeNavigation.ts`, `src/components/ThemeSelectorModal.tsx`, `src/screens/SettingsScreen.tsx`, `src/components/PlayerHandTray.tsx`) while keeping **Classic** as the default and preserving **Midnight** unchanged.
+- Restored original parchment (`#FAF5ED`), sand cards (`#F4ECE0`/`#EFE6D8`), 3D terracotta (`#D95732`/`#A83C1E`) and forest-green (`#365B40`/`#233E2A`) buttons, full-screen dark green wool-felt table (`#1E5631`), deep forest header rail (`#1B4328`→`#14331E`), crisp white suit pill, warm amber turn banner (`#F0A500`), and `#FAF5ED` pre-paint bootstrap across Home, Lobby, Gameplay, Settings, and Results with `localStorage` persistence and zero gameplay logic changes.
+- **Actual tests run**: `npm test` (**372/372 passing** across 84 suites), `npx tsc --noEmit`, `npm run lint`, and `npm run build` clean. Headless browser/screenshot tooling (Chromium/Playwright) is not installed in this sandbox container, so rendered screenshots could not be captured here; manual visual check on desktop and mobile is recommended.
+
 
 

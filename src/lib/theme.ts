@@ -1,20 +1,24 @@
 /**
  * Personal Visual Theme System for Last Donkey
  *
- * Supports exactly two themes:
+ * Supports three themes:
  * - 'classic'  (default): Warm cream, ivory, emerald, and brushed gold parlor theme.
  * - 'midnight': Deep charcoal metallic surfaces, warm orange ambient lighting,
  *               emerald glowing accents, and muted-gold framed green baize.
+ * - 'legacy':   The original first Last Donkey theme recovered from commit
+ *               c22fe52e11f915d261dd2ec402fc5f91dad25de5 — warm cream parchment,
+ *               terracotta-orange & forest-green 3D buttons, and full-screen dark
+ *               green wool-felt table.
  *
  * Theme preference is strictly local to each player's device/browser and never
  * affects multiplayer synchronization or gameplay logic.
  */
 
-export type AppTheme = 'classic' | 'midnight';
+export type AppTheme = 'classic' | 'midnight' | 'legacy';
 
 export const THEME_STORAGE_KEY = 'last_donkey_theme_v1';
 export const DEFAULT_THEME: AppTheme = 'classic';
-export const AVAILABLE_THEMES: readonly AppTheme[] = ['classic', 'midnight'] as const;
+export const AVAILABLE_THEMES: readonly AppTheme[] = ['classic', 'midnight', 'legacy'] as const;
 
 export interface ThemeMeta {
   id: AppTheme;
@@ -45,6 +49,15 @@ export const THEME_META: Record<AppTheme, ThemeMeta> = {
     canvasBg: '#11141B',
     badge: 'Dark',
   },
+  legacy: {
+    id: 'legacy',
+    name: 'Legacy',
+    tagline: 'Original Parchment & Wool Felt',
+    description: 'The original Last Donkey look: warm parchment, 3D terracotta buttons, and dark green felt.',
+    themeColor: '#FAF5ED',
+    canvasBg: '#FAF5ED',
+    badge: 'Original',
+  },
 };
 
 export interface ThemeStorageLike {
@@ -53,7 +66,9 @@ export interface ThemeStorageLike {
 }
 
 export function normalizeTheme(value: unknown): AppTheme {
-  return value === 'midnight' ? 'midnight' : 'classic';
+  if (value === 'midnight') return 'midnight';
+  if (value === 'legacy') return 'legacy';
+  return 'classic';
 }
 
 export function loadSavedTheme(storage?: ThemeStorageLike | null): AppTheme {

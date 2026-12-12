@@ -39,6 +39,7 @@ Record actual commits, test results and blockers in PROJECT_STATUS.md. Do not cl
 - [x] Implemented 1.5s bot play delay, 2s success trick visibility, 5s failed/cut trick visibility with red cutting-card highlight, cut/collector details, live countdown, and paused timers across practice, private, and public games (368/368 automated tests + live WebSocket timing check; manual mobile/desktop visual check recommended).
 - [x] Restored Fast (`400/850/1500ms`), Normal (`750/1350/2500ms`), and Relaxed (`1100/2100/3500ms`) game speeds via centralized `src/lib/gameTimings.ts` for Practice & Pass & Play, with synchronized Normal timings in Public/Private online rooms and speed-scaled animations.
 - [x] Extended host-only individual bot character selection with duplicate prevention and real-time WebSocket synchronization to Public and Private multiplayer room lobbies.
+- [x] Restored the original first theme of Last Donkey from GitHub commit `c22fe52e11f915d261dd2ec402fc5f91dad25de5` as the selectable **Legacy** theme with preview cards, local persistence, and full-screen wool-felt gameplay styling while preserving Classic (default) and Midnight (372/372 tests passing; manual visual check recommended as headless browser screenshots are unavailable in this container).
 
 
 

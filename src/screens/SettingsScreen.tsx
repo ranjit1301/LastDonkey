@@ -1,7 +1,8 @@
 import React from 'react';
-import { Palette, RotateCcw } from 'lucide-react';
+import { Check, Palette, RotateCcw } from 'lucide-react';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
+import { ThemePreviewArtwork } from '../components/ThemeSelectorModal';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -43,38 +44,72 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-5">
         <SkeuoPanel screws className="divide-y divide-[#E3D8C5] dark:divide-[#283144] overflow-hidden">
-          {/* Visual Theme (Classic / Midnight) */}
+          {/* Visual Theme (Classic / Midnight / Legacy) */}
           {onSelectTheme && (
-            <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-5 space-y-3.5">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA] flex items-center gap-2">
                   <Palette className="w-4 h-4 text-[#A47A2A] dark:text-[#F3933E]" aria-hidden="true" />
-                  Visual Theme
+                  Themes
                 </h2>
                 <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
-                  Switch between Classic cream-and-gold and Midnight dark metallic on this device.
+                  Switch between Classic, Midnight, and the original Legacy theme on this device.
                 </p>
               </div>
               <div
-                role="group"
+                role="radiogroup"
                 aria-label="Visual theme"
-                className="skeuo-segment-track inline-flex gap-1 p-1 rounded-xl self-start sm:self-auto"
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
               >
-                {AVAILABLE_THEMES.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={theme === id}
-                    onClick={() => onSelectTheme(id)}
-                    className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
-                      theme === id
-                        ? 'skeuo-segment-active-emerald'
-                        : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
-                    }`}
-                  >
-                    {THEME_META[id].name}
-                  </button>
-                ))}
+                {AVAILABLE_THEMES.map((id) => {
+                  const meta = THEME_META[id];
+                  const isSelected = theme === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      data-testid={`settings-theme-option-${id}`}
+                      onClick={() => onSelectTheme(id)}
+                      className={`text-left rounded-2xl p-2.5 transition-all cursor-pointer border-2 flex flex-col gap-2 ${
+                        isSelected
+                          ? id === 'legacy'
+                            ? 'skeuo-card-inset border-[#D95732] shadow-[0_0_0_2px_rgba(217,87,50,0.2)]'
+                            : 'skeuo-card-inset border-[#1E7A48] dark:border-[#F07C28] shadow-[0_0_0_2px_rgba(30,122,72,0.18)] dark:shadow-[0_0_0_2px_rgba(240,124,40,0.26)]'
+                          : 'skeuo-card-inset border-transparent hover:border-[#BFA988] dark:hover:border-[#46536E]'
+                      }`}
+                    >
+                      <ThemePreviewArtwork themeId={id} compact />
+                      <div className="flex items-start justify-between gap-2 px-0.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-display text-sm font-bold text-[#282119] dark:text-[#F2F5FA]">
+                              {meta.name}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[#E9DEC9] dark:bg-[#232B3B] text-[#6B5A45] dark:text-[#A6B4CA]">
+                              {meta.badge}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#635648] dark:text-[#9AA7BD] leading-snug">
+                            {meta.tagline}
+                          </p>
+                        </div>
+                        <span
+                          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                            isSelected
+                              ? id === 'legacy'
+                                ? 'bg-[#D95732] text-white'
+                                : 'bg-[#1E7A48] dark:bg-[#F07C28] text-white'
+                              : 'border border-[#C2B39C] dark:border-[#3D4961]'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-3 h-3 stroke-[2.8]" aria-hidden="true" />}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

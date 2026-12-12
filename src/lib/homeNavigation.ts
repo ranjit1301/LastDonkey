@@ -58,7 +58,7 @@ export const HOME_NAV_REGISTRY: readonly HomeNavItemConfig[] = [
     id: 'themes',
     shortLabel: 'Themes',
     menuLabel: 'Themes',
-    description: 'Classic & Midnight look',
+    description: 'Classic, Midnight & Legacy',
     icon: 'palette',
     tone: 'gold',
     enabled: true,

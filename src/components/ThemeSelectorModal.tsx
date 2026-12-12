@@ -1,21 +1,27 @@
 import React, { useEffect } from 'react';
-import { Check, Moon, Palette, Sun, X } from 'lucide-react';
+import { Check, History, Moon, Palette, Sun, X } from 'lucide-react';
 import { AVAILABLE_THEMES, THEME_META, type AppTheme } from '../lib/theme';
 import { SkeuoPanel } from './SkeuoUI';
 
-interface ThemePreviewArtworkProps {
+export interface ThemePreviewArtworkProps {
   themeId: AppTheme;
+  compact?: boolean;
 }
 
 /**
  * Rich miniature visual preview of each theme's real palette, lighting, buttons, and table baize.
  */
-const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({ themeId }) => {
+export const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({
+  themeId,
+  compact = false,
+}) => {
+  const heightClass = compact ? 'h-24' : 'h-32 sm:h-36';
+
   if (themeId === 'midnight') {
     return (
       <div
         aria-hidden="true"
-        className="relative h-32 sm:h-36 w-full rounded-xl overflow-hidden border border-[#323D52] bg-[#10141C] p-2.5 flex flex-col justify-between shadow-inner"
+        className={`relative ${heightClass} w-full rounded-xl overflow-hidden border border-[#323D52] bg-[#10141C] p-2.5 flex flex-col justify-between shadow-inner`}
         style={{
           backgroundImage:
             'radial-gradient(ellipse 68% 64% at 92% 10%, rgba(240, 122, 34, 0.34), transparent 72%), radial-gradient(ellipse 56% 52% at 8% 92%, rgba(212, 96, 22, 0.2), transparent 72%)',
@@ -36,16 +42,16 @@ const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({ themeId }) =>
         {/* Mini 2-column panels + felt preview */}
         <div className="grid grid-cols-2 gap-2 flex-1 mt-2">
           <div className="rounded-lg bg-[#171C27]/95 border border-[#2C3548] p-1.5 flex flex-col justify-between">
-            <div className="h-5 rounded-md bg-gradient-to-r from-[#145535] via-[#1E7C4C] to-[#114229] border border-[#35C57A]/80 shadow-[0_0_10px_rgba(46,204,113,0.3)] flex items-center px-1.5 gap-1">
+            <div className="h-4 sm:h-5 rounded-md bg-gradient-to-r from-[#145535] via-[#1E7C4C] to-[#114229] border border-[#35C57A]/80 shadow-[0_0_10px_rgba(46,204,113,0.3)] flex items-center px-1.5 gap-1">
               <span className="w-2 h-2 rounded-full bg-[#4ADE80]" />
               <span className="w-10 h-1.5 rounded-full bg-white/85" />
             </div>
-            <div className="h-4 rounded-md bg-gradient-to-r from-[#36251B] to-[#1D222E] border border-[#8A5A32]/75 flex items-center px-1.5">
+            <div className="h-3.5 sm:h-4 rounded-md bg-gradient-to-r from-[#36251B] to-[#1D222E] border border-[#8A5A32]/75 flex items-center px-1.5">
               <span className="w-11 h-1.5 rounded-full bg-[#E5E7EB]/70" />
             </div>
             <div className="flex items-center gap-1">
-              <span className="flex-1 h-3 rounded bg-[#0E1219] border border-[#2B3547]" />
-              <span className="w-7 h-3 rounded bg-gradient-to-b from-[#F58A34] to-[#D65915]" />
+              <span className="flex-1 h-2.5 sm:h-3 rounded bg-[#0E1219] border border-[#2B3547]" />
+              <span className="w-6 sm:w-7 h-2.5 sm:h-3 rounded bg-gradient-to-b from-[#F58A34] to-[#D65915]" />
             </div>
           </div>
 
@@ -58,7 +64,66 @@ const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({ themeId }) =>
                 ♥
               </span>
             </div>
-            <div className="w-14 h-1.5 rounded-full bg-[#34D399]/75" />
+            <div className="w-12 h-1.5 rounded-full bg-[#34D399]/75" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (themeId === 'legacy') {
+    return (
+      <div
+        aria-hidden="true"
+        className={`relative ${heightClass} w-full rounded-xl overflow-hidden border border-[#E2D6C4] bg-[#FAF5ED] p-2.5 flex flex-col justify-between shadow-inner`}
+      >
+        {/* Mini original parchment header bar */}
+        <div className="h-5 rounded-lg bg-[#F4ECE0] border border-[#E2D6C4] px-2 flex items-center justify-between">
+          <div className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#EFE6D8] border border-[#DDD1BE]" />
+            <span className="w-9 h-1.5 rounded-full bg-[#D95732]/85" />
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="w-8 h-2.5 rounded-full bg-[#D95732] shadow-[0_1.5px_0_#A83C1E]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#365B40]" />
+          </div>
+        </div>
+
+        {/* Mini original parchment CTA column + dark green wool-felt table */}
+        <div className="grid grid-cols-2 gap-2 flex-1 mt-2">
+          <div className="rounded-lg bg-[#F4ECE0] border border-[#E2D6C4] p-1.5 flex flex-col justify-between">
+            <div className="h-4 sm:h-5 rounded-full bg-[#D95732] shadow-[0_2px_0_#A83C1E] flex items-center px-1.5 gap-1">
+              <span className="w-2 h-2 rounded-full bg-white" />
+              <span className="w-10 h-1.5 rounded-full bg-white/95" />
+            </div>
+            <div className="h-3.5 sm:h-4 rounded-full bg-[#365B40] shadow-[0_2px_0_#233E2A] flex items-center px-1.5">
+              <span className="w-10 h-1.5 rounded-full bg-white/90" />
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="flex-1 h-2.5 sm:h-3 rounded bg-[#FAF5ED] border border-[#D8CBB8]" />
+              <span className="w-6 sm:w-7 h-2.5 sm:h-3 rounded bg-[#261E18]" />
+            </div>
+          </div>
+
+          <div
+            className="rounded-lg bg-[#1E5631] border border-[#14331E] p-1.5 flex flex-col items-center justify-between gap-1 shadow-inner"
+            style={{
+              backgroundImage:
+                'radial-gradient(ellipse 80% 70% at 50% 42%, rgba(45, 118, 67, 0.55) 0%, rgba(12, 41, 22, 0.82) 100%)',
+            }}
+          >
+            <div className="px-2 py-[1px] rounded-full bg-white text-[7px] font-bold text-[#1B1815] leading-tight shadow-xs">
+              Suit: ♠
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="w-5 h-6 rounded-[4px] bg-[#FCFAF6] border border-[#E5DEC9] shadow-sm flex items-center justify-center text-[9px] font-bold text-[#1B1815]">
+                ♠
+              </span>
+              <span className="w-5 h-6 rounded-[4px] bg-[#FCFAF6] border border-[#E5DEC9] shadow-sm flex items-center justify-center text-[9px] font-bold text-[#C81E1E]">
+                ♥
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-md bg-[#F0A500]" />
           </div>
         </div>
       </div>
@@ -68,7 +133,7 @@ const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({ themeId }) =>
   return (
     <div
       aria-hidden="true"
-      className="relative h-32 sm:h-36 w-full rounded-xl overflow-hidden border border-[#CFC0A7] bg-[#EFE7D8] p-2.5 flex flex-col justify-between shadow-inner"
+      className={`relative ${heightClass} w-full rounded-xl overflow-hidden border border-[#CFC0A7] bg-[#EFE7D8] p-2.5 flex flex-col justify-between shadow-inner`}
       style={{
         backgroundImage:
           'radial-gradient(ellipse 90% 80% at 50% 0%, rgba(255, 253, 247, 0.85), rgba(226, 215, 196, 0.45))',
@@ -89,16 +154,16 @@ const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({ themeId }) =>
       {/* Mini 2-column panels + felt preview */}
       <div className="grid grid-cols-2 gap-2 flex-1 mt-2">
         <div className="rounded-lg bg-[#FAF6EE] border border-[#D4C7B2] p-1.5 flex flex-col justify-between">
-          <div className="h-5 rounded-md bg-gradient-to-b from-[#318357] to-[#154A2E] border border-[#0E3822] flex items-center px-1.5 gap-1">
+          <div className="h-4 sm:h-5 rounded-md bg-gradient-to-b from-[#318357] to-[#154A2E] border border-[#0E3822] flex items-center px-1.5 gap-1">
             <span className="w-2 h-2 rounded-full bg-white/80" />
             <span className="w-10 h-1.5 rounded-full bg-white/85" />
           </div>
-          <div className="h-4 rounded-md bg-gradient-to-b from-[#FFFFFF] to-[#EEE5D5] border border-[#C8B9A0] flex items-center px-1.5">
+          <div className="h-3.5 sm:h-4 rounded-md bg-gradient-to-b from-[#FFFFFF] to-[#EEE5D5] border border-[#C8B9A0] flex items-center px-1.5">
             <span className="w-11 h-1.5 rounded-full bg-[#4A3F33]/55" />
           </div>
           <div className="flex items-center gap-1">
-            <span className="flex-1 h-3 rounded bg-[#EAE1D1] border border-[#C8B9A0]" />
-            <span className="w-7 h-3 rounded bg-gradient-to-b from-[#2E7E52] to-[#154A2E]" />
+            <span className="flex-1 h-2.5 sm:h-3 rounded bg-[#EAE1D1] border border-[#C8B9A0]" />
+            <span className="w-6 sm:w-7 h-2.5 sm:h-3 rounded bg-gradient-to-b from-[#2E7E52] to-[#154A2E]" />
           </div>
         </div>
 
@@ -111,7 +176,7 @@ const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({ themeId }) =>
               ♥
             </span>
           </div>
-          <div className="w-14 h-1.5 rounded-full bg-[#E8C87A]/85" />
+          <div className="w-12 h-1.5 rounded-full bg-[#E8C87A]/85" />
         </div>
       </div>
     </div>
@@ -155,7 +220,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
     >
       <SkeuoPanel
         screws
-        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto px-5 sm:px-6 pt-5 pb-6 space-y-4"
+        className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto px-5 sm:px-6 pt-5 pb-6 space-y-4"
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -189,7 +254,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
         <div
           role="radiogroup"
           aria-label="Application theme"
-          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-3"
         >
           {AVAILABLE_THEMES.map((themeId) => {
             const meta = THEME_META[themeId];
@@ -204,7 +269,9 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
                 onClick={() => onSelectTheme(themeId)}
                 className={`group text-left rounded-2xl p-3 transition-all cursor-pointer border-2 flex flex-col gap-2.5 ${
                   isSelected
-                    ? 'skeuo-card-inset border-[#1E7A48] dark:border-[#F07C28] shadow-[0_0_0_2px_rgba(30,122,72,0.2)] dark:shadow-[0_0_0_2px_rgba(240,124,40,0.28)]'
+                    ? themeId === 'legacy'
+                      ? 'skeuo-card-inset border-[#D95732] shadow-[0_0_0_2px_rgba(217,87,50,0.22)]'
+                      : 'skeuo-card-inset border-[#1E7A48] dark:border-[#F07C28] shadow-[0_0_0_2px_rgba(30,122,72,0.2)] dark:shadow-[0_0_0_2px_rgba(240,124,40,0.28)]'
                     : 'skeuo-card-inset border-transparent hover:border-[#BFA988] dark:hover:border-[#46536E]'
                 }`}
               >
@@ -212,9 +279,11 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
 
                 <div className="flex items-start justify-between gap-2 px-0.5">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       {themeId === 'midnight' ? (
                         <Moon className="w-3.5 h-3.5 text-[#D97724] dark:text-[#F5923E] shrink-0" aria-hidden="true" />
+                      ) : themeId === 'legacy' ? (
+                        <History className="w-3.5 h-3.5 text-[#D95732] dark:text-[#F5923E] shrink-0" aria-hidden="true" />
                       ) : (
                         <Sun className="w-3.5 h-3.5 text-[#A47A2A] dark:text-[#E5BE66] shrink-0" aria-hidden="true" />
                       )}
@@ -236,7 +305,9 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
                   <span
                     className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
                       isSelected
-                        ? 'bg-[#1E7A48] dark:bg-[#F07C28] text-white shadow-sm'
+                        ? themeId === 'legacy'
+                          ? 'bg-[#D95732] text-white shadow-sm'
+                          : 'bg-[#1E7A48] dark:bg-[#F07C28] text-white shadow-sm'
                         : 'border border-[#C2B39C] dark:border-[#3D4961] bg-transparent'
                     }`}
                   >

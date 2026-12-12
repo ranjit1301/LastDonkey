@@ -1682,6 +1682,585 @@ html.ld-boot-emerald body {
   outline-offset: 2px;
 }
 
+/* ============================================================================
+   LEGACY THEME — AUTHENTIC ORIGINAL LAST DONKEY STYLING
+   Recovered verbatim from commit c22fe52e11f915d261dd2ec402fc5f91dad25de5:
+   Warm cream parchment (#FAF5ED) · Sand panels (#F4ECE0 / #EFE6D8) ·
+   Tactile 3D terracotta (#D95732) & forest green (#365B40) buttons ·
+   Full-screen dark green wool-felt gameplay table (#1E5631) ·
+   Deep forest header rail (#1B4328 -> #14331E) · Warm amber turn banner (#F0A500)
+   ============================================================================ */
+
+[data-theme="legacy"] {
+  --skeuo-bg-base: #faf5ed;
+  --skeuo-bg-highlight: #faf5ed;
+  --skeuo-ivory-top: #f4ece0;
+  --skeuo-ivory-bottom: #efe6d8;
+  --skeuo-border: #e2d6c4;
+  --skeuo-border-strong: #d8cbb8;
+  --skeuo-ink: #261e18;
+  --skeuo-ink-muted: #6e6052;
+  --skeuo-ink-soft: #736456;
+  --skeuo-emerald-top: #3f6a4b;
+  --skeuo-emerald-mid: #365b40;
+  --skeuo-emerald-bot: #233e2a;
+  --skeuo-brass-hi: #f5c954;
+  --skeuo-brass-mid: #f0b429;
+  --skeuo-brass-lo: #e5b84b;
+  --skeuo-silver-hi: #f4ece0;
+  --skeuo-silver-mid: #efe6d8;
+  --skeuo-silver-lo: #ddd1be;
+}
+
+[data-theme="legacy"] ::selection {
+  background-color: rgba(220, 86, 42, 0.2);
+  color: #261e18;
+}
+
+/* Warm cream parchment canvas for Home, Lobby, Rules, Settings, and Results */
+[data-theme="legacy"] .cream-surface,
+[data-theme="legacy"] .skeuo-canvas {
+  background-color: #faf5ed;
+  background-image: none;
+  color: #261e18;
+}
+
+/* Original theme did not use metallic corner screws */
+[data-theme="legacy"] .skeuo-screw {
+  display: none;
+}
+
+/* Clean warm parchment top bar */
+[data-theme="legacy"] .skeuo-topbar {
+  background-color: #f4ece0;
+  background-image: none;
+  border: 1px solid #e2d6c4;
+  box-shadow: 0 1px 3px rgba(38, 30, 24, 0.06);
+}
+
+/* Flat warm sand cards & containers (from original Welcome/Lobby/Settings screens) */
+[data-theme="legacy"] .skeuo-panel {
+  background: #f4ece0;
+  border: 1px solid #e2d6c4;
+  box-shadow: 0 1px 3px rgba(38, 30, 24, 0.07);
+}
+
+[data-theme="legacy"] .skeuo-card-inset {
+  background: #efe6d8;
+  border: 1px solid #dfd3c1;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-input,
+[data-theme="legacy"] .skeuo-recessed {
+  background: #faf5ed;
+  border: 1px solid #d8cbb8;
+  box-shadow: none;
+  color: #261e18;
+}
+
+[data-theme="legacy"] .skeuo-input:focus {
+  border-color: #d95732;
+  background: #fffdf9;
+  box-shadow: 0 0 0 3px rgba(217, 87, 50, 0.16);
+}
+
+/* Original Tactile 3D Terracotta-Orange Primary CTAs (.btn-orange-3d verbatim) */
+[data-theme="legacy"] .btn-orange-3d,
+[data-theme="legacy"] .midnight-play-online,
+[data-theme="legacy"] .midnight-action-orange {
+  background: #d95732;
+  color: #ffffff;
+  border: 1px solid #c24a27;
+  box-shadow:
+    0 4px 0 #a83c1e,
+    0 8px 18px -6px rgba(168, 60, 30, 0.4);
+}
+
+[data-theme="legacy"] .btn-orange-3d:hover:not(:disabled),
+[data-theme="legacy"] .midnight-play-online:hover:not(:disabled),
+[data-theme="legacy"] .midnight-action-orange:hover:not(:disabled) {
+  background: #e3613b;
+  box-shadow:
+    0 4px 0 #a83c1e,
+    0 10px 20px -6px rgba(168, 60, 30, 0.44);
+}
+
+[data-theme="legacy"] .btn-orange-3d:active:not(:disabled),
+[data-theme="legacy"] .midnight-play-online:active:not(:disabled),
+[data-theme="legacy"] .midnight-action-orange:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #a83c1e;
+}
+
+/* Original Tactile 3D Forest-Green Secondary/Primary CTAs (.btn-forest-3d verbatim) */
+[data-theme="legacy"] .btn-forest-3d,
+[data-theme="legacy"] .skeuo-btn-emerald:not(.midnight-play-online):not(.midnight-action-orange),
+[data-theme="legacy"] .midnight-friends-btn {
+  background: #365b40;
+  color: #ffffff;
+  border: 1px solid #2b4a33;
+  box-shadow:
+    0 4px 0 #233e2a,
+    0 8px 18px -6px rgba(35, 62, 42, 0.38);
+}
+
+[data-theme="legacy"] .btn-forest-3d:hover:not(:disabled),
+[data-theme="legacy"] .skeuo-btn-emerald:not(.midnight-play-online):not(.midnight-action-orange):hover:not(:disabled),
+[data-theme="legacy"] .midnight-friends-btn:hover:not(:disabled) {
+  background: #3f6a4b;
+  box-shadow:
+    0 4px 0 #233e2a,
+    0 10px 20px -6px rgba(35, 62, 42, 0.42);
+}
+
+[data-theme="legacy"] .btn-forest-3d:active:not(:disabled),
+[data-theme="legacy"] .skeuo-btn-emerald:not(.midnight-play-online):not(.midnight-action-orange):active:not(:disabled),
+[data-theme="legacy"] .midnight-friends-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #233e2a;
+}
+
+/* Ensure Play with Friends text & icon remain high-contrast on forest-green button in Legacy */
+[data-theme="legacy"] .midnight-friends-btn,
+[data-theme="legacy"] .midnight-friends-btn * {
+  color: #ffffff;
+}
+[data-theme="legacy"] .midnight-friends-btn > div > span:first-child {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+[data-theme="legacy"] .midnight-friends-btn div.text-xs {
+  color: #d6e8dc;
+}
+
+/* Original Warm-Beige Flat Neutral Buttons */
+[data-theme="legacy"] .skeuo-btn-ivory,
+[data-theme="legacy"] .skeuo-btn-silver {
+  background: #efe6d8;
+  background-image: none;
+  color: #261e18;
+  border: 1px solid #ddd1be;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-btn-ivory:hover:not(:disabled),
+[data-theme="legacy"] .skeuo-btn-silver:hover:not(:disabled) {
+  background: #e7dccb;
+  border-color: #d4c4ad;
+  filter: none;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-btn-ivory:active:not(:disabled),
+[data-theme="legacy"] .skeuo-btn-silver:active:not(:disabled) {
+  transform: translateY(1px);
+  background: #e2d6c4;
+  box-shadow: none;
+}
+
+/* Original Warm Amber Accent Buttons & Home Ribbon */
+[data-theme="legacy"] .skeuo-btn-brass {
+  background: #f0b429;
+  background-image: none;
+  color: #261e18;
+  border: 1px solid #d99b14;
+  box-shadow: 0 2px 0 #b87f08;
+}
+
+[data-theme="legacy"] .skeuo-gold-ribbon {
+  background: #fff6e0;
+  border: 1px solid #e5b84b;
+  box-shadow: 0 2px 6px rgba(58, 43, 9, 0.1);
+}
+
+/* Original Segmented Controls (Settings & Public Room Filters — #E8DDCC track, #D95732 active) */
+[data-theme="legacy"] .skeuo-segment-track {
+  background: #e8ddcc;
+  border: 1px solid #ddd1be;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-segment-active {
+  background: #faf5ed;
+  color: #261e18;
+  border: 1px solid #d8cbb8;
+  box-shadow: 0 1px 2px rgba(38, 30, 24, 0.08);
+}
+
+[data-theme="legacy"] .skeuo-segment-active-emerald {
+  background: #d95732;
+  color: #ffffff;
+  border: 1px solid #c24a27;
+  box-shadow: none;
+}
+
+/* Original Avatar Frames, Badges & Counters */
+[data-theme="legacy"] .skeuo-enamel-badge {
+  background: #365b40;
+  color: #faf5ed;
+  border: 2px solid #e2d6c4;
+  box-shadow: 0 2px 6px rgba(38, 30, 24, 0.14);
+}
+
+[data-theme="legacy"] .skeuo-enamel-frame {
+  background: #e5b84b;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-enamel-frame-silver {
+  background: #ddd1be;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-odometer-tray {
+  background: #e8ddcc;
+  border: 1px solid #ddd1be;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-odometer-digit {
+  background: #faf5ed;
+  border: 1px solid #d8cbb8;
+  color: #261e18;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-odometer-digit::after {
+  background: rgba(216, 203, 184, 0.45);
+}
+
+/* ============================================================================
+   LEGACY GAMEPLAY TABLE — FULL-SCREEN RICH NATURAL DARK GREEN WOOL FELT
+   (Recovered verbatim from commit c22fe52e11f915d261dd2ec402fc5f91dad25de5)
+   ============================================================================ */
+
+/* Authentic wool-felt surface (used for Gameplay viewport and Results hero card) */
+[data-theme="legacy"] .felt-surface,
+[data-theme="legacy"] .skeuo-felt-surface,
+[data-theme="legacy"] [data-testid="card-table-viewport"],
+[data-theme="legacy"] .skeuo-table-well {
+  background-color: #1e5631;
+  background-image:
+    radial-gradient(
+      ellipse 80% 70% at 50% 42%,
+      rgba(45, 118, 67, 0.55) 0%,
+      rgba(28, 82, 46, 0.3) 58%,
+      rgba(12, 41, 22, 0.82) 100%
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.05) 0px,
+      rgba(0, 0, 0, 0.05) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+[data-theme="legacy"] .skeuo-table-well {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 25px -6px rgba(0, 0, 0, 0.32);
+}
+
+/* Seamless center playing zone inside full-screen wool-felt gameplay table */
+[data-theme="legacy"] [data-testid="card-table-viewport"] [data-testid="original-center-felt"] {
+  background: transparent;
+  background-image: none;
+  border: 1px solid rgba(245, 201, 84, 0.18);
+  box-shadow: none;
+}
+
+/* Deep forest navigation header bar (.walnut-rail verbatim) */
+[data-theme="legacy"] .walnut-rail {
+  background-color: #14331e;
+  background-image: linear-gradient(180deg, #1b4328 0%, #14331e 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.28);
+  color: #f5f2e8;
+}
+
+[data-theme="legacy"] .walnut-rail .skeuo-btn-silver,
+[data-theme="legacy"] .walnut-rail .skeuo-btn-ivory {
+  background: #13331e;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #d8e8dd;
+}
+
+[data-theme="legacy"] .walnut-rail .skeuo-btn-silver:hover:not(:disabled),
+[data-theme="legacy"] .walnut-rail .skeuo-btn-ivory:hover:not(:disabled) {
+  background: #214d2f;
+  color: #ffffff;
+}
+
+[data-theme="legacy"] .walnut-rail .skeuo-recessed {
+  background: #13331e;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f5f2e8;
+}
+
+[data-theme="legacy"] .walnut-rail .skeuo-recessed svg,
+[data-theme="legacy"] .walnut-rail .skeuo-btn-ivory svg {
+  color: #f0b429;
+}
+
+/* Crisp white Suit Pill on the felt table (verbatim from original CardTableScreen) */
+[data-theme="legacy"] [data-testid="original-center-felt"] .skeuo-emblem-plaque {
+  background: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  color: #1b1815;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.26);
+}
+
+/* Original Dark Green Opponent Seat Cards on Wool Felt */
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] {
+  background: rgba(23, 66, 38, 0.88);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  color: #ffffff;
+}
+
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id].active-turn-seat {
+  background: #26693d;
+  border-color: #f0b429;
+  box-shadow:
+    0 0 0 1px rgba(240, 180, 41, 0.6),
+    0 0 18px rgba(240, 180, 41, 0.35);
+}
+
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id].cutter-tile-glow {
+  background: linear-gradient(180deg, #5a1f16 0%, #3d140f 100%);
+  border-color: #f97316;
+  box-shadow:
+    0 0 0 2px rgba(249, 115, 22, 0.62),
+    0 0 18px rgba(239, 68, 68, 0.45);
+}
+
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id].collector-tile-glow {
+  background: linear-gradient(180deg, #4b3910 0%, #35270a 100%);
+  border-color: #f0b429;
+  box-shadow:
+    0 0 0 2px rgba(240, 180, 41, 0.62),
+    0 0 18px rgba(240, 180, 41, 0.42);
+}
+
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .font-display {
+  color: #ffffff;
+}
+
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .skeuo-recessed {
+  background: rgba(19, 51, 30, 0.85);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #cfe2d5;
+}
+
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .text-\[\#17683C\],
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .text-\[\#1E6B42\],
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .text-\[\#1B6B3F\] {
+  color: #a7f3d0;
+}
+
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .text-\[\#B4281B\] {
+  color: #fca5a5;
+}
+
+/* Prominent Warm Amber "Your Turn!" Banner (verbatim #F0A500 from original CardTableScreen) */
+[data-theme="legacy"] [data-testid="your-turn-banner"] {
+  background: #f0a500;
+  border-color: #d98e00;
+  color: #1d1508;
+  box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="legacy"] [data-testid="your-turn-banner"] .font-display,
+[data-theme="legacy"] [data-testid="your-turn-banner"] p,
+[data-theme="legacy"] [data-testid="your-turn-banner"] span {
+  color: #1d1508;
+}
+
+[data-theme="legacy"] [data-testid="your-turn-banner"] .turn-dot-pulse {
+  background-color: #1d1508;
+  box-shadow: 0 0 0 2px rgba(29, 21, 8, 0.22);
+}
+
+/* Other-Player Turn Banner on Wool Felt (#13361F/90 verbatim) */
+[data-theme="legacy"] [data-testid="other-turn-banner"] {
+  background: rgba(19, 54, 31, 0.9);
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #e5f2e9;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+
+[data-theme="legacy"] [data-testid="other-turn-banner"] .font-display {
+  color: #f5c954;
+}
+
+[data-theme="legacy"] [data-testid="other-turn-banner"] p,
+[data-theme="legacy"] [data-testid="other-turn-banner"] span.hidden {
+  color: #cfe2d5;
+}
+
+[data-theme="legacy"] [data-testid="other-turn-banner"] .turn-dot-pulse {
+  background-color: #f0b429;
+}
+
+/* Local Player Hand Tray on Dark Green Wool Felt */
+[data-theme="legacy"] [aria-label="Your hand"] [data-active-turn] {
+  background: rgba(19, 58, 34, 0.88);
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+[data-theme="legacy"] [aria-label="Your hand"] .turn-area-active {
+  background: rgba(19, 64, 36, 0.94);
+  border-color: rgba(245, 201, 84, 0.85);
+  box-shadow:
+    0 0 0 2px rgba(245, 201, 84, 0.25),
+    0 0 26px rgba(245, 190, 48, 0.36);
+}
+
+[data-theme="legacy"] [aria-label="Your hand"] .cutter-tile-glow {
+  background: linear-gradient(180deg, #5a1f16 0%, #3d140f 100%);
+  border-color: #f97316;
+}
+
+[data-theme="legacy"] [aria-label="Your hand"] .collector-tile-glow {
+  background: linear-gradient(180deg, #4b3910 0%, #35270a 100%);
+  border-color: #f0b429;
+}
+
+[data-theme="legacy"] [data-testid="local-player-footer"] .font-display {
+  color: #ffffff;
+}
+
+[data-theme="legacy"] [data-testid="local-player-footer"] .text-\[\#645748\],
+[data-theme="legacy"] [data-testid="local-player-footer"] .font-mono {
+  color: #c4dec9;
+}
+
+[data-theme="legacy"] [data-testid="local-player-footer"] .text-\[\#14683A\] {
+  color: #f5c954;
+}
+
+[data-theme="legacy"] [aria-label="Your hand"] [aria-label="Hand navigation controls"] .skeuo-btn-ivory,
+[data-theme="legacy"] [aria-label="Your hand"] .skeuo-btn-silver {
+  background: #13331e;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #e8f2eb;
+}
+
+[data-theme="legacy"] [aria-label="Your hand"] [aria-label="Hand navigation controls"] .skeuo-btn-ivory .text-\[\#1A1A1A\] {
+  color: #f5f2e8;
+}
+
+[data-theme="legacy"] [aria-label="Your hand"] [aria-label="Hand navigation controls"] .skeuo-btn-ivory .text-\[\#C62828\] {
+  color: #fca5a5;
+}
+
+[data-theme="legacy"] [aria-label="Your hand"] .skeuo-btn-brass {
+  background: #f0b429;
+  border-color: #d99b14;
+  color: #1d1508;
+  box-shadow: none;
+}
+
+/* Disabled Play button in Legacy hand footer (verbatim #6F5841/75 + #D8C5B0) */
+[data-theme="legacy"] [data-testid="local-player-footer"] button:disabled {
+  background: rgba(111, 88, 65, 0.78);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #d8c5b0;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] [data-testid="local-player-footer"] button:disabled > span {
+  background: rgba(255, 255, 255, 0.15);
+  color: #d8c5b0;
+}
+
+/* Hand Scroll Edge Fades matching dark green felt tray */
+[data-theme="legacy"] .hand-scroll-fade-left {
+  background-image: linear-gradient(to right, #133a22 0%, rgba(19, 58, 34, 0.78) 55%, transparent 100%);
+}
+
+[data-theme="legacy"] .hand-scroll-fade-right {
+  background-image: linear-gradient(to left, #133a22 0%, rgba(19, 58, 34, 0.78) 55%, transparent 100%);
+}
+
+/* Medium Assist Bar on Dark Green Wool Felt */
+[data-theme="legacy"] [aria-label="Remaining cards in play by suit"] .skeuo-panel {
+  background: rgba(19, 51, 30, 0.9);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #e8f2eb;
+}
+
+[data-theme="legacy"] [aria-label="Remaining cards in play by suit"] .skeuo-recessed {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+[data-theme="legacy"] [aria-label="Remaining cards in play by suit"] .text-\[\#645748\] {
+  color: #cfe2d5;
+}
+
+[data-theme="legacy"] [aria-label="Remaining cards in play by suit"] .text-\[\#1A1A1A\],
+[data-theme="legacy"] [aria-label="Remaining cards in play by suit"] .text-\[\#231D17\] {
+  color: #ffffff;
+}
+
+[data-theme="legacy"] [aria-label="Remaining cards in play by suit"] .text-\[\#C62828\] {
+  color: #fca5a5;
+}
+
+/* Original Crisp Ivory Playing Cards (.card-ivory verbatim) */
+[data-theme="legacy"] .card-ivory {
+  background: linear-gradient(160deg, #ffffff 0%, #fcfaf6 70%, #f5f0e6 100%);
+  box-shadow:
+    0 6px 16px -4px rgba(0, 0, 0, 0.36),
+    0 2px 5px -1px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Hand Scrollbar on Legacy dark green felt */
+[data-theme="legacy"] .hand-scrollbar {
+  scrollbar-color: rgba(245, 201, 84, 0.65) rgba(12, 41, 22, 0.55);
+}
+[data-theme="legacy"] .hand-scrollbar::-webkit-scrollbar-track {
+  background: rgba(12, 41, 22, 0.55);
+}
+[data-theme="legacy"] .hand-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(245, 201, 84, 0.65);
+}
+[data-theme="legacy"] .hand-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 201, 84, 0.85);
+}
+
+/* Original Focus Rings (#D95732 on parchment, #F5C954 on wool felt) */
+[data-theme="legacy"] button:focus-visible,
+[data-theme="legacy"] a:focus-visible,
+[data-theme="legacy"] input:focus-visible,
+[data-theme="legacy"] select:focus-visible,
+[data-theme="legacy"] [tabindex]:focus-visible {
+  outline: 2px solid #d95732;
+  outline-offset: 2px;
+}
+
+[data-theme="legacy"] [data-testid="card-table-viewport"] button:focus-visible,
+[data-theme="legacy"] [data-testid="card-table-viewport"] a:focus-visible,
+[data-theme="legacy"] [data-testid="card-table-viewport"] [tabindex]:focus-visible {
+  outline: 2px solid #f5c954;
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

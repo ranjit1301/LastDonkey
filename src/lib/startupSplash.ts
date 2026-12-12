@@ -194,7 +194,7 @@ export function hasActiveReconnectStoredSession(options?: {
 /**
  * Syncs the document boot class & mobile browser theme-color so cold launches
  * match the original #0C3724 emerald splash and transition cleanly into the
- * user's active theme (Classic ivory #EFE7D8 or Midnight charcoal #11141B).
+ * user's active theme (Classic #EFE7D8, Midnight #11141B, or Legacy #FAF5ED).
  */
 export function syncBootThemeColor(mode: 'splash' | 'home'): void {
   if (typeof document === 'undefined') return;
@@ -207,6 +207,10 @@ export function syncBootThemeColor(mode: 'splash' | 'home'): void {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
     const isMidnight = root.dataset.theme === 'midnight' || root.classList.contains('dark');
-    meta.setAttribute('content', mode === 'splash' ? '#0C3724' : isMidnight ? '#11141B' : '#EFE7D8');
+    const isLegacy = root.dataset.theme === 'legacy';
+    meta.setAttribute(
+      'content',
+      mode === 'splash' ? '#0C3724' : isMidnight ? '#11141B' : isLegacy ? '#FAF5ED' : '#EFE7D8'
+    );
   }
 }
