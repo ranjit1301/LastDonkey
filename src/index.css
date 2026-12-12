@@ -703,10 +703,11 @@ select:focus-visible,
 }
 
 .cutting-card-glow {
+  border-radius: 12px;
   box-shadow:
-    0 0 0 2.5px #ef4444,
-    0 0 18px 3px rgba(249, 115, 22, 0.72),
-    0 6px 14px rgba(153, 27, 27, 0.35);
+    0 0 0 3px #dc2626,
+    0 0 22px 4px rgba(239, 68, 68, 0.78),
+    0 8px 18px rgba(153, 27, 27, 0.44);
 }
 
 /* Collector player highlight (Warm Golden glow — clearly distinct from Red/Orange Cutter & Green Active Turn) */
@@ -868,8 +869,8 @@ select:focus-visible,
     opacity: 1;
   }
   100% {
-    transform: translateY(-14px) scale(0.92);
-    opacity: 0.72;
+    transform: translateY(-4px) scale(1);
+    opacity: 1;
   }
 }
 

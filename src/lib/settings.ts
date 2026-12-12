@@ -7,6 +7,11 @@ import {
   pickUniqueBotAvatar,
   pickUniqueCharacterAvatar,
 } from './botAvatars.ts';
+import {
+  BOT_PLAY_DELAY_MS,
+  TRICK_FAILED_DISPLAY_MS,
+  TRICK_SUCCESS_DISPLAY_MS,
+} from './trickLifecycle.ts';
 
 export type PlayTapMode = 'confirm' | 'single-tap';
 export type GameSpeed = 'relaxed' | 'normal' | 'fast';
@@ -87,26 +92,12 @@ export function saveSettings(settings: AppSettings): void {
   }
 }
 
-export function getBotDelayMs(speed: GameSpeed): number {
-  switch (speed) {
-    case 'relaxed':
-      return 1100;
-    case 'fast':
-      return 400;
-    default:
-      return 720;
-  }
+export function getBotDelayMs(_speed: GameSpeed): number {
+  return BOT_PLAY_DELAY_MS;
 }
 
-export function getTrickAutoAdvanceMs(speed: GameSpeed, isFailed = false): number {
-  switch (speed) {
-    case 'relaxed':
-      return isFailed ? 2900 : 2100;
-    case 'fast':
-      return isFailed ? 1250 : 850;
-    default:
-      return isFailed ? 1950 : 1350;
-  }
+export function getTrickAutoAdvanceMs(_speed: GameSpeed, isFailed = false): number {
+  return isFailed ? TRICK_FAILED_DISPLAY_MS : TRICK_SUCCESS_DISPLAY_MS;
 }
 
 export type LocalMode = 'bots' | 'pass-and-play';

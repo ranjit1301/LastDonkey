@@ -155,6 +155,10 @@ export interface ClientRoomState {
   pendingHostTransfer: PendingHostTransfer | null;
   turnTimerSeconds: TurnTimerSeconds;
   turnDeadlineAt: number | null;
+  /** Epoch ms when the current trick_result countdown completes (null outside trick_result) */
+  trickResolutionEndsAt?: number | null;
+  /** Authoritative duration (ms) of the current trick_result display window (2000ms success / 5000ms cut) */
+  trickResolutionDurationMs?: number | null;
   vacancyExpiresAt: number | null;
   seats: RoomSeat[];
   gameState: ClientGameStateView | null;

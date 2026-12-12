@@ -362,12 +362,21 @@ export const OvalTableArena: React.FC<OvalTableArenaProps> = ({
                         transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                         className="flex flex-col items-center gap-0.5 sm:gap-1"
                       >
-                        <PlayingCard
-                          card={tp.card}
-                          size={trickCardSize}
-                          highlighted={difficulty !== 'hard' && isHighest}
-                          className={isCrowdedTrick ? 'sm:w-14 sm:h-20' : ''}
-                        />
+                        <div
+                          data-cutting-card={isOffSuit ? 'true' : 'false'}
+                          className={
+                            isOffSuit
+                              ? 'rounded-xl border-2 border-[#DC2626] ring-2 ring-[#EF4444]/80 cutting-card-glow'
+                              : ''
+                          }
+                        >
+                          <PlayingCard
+                            card={tp.card}
+                            size={trickCardSize}
+                            highlighted={!isOffSuit && difficulty !== 'hard' && isHighest}
+                            className={isCrowdedTrick ? 'sm:w-14 sm:h-20' : ''}
+                          />
+                        </div>
                         <span
                           className={`text-[10px] sm:text-[11px] font-semibold text-white/95 ${trickLabelMaxW} truncate text-center leading-tight`}
                           title={owner?.name ?? 'Player'}
@@ -375,7 +384,7 @@ export const OvalTableArena: React.FC<OvalTableArenaProps> = ({
                           {owner?.name ?? 'Player'}
                         </span>
                         {isOffSuit && (
-                          <span className="text-[9px] sm:text-[10px] font-bold text-[#FCA5A5] leading-none">
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#DC2626] text-white text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide leading-none shadow-xs">
                             Cut!
                           </span>
                         )}

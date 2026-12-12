@@ -180,8 +180,8 @@ async function startServer() {
 
   app.use(express.json({ limit: '64kb' }));
 
-  // Liveness & readiness health check (never exposes room codes, tokens, or player data)
-  const handleHealth = (_req: express.Request, res: express.Response) => {
+  // Liveness & readiness health check (never exposes credentials, room codes, tokens, or player data)
+  const handleHealth = async (req: express.Request, res: express.Response) => {
     res.setHeader('Cache-Control', 'no-store');
     if (isShuttingDown) {
       res.status(503).json({
@@ -190,15 +190,35 @@ async function startServer() {
       });
       return;
     }
-    res.status(200).json({
-      ok: true,
-      status: 'healthy',
+    const includeDb = req.query.db === '1' || req.query.db === 'true';
+    if (!includeDb) {
+      res.status(200).json({
+        ok: true,
+        status: 'healthy',
+        uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000),
+        activeRooms: roomManager.getRoomCount(),
+      });
+      return;
+    }
+    const dbHealth = await db.verifySchemaHealth();
+    res.status(dbHealth.connected && dbHealth.schemaReady ? 200 : 503).json({
+      ok: dbHealth.connected && dbHealth.schemaReady,
+      status: dbHealth.connected && dbHealth.schemaReady ? 'healthy' : 'degraded',
       uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000),
       activeRooms: roomManager.getRoomCount(),
+      database: {
+        ...dbHealth,
+        deploymentId: serverOwnership.deploymentId,
+        legacyRecovery: serverOwnership.canSweepLegacyRows,
+      },
     });
   };
-  app.get('/healthz', handleHealth);
-  app.get('/api/health', handleHealth);
+  app.get('/healthz', (req, res) => {
+    void handleHealth(req, res);
+  });
+  app.get('/api/health', (req, res) => {
+    void handleHealth(req, res);
+  });
 
   // Android App Links (Digital Asset Links) verification for com.lastdonkey.game
   app.get('/.well-known/assetlinks.json', (_req, res) => {

@@ -21,9 +21,10 @@ import {
   type Suit,
 } from '../engine/index.ts';
 import { shouldPlayGameAnimations } from './gameAnimations.ts';
-import { DEFAULT_SETTINGS, getTrickAutoAdvanceMs } from './settings.ts';
+import { DEFAULT_SETTINGS, getBotDelayMs, getTrickAutoAdvanceMs } from './settings.ts';
 import { triggerRangVapasHaptic } from './audio.ts';
 import {
+  BOT_PLAY_DELAY_MS,
   buildTrickEventId,
   clearActiveTrickNotification,
   dismissTrickNotificationByToken,
@@ -34,7 +35,9 @@ import {
   INITIAL_TRICK_NOTIFICATION_STATE,
   reconcileTrickNotification,
   shouldAcceptRoomStateUpdate,
+  TRICK_FAILED_DISPLAY_MS,
   TRICK_NOTIFICATION_DURATION_MS,
+  TRICK_SUCCESS_DISPLAY_MS,
   TrickFeedbackGate,
 } from './trickLifecycle.ts';
 import { RoomManager, type InternalRoom } from '../server/roomManager.ts';
@@ -133,18 +136,21 @@ function makeSuccessOutcome(
 }
 
 describe('Trick Notification Lifecycle & Stuck Banner Root-Cause Guards', () => {
-  test('auto-dismiss duration constants match specification (2.5s notification, 2.0s visual effects, 600–800ms flight)', () => {
-    assert.equal(TRICK_NOTIFICATION_DURATION_MS, 2500);
-    assert.equal(FAILED_TRICK_EFFECT_DURATION_MS, 2000);
-    assert.ok(
-      FAILED_TRICK_TIMELINE_MS.flightDuration >= 600 &&
-        FAILED_TRICK_TIMELINE_MS.flightDuration <= 800
-    );
-    assert.equal(
-      FAILED_TRICK_TIMELINE_MS.gatherEnd + FAILED_TRICK_TIMELINE_MS.flightDuration,
-      FAILED_TRICK_TIMELINE_MS.flightEnd
-    );
-    assert.ok(FAILED_TRICK_TIMELINE_MS.flightEnd < FAILED_TRICK_TIMELINE_MS.effectEnd);
+  test('timing & visibility constants match specification (1.5s bot delay, 2s success trick, 5s failed/cut trick)', () => {
+    assert.equal(BOT_PLAY_DELAY_MS, 1500);
+    assert.equal(TRICK_SUCCESS_DISPLAY_MS, 2000);
+    assert.equal(TRICK_FAILED_DISPLAY_MS, 5000);
+    assert.equal(TRICK_NOTIFICATION_DURATION_MS, 2000);
+    assert.equal(FAILED_TRICK_EFFECT_DURATION_MS, 5000);
+    assert.equal(getBotDelayMs('fast'), 1500);
+    assert.equal(getBotDelayMs('normal'), 1500);
+    assert.equal(getBotDelayMs('relaxed'), 1500);
+    assert.equal(getTrickAutoAdvanceMs('fast', false), 2000);
+    assert.equal(getTrickAutoAdvanceMs('normal', false), 2000);
+    assert.equal(getTrickAutoAdvanceMs('fast', true), 5000);
+    assert.equal(getTrickAutoAdvanceMs('normal', true), 5000);
+    assert.ok(FAILED_TRICK_TIMELINE_MS.cutHighlightEnd < FAILED_TRICK_TIMELINE_MS.effectEnd);
+    assert.equal(FAILED_TRICK_TIMELINE_MS.effectEnd, 5000);
   });
 
   test('activates notification for failed & successful tricks with unique gameId+trickId and auto-dismisses by matching token', () => {
@@ -179,7 +185,7 @@ describe('Trick Notification Lifecycle & Stuck Banner Root-Cause Guards', () => 
     assert.ok(r1.state.active);
     assert.equal(r1.state.active.gameId, 'match-6p-1');
     assert.equal(r1.state.active.trickNumber, 14);
-    assert.equal(r1.state.active.durationMs, 2500);
+    assert.equal(r1.state.active.durationMs, 5000);
     assert.equal(r1.state.active.trickId, buildTrickEventId('match-6p-1', failedOutcome));
 
     // Re-render / duplicate snapshot for same trickId must NOT reactivate or reset timer
@@ -914,23 +920,18 @@ describe('Settings, Sound/Haptic Deduplication & Reduced-Motion Guards', () => {
 });
 
 describe('Targeted Audit Regressions (Items 1–7)', () => {
-  test('Item 1 & 6: failed trick impact lands before Fast auto-advance (1000ms < 1250ms) and keeps 600–800ms flight', () => {
+  test('Item 1 & 6: failed trick remains visible for full 5000ms and successful trick for 2000ms across all speeds', () => {
     const fastFailedAdvanceMs = getTrickAutoAdvanceMs('fast', true);
     const normalFailedAdvanceMs = getTrickAutoAdvanceMs('normal', true);
+    const successAdvanceMs = getTrickAutoAdvanceMs('normal', false);
 
-    assert.equal(fastFailedAdvanceMs, 1250);
-    assert.equal(FAILED_TRICK_TIMELINE_MS.flightEnd, 1000);
+    assert.equal(fastFailedAdvanceMs, 5000);
+    assert.equal(normalFailedAdvanceMs, 5000);
+    assert.equal(successAdvanceMs, 2000);
+    assert.equal(FAILED_TRICK_TIMELINE_MS.effectEnd, 5000);
     assert.ok(
-      FAILED_TRICK_TIMELINE_MS.flightDuration >= 600 &&
-        FAILED_TRICK_TIMELINE_MS.flightDuration <= 800
-    );
-    assert.ok(
-      FAILED_TRICK_TIMELINE_MS.flightEnd < fastFailedAdvanceMs,
-      'collect_impact (+N CARDS) must appear before Fast-speed auto-advance clears the trick'
-    );
-    assert.ok(
-      FAILED_TRICK_TIMELINE_MS.flightEnd < normalFailedAdvanceMs,
-      'collect_impact (+N CARDS) must appear well before Normal-speed auto-advance'
+      FAILED_TRICK_TIMELINE_MS.cutHighlightEnd < normalFailedAdvanceMs,
+      'cut highlight accent completes promptly while played cards remain visible for the full 5s countdown'
     );
   });
 
@@ -1236,6 +1237,87 @@ describe('Targeted Audit Regressions (Items 1–7)', () => {
         '6-player online room with Timer-Off disconnect must finish without freezing'
       );
       assert.equal(created.room.gameState?.phase, 'finished');
+    } finally {
+      manager.disposeAll();
+    }
+  });
+
+  test('RoomManager pauses player turn timers and bot actions during trick_result countdown and exposes trickResolutionEndsAt', async () => {
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+      },
+      {
+        cleanupIntervalMs: 0,
+        rng: createSeededRng(42),
+      }
+    );
+
+    try {
+      const created = manager.createRoom({
+        playerName: 'HostA',
+        capacity: 2,
+        visibility: 'public',
+        turnTimerSeconds: 30,
+        difficulty: 'easy',
+      });
+      assert.equal(created.ok, true);
+      if (!created.ok) return;
+
+      const joined = manager.joinRoom({
+        roomCode: created.room.roomCode,
+        playerName: 'GuestB',
+      });
+      assert.equal(joined.ok, true);
+      if (!joined.ok) return;
+
+      assert.equal(manager.startGame(created.room.roomCode, created.playerId).ok, true);
+      const room = created.room;
+      assert.ok(room.gameState);
+
+      // Force deterministic trick where player 0 leads A♠ and player 1 cuts with 7♥ (failed trick = 5000ms)
+      const p0 = room.gameState.players[0];
+      const p1 = room.gameState.players[1];
+      room.gameState = {
+        ...room.gameState,
+        phase: 'playing',
+        isFirstTurnOfGame: true,
+        currentTurnPlayerId: p0.id,
+        currentTrick: {
+          trickNumber: 1,
+          ledSuit: null,
+          plays: [],
+          expectedPlayerIds: [p0.id, p1.id],
+        },
+        players: [
+          { ...p0, hand: [card('spades', 14), card('clubs', 5)] },
+          { ...p1, hand: [card('hearts', 7), card('diamonds', 9)] },
+        ],
+      };
+
+      assert.equal(manager.playCardAction(room.roomCode, p0.id, 'spades-14').ok, true);
+      assert.equal(manager.playCardAction(room.roomCode, p1.id, 'hearts-7').ok, true);
+
+      assert.equal(room.gameState.phase, 'trick_result');
+      assert.equal(room.gameState.lastOutcome?.type, 'failed');
+      // Turn timer & bot timers MUST be paused/cleared during the 5s cut countdown
+      assert.equal(room.turnDeadlineAt, null);
+      assert.equal(room.turnTimer, undefined);
+      assert.equal(room.botTimer, undefined);
+      assert.equal(room.trickResolutionDurationMs, 5000);
+      assert.ok(typeof room.trickResolutionEndsAt === 'number' && room.trickResolutionEndsAt > Date.now());
+
+      // Client view exposes synchronized trickResolutionEndsAt and trickResolutionDurationMs
+      const view = manager.buildClientView(room, p0.id);
+      assert.equal(view.turnDeadlineAt, null);
+      assert.equal(view.trickResolutionDurationMs, 5000);
+      assert.equal(view.trickResolutionEndsAt, room.trickResolutionEndsAt);
+
+      // Playing a card during the trick_result countdown MUST be rejected cleanly
+      const blockedPlay = manager.playCardAction(room.roomCode, p0.id, 'clubs-5');
+      assert.equal(blockedPlay.ok, false);
     } finally {
       manager.disposeAll();
     }

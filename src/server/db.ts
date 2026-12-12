@@ -9,11 +9,24 @@ export interface DatabaseConfig {
   authToken?: string;
 }
 
+export interface DbSchemaHealth {
+  connected: boolean;
+  dialect: string;
+  isRemote: boolean;
+  schemaReady: boolean;
+  tablesCount: number;
+  missingTables: string[];
+  indexesCount: number;
+  missingIndexes: string[];
+  migrationsComplete: boolean;
+}
+
 export interface LastDonkeyDb {
   readonly client: Client;
   readonly isRemote: boolean;
   readonly dialectLabel: string;
   init: () => Promise<void>;
+  verifySchemaHealth: () => Promise<DbSchemaHealth>;
   execute: (sql: string, args?: InArgs) => Promise<ResultSet>;
   batchWrite: (statements: InStatement[]) => Promise<ResultSet[]>;
   close: () => void;
@@ -314,6 +327,90 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     ]);
   };
 
+  const EXPECTED_TABLES = [
+    'players',
+    'matches',
+    'match_participants',
+    'auth_sessions',
+    'verification_challenges',
+    'ranking_point_transactions',
+    'leaderboard_stats',
+  ] as const;
+
+  const EXPECTED_INDEXES = [
+    'idx_players_recovery_hash',
+    'idx_matches_status_updated',
+    'idx_participants_profile',
+    'idx_auth_sessions_player',
+    'idx_verification_lookup',
+    'idx_ranking_tx_player',
+    'idx_ranking_tx_match',
+    'idx_leaderboard_rank_lookup',
+    'idx_matches_owner_lease',
+    'idx_players_verified_email',
+    'idx_players_verified_phone',
+    'idx_players_auth_subject',
+  ] as const;
+
+  const verifySchemaHealth = async (): Promise<DbSchemaHealth> => {
+    try {
+      await execute('SELECT 1 AS ok');
+      const [tablesRes, indexesRes, matchesInfo, playersInfo] = await Promise.all([
+        execute(`SELECT name FROM sqlite_master WHERE type = 'table'`),
+        execute(`SELECT name FROM sqlite_master WHERE type = 'index'`),
+        execute(`PRAGMA table_info(matches)`),
+        execute(`PRAGMA table_info(players)`),
+      ]);
+
+      const tableNames = new Set(
+        tablesRes.rows.map((r) => String((r as Record<string, unknown>).name ?? ''))
+      );
+      const indexNames = new Set(
+        indexesRes.rows.map((r) => String((r as Record<string, unknown>).name ?? ''))
+      );
+      const matchCols = new Set(
+        matchesInfo.rows.map((r) => String((r as Record<string, unknown>).name ?? ''))
+      );
+      const playerCols = new Set(
+        playersInfo.rows.map((r) => String((r as Record<string, unknown>).name ?? ''))
+      );
+
+      const missingTables = EXPECTED_TABLES.filter((t) => !tableNames.has(t));
+      const missingIndexes = EXPECTED_INDEXES.filter((idx) => !indexNames.has(idx));
+      const migrationsComplete =
+        MATCHES_MIGRATION_COLUMNS.every((c) => matchCols.has(c.name)) &&
+        PLAYERS_MIGRATION_COLUMNS.every((c) => playerCols.has(c.name));
+
+      const tablesCount = EXPECTED_TABLES.length - missingTables.length;
+      const indexesCount = EXPECTED_INDEXES.length - missingIndexes.length;
+
+      return {
+        connected: true,
+        dialect: dialectLabel,
+        isRemote,
+        schemaReady:
+          missingTables.length === 0 && missingIndexes.length === 0 && migrationsComplete,
+        tablesCount,
+        missingTables,
+        indexesCount,
+        missingIndexes,
+        migrationsComplete,
+      };
+    } catch {
+      return {
+        connected: false,
+        dialect: dialectLabel,
+        isRemote,
+        schemaReady: false,
+        tablesCount: 0,
+        missingTables: [...EXPECTED_TABLES],
+        indexesCount: 0,
+        missingIndexes: [...EXPECTED_INDEXES],
+        migrationsComplete: false,
+      };
+    }
+  };
+
   const close = (): void => {
     try {
       client.close();
@@ -327,6 +424,7 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     isRemote,
     dialectLabel,
     init,
+    verifySchemaHealth,
     execute,
     batchWrite,
     close,

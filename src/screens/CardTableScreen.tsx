@@ -66,6 +66,7 @@ import {
   dismissTrickNotificationByToken,
   extractFailedTrickSnapshot,
   FAILED_TRICK_TIMELINE_MS,
+  getTrickDisplayDurationMs,
   INITIAL_TRICK_NOTIFICATION_STATE,
   reconcileTrickNotification,
   TRICK_NOTIFICATION_DURATION_MS,
@@ -142,6 +143,7 @@ interface CardTableScreenProps {
   onRetryReconnect?: () => void;
   onReturnHome?: () => void;
   trickNotificationDurationMs: number;
+  trickResolutionEndsAt?: number | null;
   onPlayCard: (playerId: string, cardId: string) => void;
   onLocalMissedTurn?: (playerId: string) => void;
   onLocalTurnDeadlineChange?: (deadlineAt: number | null) => void;
@@ -183,6 +185,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   onRetryReconnect,
   onReturnHome,
   trickNotificationDurationMs,
+  trickResolutionEndsAt = null,
   onPlayCard,
   onLocalMissedTurn,
   onLocalTurnDeadlineChange,
@@ -718,6 +721,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   // - Immediately removes any prior trick notification the moment a new trick starts, game finishes, or match restarts
   // - Rejects delayed/duplicate/outdated trick outcomes and suppresses replay on reconnect
   useEffect(() => {
+    const resolvedOutcomeDurationMs =
+      isOnline && typeof onlineRoom?.trickResolutionDurationMs === 'number'
+        ? onlineRoom.trickResolutionDurationMs
+        : lastOutcomeRef.current
+          ? getTrickDisplayDurationMs(lastOutcomeRef.current.type === 'failed')
+          : trickNotificationDurationMs || TRICK_NOTIFICATION_DURATION_MS;
+
     const result = reconcileTrickNotification(notificationStateRef.current, {
       gameId: effectiveGameId,
       gameState: {
@@ -727,7 +737,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       },
       nowMs: Date.now(),
       suppressReplay: suppressTrickReplay,
-      durationMs: trickNotificationDurationMs || TRICK_NOTIFICATION_DURATION_MS,
+      durationMs: resolvedOutcomeDurationMs,
     });
 
     notificationStateRef.current = result.state;
@@ -758,6 +768,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     gameState.phase,
     gameState.currentTrick.trickNumber,
     gameState.currentTrick.plays.length,
+    isOnline,
+    onlineRoom?.trickResolutionDurationMs,
     lastOutcomeSignature,
     suppressTrickReplay,
     trickNotificationDurationMs,
@@ -830,9 +842,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     clearFailedVisualTimers();
     setActiveFailedSnapshot(snapshot);
 
-    // Reduced motion / Animations disabled: keep clear non-animated cutter & collector highlights without flight
+    // Keep all played cards visible on the table throughout the full 5-second cut countdown.
+    // Brief initial cut highlight pulse transitions to sustained collector "+N" impact indicator.
+    setFailedTrajectories([]);
+
     if (!animationsActive) {
-      setFailedTrajectories([]);
       setFailedVisualStage('collect_impact');
       const tClear = window.setTimeout(() => {
         resetFailedVisuals();
@@ -841,85 +855,17 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       return;
     }
 
-    // Measure live DOM positions for ONLY the cards played in this failed trick -> collector's avatar/profile tile
-    const measureTrajectories = (): FlyingCardTrajectory[] => {
-      const avatarTargetEl =
-        document.querySelector<HTMLElement>(
-          `[data-player-avatar-target="${CSS.escape(snapshot.collectorId)}"]`
-        ) ??
-        document.querySelector<HTMLElement>(
-          `[data-player-seat-id="${CSS.escape(snapshot.collectorId)}"]`
-        );
-      const targetRect = avatarTargetEl?.getBoundingClientRect();
-      const endX = targetRect ? targetRect.left + targetRect.width / 2 : window.innerWidth / 2;
-      const endY = targetRect
-        ? targetRect.top + targetRect.height / 2
-        : snapshot.collectorId === perspectivePlayer.id
-          ? window.innerHeight - 64
-          : 76;
-
-      const feltEl = document.querySelector<HTMLElement>('[data-testid="original-center-felt"]');
-      const feltRect = feltEl?.getBoundingClientRect();
-      const centerX = feltRect ? feltRect.left + feltRect.width / 2 : window.innerWidth / 2;
-      const centerY = feltRect ? feltRect.top + feltRect.height * 0.48 : window.innerHeight * 0.44;
-
-      const count = snapshot.plays.length;
-      return snapshot.plays.map((play, idx) => {
-        const cardEl = document.querySelector<HTMLElement>(
-          `[data-trick-card-id="${CSS.escape(play.card.id)}"]`
-        );
-        const cardRect = cardEl?.getBoundingClientRect();
-        const spreadOffset = idx - (count - 1) / 2;
-        const startX = cardRect ? cardRect.left + cardRect.width / 2 : centerX + spreadOffset * 46;
-        const startY = cardRect ? cardRect.top + cardRect.height / 2 : centerY;
-
-        const gatherX = centerX + spreadOffset * 12;
-        const gatherY = centerY - 2 + Math.abs(spreadOffset) * 2;
-        const lateralArc = spreadOffset * 20 + (endY > gatherY ? 18 : -18);
-        const midX = (gatherX + endX) / 2 + lateralArc;
-        const midY = (gatherY + endY) / 2 - 22;
-
-        return {
-          card: play.card,
-          isCuttingCard: play.card.id === snapshot.cuttingCard.id,
-          startX,
-          startY,
-          gatherX,
-          gatherY,
-          midX,
-          midY,
-          endX,
-          endY,
-          rotateGather: spreadOffset * 5,
-          rotateMid: (idx % 2 === 0 ? -1 : 1) * (9 + (idx % 3) * 3),
-          rotateEnd: (idx % 2 === 0 ? 1 : -1) * 12,
-          delaySec: Math.min(idx * 0.035, 0.16),
-        };
-      });
-    };
-
     setFailedVisualStage('cut_highlight');
-    setFailedTrajectories([]);
-
-    const tGather = window.setTimeout(() => {
-      setFailedTrajectories(measureTrajectories());
-      setFailedVisualStage('gather');
-    }, FAILED_TRICK_TIMELINE_MS.cutHighlightEnd);
-
-    const tFly = window.setTimeout(() => {
-      setFailedVisualStage('fly');
-    }, FAILED_TRICK_TIMELINE_MS.gatherEnd);
 
     const tImpact = window.setTimeout(() => {
       setFailedVisualStage('collect_impact');
-      setFailedTrajectories([]);
-    }, FAILED_TRICK_TIMELINE_MS.flightEnd);
+    }, FAILED_TRICK_TIMELINE_MS.cutHighlightEnd);
 
     const tClear = window.setTimeout(() => {
       resetFailedVisuals();
     }, FAILED_TRICK_TIMELINE_MS.effectEnd);
 
-    failedVisualTimersRef.current = [tGather, tFly, tImpact, tClear];
+    failedVisualTimersRef.current = [tImpact, tClear];
   }, [
     effectiveGameId,
     gameState.phase,
@@ -1104,11 +1050,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     activeFailedSnapshot !== null &&
     failedVisualStage === 'cut_highlight';
 
-  const isFailedCardsHiddenInFlight =
-    animationsActive &&
-    activeFailedSnapshot !== null &&
-    failedTrajectories.length > 0 &&
-    (failedVisualStage === 'gather' || failedVisualStage === 'fly');
+  // All played cards must stay visible on the table until the trick countdown finishes
+  const isFailedCardsHiddenInFlight = false;
 
   // Synchronized Rang Vapas cutter facial animation (identical across all multiplayer clients)
   const activeRangVapasReaction = useMemo(() => {
@@ -1615,10 +1558,17 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 gameState.currentTrick.plays.map((play) => {
                   const owner = players.find((p) => p.id === play.playerId);
                   const isHighest = highestLedPlay?.card.id === play.card.id;
+                  const authoritativeCuttingCardId =
+                    gameState.phase === 'trick_result' && gameState.lastOutcome?.type === 'failed'
+                      ? gameState.lastOutcome.offSuitPlay.card.id
+                      : activeFailedSnapshot?.cuttingCard.id ?? null;
                   const isOffSuitCut =
-                    activeFailedSnapshot !== null &&
-                    activeFailedSnapshot.cuttingCard.id === play.card.id;
-                  const isFailedCard = activeFailedSnapshot !== null;
+                    authoritativeCuttingCardId !== null &&
+                    authoritativeCuttingCardId === play.card.id;
+                  const isFailedCard =
+                    (gameState.phase === 'trick_result' &&
+                      gameState.lastOutcome?.type === 'failed') ||
+                    activeFailedSnapshot !== null;
 
                   return (
                     <motion.div
@@ -1641,14 +1591,22 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       }`}
                     >
                       <div
-                        className={`rounded-xl transition-shadow ${
+                        className={`relative rounded-xl transition-shadow ${
                           isOffSuitCut
-                            ? 'cutting-card-glow'
+                            ? 'border-[3px] border-[#DC2626] dark:border-[#EF4444] cutting-card-glow'
                             : isFailedCard
                               ? 'ring-2 ring-[#F5B731]/90 shadow-[0_0_14px_rgba(245,183,49,0.5)]'
                               : 'midnight-table-card-glow'
                         }`}
                       >
+                        {isOffSuitCut && (
+                          <span
+                            data-testid="cutting-card-badge"
+                            className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 px-1.5 py-[1px] rounded-full bg-[#DC2626] text-white text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider leading-tight shadow-sm whitespace-nowrap"
+                          >
+                            CUT
+                          </span>
+                        )}
                         <PlayingCard
                           card={play.card}
                           size={mobileLayout.playedCardSize}
@@ -1660,7 +1618,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           mobileLayout.playedCardSize === 'xs'
                             ? 'text-[10px] sm:text-xs max-w-[54px] sm:max-w-[96px]'
                             : 'text-[11px] sm:text-xs max-w-[74px] sm:max-w-[96px]'
-                        } px-1.5 py-[2px] rounded-md bg-[#0E311E]/62 dark:bg-[#111922]/80 border border-white/10 dark:border-[#37485E]/55 font-semibold text-[#F1FAF4] truncate text-center leading-tight`}
+                        } px-1.5 py-[2px] rounded-md ${
+                          isOffSuitCut
+                            ? 'bg-[#991B1B]/90 border border-[#FCA5A5]/65 text-white'
+                            : 'bg-[#0E311E]/62 dark:bg-[#111922]/80 border border-white/10 dark:border-[#37485E]/55 text-[#F1FAF4]'
+                        } font-semibold truncate text-center leading-tight`}
                         title={owner?.name ?? 'Player'}
                       >
                         {owner?.name ?? 'Player'}
@@ -1681,6 +1643,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   players={players}
                   autoAdvance={isOnline ? true : settings.autoAdvanceTricks}
                   durationMs={activeTrickNotification.durationMs}
+                  resolutionEndsAt={trickResolutionEndsAt}
                   isServerControlled={isOnline}
                   animated={animationsActive}
                   onContinue={isOnline ? undefined : handleContinueTrick}

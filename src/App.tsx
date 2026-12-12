@@ -20,6 +20,7 @@ import {
 import { executeLocalVoluntaryExit } from './lib/localExit';
 import {
   buildTrickEventId,
+  getTrickDisplayDurationMs,
   shouldAcceptRoomStateUpdate,
   TRICK_NOTIFICATION_DURATION_MS,
   TrickFeedbackGate,
@@ -212,6 +213,7 @@ export default function App() {
     };
   });
   const [localGame, setLocalGame] = useState<GameState | null>(null);
+  const [localTrickResolutionEndsAt, setLocalTrickResolutionEndsAt] = useState<number | null>(null);
   const [practiceEndedEarly, setPracticeEndedEarly] = useState(false);
 
   // Guest-first Player Profile, Registered Account & Game History state
@@ -1002,6 +1004,7 @@ export default function App() {
   );
 
   const handleLocalContinueTrick = useCallback(() => {
+    setLocalTrickResolutionEndsAt(null);
     setLocalGame((prev) => {
       if (!prev || prev.phase !== 'trick_result') return prev;
       return continueAfterTrick(prev);
@@ -1051,28 +1054,37 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [onlineRoom, screen, localGame, localGameId, settings.gameSpeed]);
 
-  // Local auto-advance after trick banner
+  // Local auto-advance after trick countdown (2s for successful tricks, 5s for cut/failed tricks)
   const localTrickDurationMs = getTrickAutoAdvanceMs(
     settings.gameSpeed,
     localGame?.lastOutcome?.type === 'failed'
   );
+  const localTrickNumber = localGame?.currentTrick.trickNumber ?? 0;
+  const localGamePhase = localGame?.phase ?? null;
 
   useEffect(() => {
     if (
       onlineRoom ||
       screen !== 'table' ||
-      !localGame ||
-      localGame.phase !== 'trick_result' ||
+      localGamePhase !== 'trick_result' ||
       !settings.autoAdvanceTricks
     ) {
+      setLocalTrickResolutionEndsAt(null);
       return;
     }
+    const endsAt = Date.now() + localTrickDurationMs;
+    setLocalTrickResolutionEndsAt(endsAt);
     const timer = window.setTimeout(handleLocalContinueTrick, localTrickDurationMs);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      setLocalTrickResolutionEndsAt(null);
+    };
   }, [
     onlineRoom,
     screen,
-    localGame,
+    localGameId,
+    localGamePhase,
+    localTrickNumber,
     settings.autoAdvanceTricks,
     localTrickDurationMs,
     handleLocalContinueTrick,
@@ -1799,7 +1811,17 @@ export default function App() {
               connectionInfo={connectionInfo}
               onRetryReconnect={handleRetryReconnect}
               onReturnHome={handleReturnHomeFromDisconnect}
-              trickNotificationDurationMs={TRICK_NOTIFICATION_DURATION_MS}
+              trickNotificationDurationMs={
+                onlineRoom?.trickResolutionDurationMs ??
+                (activeGameState.lastOutcome
+                  ? getTrickDisplayDurationMs(activeGameState.lastOutcome.type === 'failed')
+                  : TRICK_NOTIFICATION_DURATION_MS)
+              }
+              trickResolutionEndsAt={
+                onlineRoom
+                  ? (onlineRoom.trickResolutionEndsAt ?? null)
+                  : localTrickResolutionEndsAt
+              }
               onPlayCard={(playerId, cardId) => {
                 if (onlineRoom) {
                   mpClientRef.current?.send({ type: 'play_card', cardId });

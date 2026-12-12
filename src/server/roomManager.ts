@@ -23,6 +23,11 @@ import {
 } from '../lib/botAvatars.ts';
 import { DEFAULT_TURN_TIMER_SECONDS, type TurnTimerSeconds } from '../lib/settings.ts';
 import { cloneTrickOutcome } from '../lib/trickHistory.ts';
+import {
+  BOT_PLAY_DELAY_MS,
+  TRICK_FAILED_DISPLAY_MS,
+  TRICK_SUCCESS_DISPLAY_MS,
+} from '../lib/trickLifecycle.ts';
 import { derivePlayerExpressionStates } from '../lib/facialExpressions.ts';
 import { EMOJI_COOLDOWN_MS, isValidTableEmojiId } from '../lib/tableEmojis.ts';
 import type {
@@ -83,6 +88,8 @@ export interface InternalRoom {
   pendingHostTransfer: PendingHostTransfer | null;
   turnTimerSeconds: TurnTimerSeconds;
   turnDeadlineAt: number | null;
+  trickResolutionEndsAt: number | null;
+  trickResolutionDurationMs: number | null;
   vacancyExpiresAt: number | null;
   hostGraceExpiresAt: number | null;
   seats: RoomSeat[];
@@ -142,9 +149,9 @@ export interface RoomEventSink {
 export interface RoomManagerOptions {
   publicVacancyTimeoutMs?: number; // Default: 120_000 (2 minutes per Section 18)
   rematchTimeoutMs?: number; // Default: 30_000 (30 seconds per Section 20)
-  botDelayMs?: number; // Default: 750ms
-  trickSuccessDelayMs?: number; // Default: 1500ms
-  trickFailDelayMs?: number; // Default: 2100ms
+  botDelayMs?: number; // Default: 1500ms
+  trickSuccessDelayMs?: number; // Default: 2000ms
+  trickFailDelayMs?: number; // Default: 5000ms
   aiAutoStartDelayMs?: number; // Default: 1200ms
   waitingHostDisconnectGraceMs?: number; // Default: 20_000ms (20s waiting-lobby grace before AI Room Host takeover)
   disconnectedFallbackTimerSeconds?: number; // Default: 15s fallback when turnTimerSeconds === 0
@@ -170,9 +177,9 @@ export class RoomManager {
     this.opts = {
       publicVacancyTimeoutMs: options.publicVacancyTimeoutMs ?? 120_000,
       rematchTimeoutMs: options.rematchTimeoutMs ?? 30_000,
-      botDelayMs: options.botDelayMs ?? 750,
-      trickSuccessDelayMs: options.trickSuccessDelayMs ?? 1500,
-      trickFailDelayMs: options.trickFailDelayMs ?? 2100,
+      botDelayMs: options.botDelayMs ?? BOT_PLAY_DELAY_MS,
+      trickSuccessDelayMs: options.trickSuccessDelayMs ?? TRICK_SUCCESS_DISPLAY_MS,
+      trickFailDelayMs: options.trickFailDelayMs ?? TRICK_FAILED_DISPLAY_MS,
       aiAutoStartDelayMs: options.aiAutoStartDelayMs ?? 1200,
       waitingHostDisconnectGraceMs:
         options.waitingHostDisconnectGraceMs ?? DEFAULT_WAITING_HOST_DISCONNECT_GRACE_MS,
@@ -243,6 +250,9 @@ export class RoomManager {
     room.rematchTimer = undefined;
     room.aiStartTimer = undefined;
     room.hostGraceTimer = undefined;
+    room.turnDeadlineAt = null;
+    room.trickResolutionEndsAt = null;
+    room.trickResolutionDurationMs = null;
     room.hostGraceExpiresAt = null;
   }
 
@@ -617,6 +627,8 @@ export class RoomManager {
       pendingHostTransfer: room.pendingHostTransfer,
       turnTimerSeconds: room.turnTimerSeconds,
       turnDeadlineAt: room.turnDeadlineAt,
+      trickResolutionEndsAt: room.trickResolutionEndsAt,
+      trickResolutionDurationMs: room.trickResolutionDurationMs,
       vacancyExpiresAt: room.vacancyExpiresAt,
       hostGraceExpiresAt: room.hostGraceExpiresAt,
       seats: room.seats.map((s) => ({
@@ -724,6 +736,8 @@ export class RoomManager {
       pendingHostTransfer: null,
       turnTimerSeconds,
       turnDeadlineAt: null,
+      trickResolutionEndsAt: null,
+      trickResolutionDurationMs: null,
       vacancyExpiresAt: null,
       hostGraceExpiresAt: null,
       seats: [seat],
@@ -2092,6 +2106,9 @@ export class RoomManager {
     if (room.removedPlayerIds.has(playerId)) {
       return { ok: false, error: 'You were removed from this game after 3 missed turns.' };
     }
+    if (room.gameState.phase !== 'playing') {
+      return { ok: false, error: 'Please wait until the current trick finishes.' };
+    }
 
     const res = playCard(room.gameState, playerId, cardId, { isAutoPlay: false });
     if (!res.ok) return res;
@@ -2475,6 +2492,8 @@ export class RoomManager {
     room.botTimer = undefined;
     room.trickTimer = undefined;
     room.turnDeadlineAt = null;
+    room.trickResolutionEndsAt = null;
+    room.trickResolutionDurationMs = null;
   }
 
   private handlePostStateTransition(room: InternalRoom): void {
@@ -2498,8 +2517,43 @@ export class RoomManager {
       return;
     }
 
+    if (room.gameState.phase === 'trick_result') {
+      this.clearTurnAndBotTimers(room);
+      const isFailed = room.gameState.lastOutcome?.type === 'failed';
+      const delay = isFailed ? this.opts.trickFailDelayMs : this.opts.trickSuccessDelayMs;
+      room.trickResolutionDurationMs = delay;
+      room.trickResolutionEndsAt = Date.now() + delay;
+      this.sink.onRoomUpdated(room);
+      this.scheduleTrickResolutionTimer(room, delay);
+      return;
+    }
+
     this.sink.onRoomUpdated(room);
     this.scheduleNextServerStep(room);
+  }
+
+  private scheduleTrickResolutionTimer(room: InternalRoom, delay: number): void {
+    if (!room.gameState || room.status !== 'playing' || room.gameState.phase !== 'trick_result') {
+      return;
+    }
+    const expectedMatchId = room.matchId;
+    const expectedTrickNumber = room.gameState.currentTrick.trickNumber;
+    room.trickTimer = setTimeout(() => {
+      room.trickTimer = undefined;
+      if (
+        room.status !== 'playing' ||
+        !room.gameState ||
+        room.matchId !== expectedMatchId ||
+        room.gameState.phase !== 'trick_result' ||
+        room.gameState.currentTrick.trickNumber !== expectedTrickNumber
+      ) {
+        return;
+      }
+      room.trickResolutionEndsAt = null;
+      room.trickResolutionDurationMs = null;
+      room.gameState = continueAfterTrick(room.gameState);
+      this.handlePostStateTransition(room);
+    }, delay);
   }
 
   private scheduleNextServerStep(room: InternalRoom): void {
@@ -2507,26 +2561,15 @@ export class RoomManager {
 
     this.clearTurnAndBotTimers(room);
 
-    // Phase: trick_result -> auto-advance after brief notification window
+    // Phase: trick_result -> pause player turn timers & bot actions until countdown completes
     if (room.gameState.phase === 'trick_result') {
       const isFailed = room.gameState.lastOutcome?.type === 'failed';
       const delay = isFailed ? this.opts.trickFailDelayMs : this.opts.trickSuccessDelayMs;
-      const expectedMatchId = room.matchId;
-      const expectedTrickNumber = room.gameState.currentTrick.trickNumber;
-      room.trickTimer = setTimeout(() => {
-        room.trickTimer = undefined;
-        if (
-          room.status !== 'playing' ||
-          !room.gameState ||
-          room.matchId !== expectedMatchId ||
-          room.gameState.phase !== 'trick_result' ||
-          room.gameState.currentTrick.trickNumber !== expectedTrickNumber
-        ) {
-          return;
-        }
-        room.gameState = continueAfterTrick(room.gameState);
-        this.handlePostStateTransition(room);
-      }, delay);
+      room.trickResolutionDurationMs = delay;
+      room.trickResolutionEndsAt = Date.now() + delay;
+      this.touchRoom(room);
+      this.sink.onRoomUpdated(room);
+      this.scheduleTrickResolutionTimer(room, delay);
       return;
     }
 

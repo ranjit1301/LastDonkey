@@ -26,6 +26,7 @@ import { ConnectionBanner } from '../components/ConnectionBanner';
 import { DifficultySelector } from '../components/DifficultySelector';
 import { MakeHostConfirmModal } from '../components/MakeHostConfirmModal';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
+import { getBotAvatarById } from '../lib/botAvatars';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
 import {
   buildInviteMessage,
@@ -583,30 +584,64 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
             if (localConfig && editingAvatarSeatKey.startsWith('local:')) {
               const idx = Number(editingAvatarSeatKey.slice('local:'.length));
               const target = localConfig.players[idx];
-              if (!target || target.type !== 'human') return null;
+              if (!target) return null;
+              const isBotSeat = target.type === 'bot';
+              const takenIds = new Set<string>(
+                localConfig.players
+                  .filter((_, i) => i !== idx)
+                  .map((p) => p.avatarId ?? p.botAvatarId)
+                  .filter((id): id is string => Boolean(id))
+              );
               return (
                 <section
                   ref={avatarPickerSectionRef}
                   data-testid="lobby-avatar-picker-panel"
+                  data-editing-seat-index={idx}
+                  data-editing-seat-type={target.type}
                   className="rounded-[24px] skeuo-panel p-4 sm:p-5 space-y-2.5 scroll-mt-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-base font-bold text-[#1B4930] dark:text-[#F4F7FC]">
-                      Choose Avatar for {target.name}
-                    </h3>
+                    <div className="min-w-0">
+                      <h3 className="font-display text-base font-bold text-[#1B4930] dark:text-[#F4F7FC] truncate">
+                        {isBotSeat
+                          ? `Select Bot Character · Seat ${idx + 1}`
+                          : `Choose Avatar for ${target.name}`}
+                      </h3>
+                      {isBotSeat && (
+                        <p className="text-xs text-[#645748] dark:text-[#9AA8BE]">
+                          Pick any available character to replace {target.name}. Already-selected characters cannot be duplicated.
+                        </p>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => setEditingAvatarSeatKey(null)}
-                      className="min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer"
+                      className="min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer shrink-0"
                     >
                       Done
                     </button>
                   </div>
                   <AvatarPicker
                     selectedAvatarId={target.avatarId ?? target.botAvatarId ?? ''}
+                    takenAvatarIds={takenIds}
+                    ariaLabel={
+                      isBotSeat
+                        ? `Choose bot character for seat ${idx + 1}`
+                        : `Choose avatar for ${target.name}`
+                    }
                     onSelect={(avatarId) => {
-                      if (!avatarId) return;
-                      updateLocalPlayer(idx, { avatarId, botAvatarId: avatarId });
+                      if (!avatarId || takenIds.has(avatarId)) return;
+                      const profile = getBotAvatarById(avatarId);
+                      if (isBotSeat && profile) {
+                        updateLocalPlayer(idx, {
+                          avatarId: profile.id,
+                          botAvatarId: profile.id,
+                          name: profile.name,
+                          avatarColor: profile.accentColor,
+                        });
+                      } else {
+                        updateLocalPlayer(idx, { avatarId, botAvatarId: avatarId });
+                      }
                       setEditingAvatarSeatKey(null);
                     }}
                   />
@@ -724,17 +759,27 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
             : localConfig?.players.map((player, index) => {
                 const isHost = index === 0;
                 const seatKey = `local:${index}`;
+                const isEditingThisSeat = editingAvatarSeatKey === seatKey;
+                const toggleSeatPicker = () =>
+                  setEditingAvatarSeatKey((prev) => (prev === seatKey ? null : seatKey));
                 return (
                   <SkeuoPanel
                     key={player.id}
-                    className={`px-3.5 py-5 flex flex-col items-center text-center ${
-                      isHost ? 'ring-2 ring-[#1E6B42]/40 dark:ring-[#34D399]/55' : ''
+                    className={`px-3.5 py-5 flex flex-col items-center text-center transition-shadow ${
+                      isEditingThisSeat
+                        ? 'ring-2 ring-[#F97316] dark:ring-[#FB923C]'
+                        : isHost
+                          ? 'ring-2 ring-[#1E6B42]/40 dark:ring-[#34D399]/55'
+                          : ''
                     }`}
                   >
                     {!isHost && localConfig.players.length > 2 && (
                       <button
                         type="button"
-                        onClick={() => removeLocalSeat(index)}
+                        onClick={() => {
+                          if (isEditingThisSeat) setEditingAvatarSeatKey(null);
+                          removeLocalSeat(index);
+                        }}
                         aria-label={`Remove ${player.name}`}
                         className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full skeuo-btn-silver flex items-center justify-center text-[#3A3025] dark:text-[#E6ECF7] cursor-pointer"
                       >
@@ -742,15 +787,33 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       </button>
                     )}
 
-                    <PlayerAvatar
-                      name={player.name}
-                      type={player.type}
-                      avatarColor={player.avatarColor ?? AVATAR_COLORS[index % 6]}
-                      avatarId={player.avatarId ?? player.botAvatarId}
-                      botAvatarId={player.botAvatarId}
-                      playerId={player.id}
-                      size="lg"
-                    />
+                    <button
+                      type="button"
+                      data-testid={`lobby-seat-avatar-${index}`}
+                      onClick={toggleSeatPicker}
+                      aria-label={
+                        player.type === 'bot'
+                          ? `Select bot character for ${player.name}`
+                          : `Change avatar for ${player.name}`
+                      }
+                      aria-expanded={isEditingThisSeat}
+                      title={
+                        player.type === 'bot'
+                          ? `Click to replace bot character (${player.name})`
+                          : `Click to change avatar (${player.name})`
+                      }
+                      className="group relative rounded-full cursor-pointer transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B42] dark:focus-visible:ring-[#4ADE80]"
+                    >
+                      <PlayerAvatar
+                        name={player.name}
+                        type={player.type}
+                        avatarColor={player.avatarColor ?? AVATAR_COLORS[index % 6]}
+                        avatarId={player.avatarId ?? player.botAvatarId}
+                        botAvatarId={player.botAvatarId}
+                        playerId={player.id}
+                        size="lg"
+                      />
+                    </button>
 
                     <input
                       type="text"
@@ -794,18 +857,20 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       </button>
                     )}
 
-                    {player.type === 'human' && (
-                      <button
-                        type="button"
-                        data-testid={`lobby-change-avatar-${index}`}
-                        onClick={() =>
-                          setEditingAvatarSeatKey((prev) => (prev === seatKey ? null : seatKey))
-                        }
-                        className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer"
-                      >
-                        {editingAvatarSeatKey === seatKey ? 'Close' : 'Change Avatar'}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      data-testid={`lobby-change-avatar-${index}`}
+                      data-seat-type={player.type}
+                      onClick={toggleSeatPicker}
+                      aria-expanded={isEditingThisSeat}
+                      className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer"
+                    >
+                      {isEditingThisSeat
+                        ? 'Close'
+                        : player.type === 'bot'
+                          ? 'Change Bot'
+                          : 'Change Avatar'}
+                    </button>
                   </SkeuoPanel>
                 );
               })}

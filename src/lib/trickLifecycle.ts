@@ -7,23 +7,41 @@ import type {
 } from '../engine/index.ts';
 import type { ClientGameStateView, ClientRoomState } from '../server/roomTypes.ts';
 
-/** Auto-dismiss timeout for both successful and failed trick result notifications (ms). */
-export const TRICK_NOTIFICATION_DURATION_MS = 2500;
+/** Authoritative delay before each bot plays a card across practice, private, and public games (ms). */
+export const BOT_PLAY_DELAY_MS = 1500;
+
+/** Authoritative visibility window for successful trick cards before the next trick begins (ms). */
+export const TRICK_SUCCESS_DISPLAY_MS = 2000;
+
+/** Authoritative visibility window for failed (cut / Rang Vapas) trick cards before the next trick begins (ms). */
+export const TRICK_FAILED_DISPLAY_MS = 5000;
+
+/** Returns the exact trick visibility duration in ms for a trick outcome. */
+export function getTrickDisplayDurationMs(isFailed: boolean): number {
+  return isFailed ? TRICK_FAILED_DISPLAY_MS : TRICK_SUCCESS_DISPLAY_MS;
+}
+
+/** Legacy default auto-dismiss timeout when an explicit outcome duration is not provided (ms). */
+export const TRICK_NOTIFICATION_DURATION_MS = TRICK_SUCCESS_DISPLAY_MS;
 
 /** Total duration of temporary cutter/collector highlights & collection visual effects (ms). */
-export const FAILED_TRICK_EFFECT_DURATION_MS = 2000;
+export const FAILED_TRICK_EFFECT_DURATION_MS = TRICK_FAILED_DISPLAY_MS;
 
-/** Animation timeline phases for failed trick (Rang Vapas) collection sequence. */
+/**
+ * Visual highlight timeline for failed trick (Rang Vapas) 5-second countdown window.
+ * All played trick cards stay visible on the table throughout the full 5-second countdown
+ * until the next trick begins.
+ */
 export const FAILED_TRICK_TIMELINE_MS = {
-  /** Cutter red highlight + "CUT!" pulse & avatar shake. */
-  cutHighlightEnd: 240,
-  /** Played trick cards gather smoothly toward center cluster. */
-  gatherEnd: 380,
-  /** Cards fly smoothly (620ms — within 600–800ms) toward collector avatar/tile. */
-  flightDuration: 620,
-  /** Flight completes (1000ms) so "+N CARDS" lands cleanly even during Fast-speed rapid bot turns (1250ms). */
+  /** Initial cut flash & card shake accent (ms). */
+  cutHighlightEnd: 360,
+  /** Brief pause before collector "+N" impact badge appears (ms). */
+  gatherEnd: 360,
+  /** Retained for animation overlay compatibility (ms). */
+  flightDuration: 640,
+  /** Collector "+N" badge appears promptly while cards stay visible on table (ms). */
   flightEnd: 1000,
-  /** All temporary highlights & visual effects auto-clear cleanly. */
+  /** All temporary highlights & visual effects auto-clear cleanly at the end of the 5s window (ms). */
   effectEnd: FAILED_TRICK_EFFECT_DURATION_MS,
 } as const;
 
@@ -177,7 +195,7 @@ export function reconcileTrickNotification(
     gameState,
     nowMs = Date.now(),
     suppressReplay = false,
-    durationMs = TRICK_NOTIFICATION_DURATION_MS,
+    durationMs,
   } = input;
 
   // Room exit or no active game -> full reset
@@ -326,6 +344,8 @@ export function reconcileTrickNotification(
   const token = working.nextToken;
   const hadPreviousActive = working.active !== null;
 
+  const resolvedDurationMs = durationMs ?? getTrickDisplayDurationMs(outcome.type === 'failed');
+
   return {
     state: {
       gameId,
@@ -336,7 +356,7 @@ export function reconcileTrickNotification(
         outcome,
         token,
         shownAtMs: nowMs,
-        durationMs,
+        durationMs: resolvedDurationMs,
       },
       highestTrickNumberSeen: nextHighest,
       seenTrickIds: nextSeen,

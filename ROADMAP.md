@@ -32,3 +32,9 @@ Record actual commits, test results and blockers in PROJECT_STATUS.md. Do not cl
 ## Owner-approved compliance scope — 2026-12-11
 - Intended audience adults 18+ only; official support/privacy contact lastdonkeygame@gmail.com. Identity verification pending. Signed AAB CI succeeded run 48635129368, artifact 16451235048, version 1.1/code 2; Play acceptance not tested.
 - Before submission implement and verify age eligibility, versioned terms acceptance, public privacy/terms/community/deletion pages, authenticated profile deletion including associated data and session revocation, report/block and moderation workflows, microphone disclosure, accurate data inventory and retention policy. Review mascot/store presentation for consistency with adult audience; enable Restrict Minor Access in Console if appropriate. No real-money wagering to be introduced. Preserve gameplay and private-room voice. Verify commercial audio rights. Do not publish draft policies as factual until implementation and retention/provider checks are complete.
+
+## Completed — 2026-12-12
+- [x] Verified remote Turso connectivity, schema/indexes/migrations (`GET /api/health?db=1`), Google OAuth URL readiness, profile/match persistence across server restarts, and zero local SQLite fallback. (Ensure separate `TURSO_DATABASE_URL` values for dev, preview, and production deployments.)
+- [x] Fixed individual bot character selection in Practice lobby with duplicate prevention and consistent in-game avatars/names.
+- [x] Implemented 1.5s bot play delay, 2s success trick visibility, 5s failed/cut trick visibility with red cutting-card highlight, cut/collector details, live countdown, and paused timers across practice, private, and public games (368/368 automated tests + live WebSocket timing check; manual mobile/desktop visual check recommended).
+

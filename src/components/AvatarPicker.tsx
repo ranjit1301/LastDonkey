@@ -128,6 +128,8 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
             <button
               key={profile.id}
               type="button"
+              data-avatar-id={profile.id}
+              data-taken={isTaken ? 'true' : 'false'}
               disabled={isTaken}
               aria-pressed={isSelected}
               aria-label={

@@ -37,7 +37,7 @@ import {
   type LocalLobbyConfig,
 } from './settings.ts';
 import { RoomManager } from '../server/roomManager.ts';
-import { playCard, continueAfterTrick } from '../engine/index.ts';
+import { createInitialGameState, playCard, continueAfterTrick } from '../engine/index.ts';
 import { getBotReliefMotionStyle } from './facialExpressions.ts';
 
 const EXPECTED_12_BOTS: ReadonlyArray<{ name: string; personality: string }> = [
@@ -228,6 +228,60 @@ describe('Fictional Indian Bot Avatar Collection (12 Characters)', () => {
     } finally {
       (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
     }
+  });
+
+  it('supports replacing each bot opponent individually before a practice game with unique characters preserved into gameplay', () => {
+    let lobby = sanitizeLocalLobbyConfig({
+      roomCode: 'PRAC01',
+      tableName: 'Practice vs Bots',
+      mode: 'bots',
+      visibility: 'private',
+      capacity: 4,
+      difficulty: 'medium',
+      players: buildDefaultPlayers(4, 'Ranjit', 'bots', createSeededRng(101), 'chotu-chaiwala'),
+    });
+
+    assert.equal(lobby.players.length, 4);
+    assert.equal(lobby.players[0].avatarId, 'chotu-chaiwala');
+
+    // Individually replace each bot seat (seats 1, 2, 3) with distinct chosen characters
+    const chosenIds = ['solar-knight', 'dark-empress', 'wifi-baba'] as const;
+    chosenIds.forEach((charId, offset) => {
+      const seatIdx = offset + 1;
+      const profile = getBotAvatarById(charId)!;
+      assert.ok(profile);
+      lobby = updateLocalLobbyPlayer(lobby, seatIdx, {
+        avatarId: profile.id,
+        botAvatarId: profile.id,
+        name: profile.name,
+        avatarColor: profile.accentColor,
+      });
+    });
+
+    assert.equal(lobby.players[1].avatarId, 'solar-knight');
+    assert.equal(lobby.players[1].name, 'Solar Knight');
+    assert.equal(lobby.players[2].avatarId, 'dark-empress');
+    assert.equal(lobby.players[2].name, 'Dark Empress');
+    assert.equal(lobby.players[3].avatarId, 'wifi-baba');
+    assert.equal(lobby.players[3].name, 'WiFi Baba');
+
+    // Zero duplicate character IDs across human + all bots
+    const uniqueAvatarIds = new Set(lobby.players.map((p) => p.avatarId));
+    assert.equal(uniqueAvatarIds.size, 4);
+
+    // Selected characters, names, and avatars remain identical inside the started GameState
+    const gameState = createInitialGameState(lobby.players, {
+      rng: createSeededRng(202),
+      difficulty: lobby.difficulty,
+    });
+    assert.equal(gameState.difficulty, 'medium');
+    assert.equal(gameState.players.length, 4);
+    assert.equal(gameState.players[1].name, 'Solar Knight');
+    assert.equal(gameState.players[1].avatarId, 'solar-knight');
+    assert.equal(gameState.players[2].name, 'Dark Empress');
+    assert.equal(gameState.players[2].avatarId, 'dark-empress');
+    assert.equal(gameState.players[3].name, 'WiFi Baba');
+    assert.equal(gameState.players[3].avatarId, 'wifi-baba');
   });
 
   it('assigns authoritative unique bot avatars across 2/3/4/6-player multiplayer rooms, syncs across clients, and preserves across reconnect & rematch', () => {
