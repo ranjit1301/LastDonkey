@@ -900,6 +900,69 @@ export class RoomManager {
   }
 
   /**
+   * Allows the connected room host (in public or private waiting lobbies) to replace
+   * any individual bot opponent's character before the game starts, while enforcing
+   * host-only authorization, non-AI-host ownership, and room-wide uniqueness across
+   * both human and bot seats.
+   */
+  public updateBotCharacter(
+    roomCode: string,
+    requesterId: string,
+    targetPlayerId: string,
+    avatarId: string
+  ): { ok: true } | { ok: false; error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status !== 'waiting') {
+      return { ok: false, error: 'Bot characters can only be changed before the game starts.' };
+    }
+    if (room.aiHostActive || !this.isConnectedHost(room, requesterId)) {
+      return { ok: false, error: 'Only the room host can change bot characters.' };
+    }
+
+    const seat = room.seats.find((s) => s.playerId === targetPlayerId);
+    if (!seat || seat.type !== 'bot') {
+      return { ok: false, error: 'Selected seat is not a bot.' };
+    }
+
+    const profile = getBotAvatarById(avatarId);
+    if (!profile) {
+      return { ok: false, error: 'Invalid bot character selected.' };
+    }
+
+    const takenByOther = room.seats.some(
+      (s) => s.playerId !== targetPlayerId && (s.avatarId ?? s.botAvatarId) === profile.id
+    );
+    if (takenByOther) {
+      return {
+        ok: false,
+        error: `${profile.name} is already taken by another player in this room.`,
+      };
+    }
+
+    const usedNamesLower = new Set(
+      room.seats
+        .filter((s) => s.playerId !== targetPlayerId)
+        .map((s) => s.name.trim().toLowerCase())
+    );
+    let botName = profile.name;
+    if (usedNamesLower.has(botName.toLowerCase())) {
+      let suffix = 2;
+      while (usedNamesLower.has(`${profile.name.toLowerCase()} ${suffix}`)) {
+        suffix += 1;
+      }
+      botName = `${profile.name} ${suffix}`;
+    }
+
+    seat.name = botName;
+    seat.avatarId = profile.id;
+    seat.botAvatarId = profile.id;
+    seat.avatarColor = profile.accentColor;
+    this.touchRoom(room);
+    this.sink.onRoomUpdated(room);
+    return { ok: true };
+  }
+
+  /**
    * Read-only session token check used before accepting a reconnect (e.g., to reject duplicate
    * active-tab reconnect attempts without mutating room state or emitting notifications).
    */

@@ -250,6 +250,7 @@ export type ClientMessage =
   | { type: 'replace_seat_with_bot'; targetPlayerId: string }
   | { type: 'update_room_capacity'; capacity: number }
   | { type: 'update_avatar'; avatarId: string }
+  | { type: 'update_bot_character'; targetPlayerId: string; avatarId: string }
   | { type: 'start_game' }
   | { type: 'cancel_room' }
   | { type: 'play_card'; cardId: string }

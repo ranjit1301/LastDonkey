@@ -1758,6 +1758,13 @@ export default function App() {
             updateSettings({ ...settings, selectedAvatarId: avatarId });
             mpClientRef.current?.send({ type: 'update_avatar', avatarId });
           }}
+          onOnlineUpdateBotCharacter={(targetPlayerId, avatarId) => {
+            mpClientRef.current?.send({
+              type: 'update_bot_character',
+              targetPlayerId,
+              avatarId,
+            });
+          }}
           onOnlineStartGame={() => mpClientRef.current?.send({ type: 'start_game' })}
           onOnlineCancelRoom={() => mpClientRef.current?.send({ type: 'cancel_room' })}
           onOnlineRevokeInvite={() => mpClientRef.current?.send({ type: 'revoke_invite' })}

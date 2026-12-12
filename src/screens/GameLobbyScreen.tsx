@@ -60,6 +60,7 @@ interface GameLobbyScreenProps {
   onOnlineAddBot?: () => void;
   onOnlineRemoveSeat?: (targetPlayerId: string) => void;
   onOnlineUpdateAvatar?: (avatarId: string) => void;
+  onOnlineUpdateBotCharacter?: (targetPlayerId: string, avatarId: string) => void;
   onOnlineStartGame?: () => void;
   onOnlineCancelRoom?: () => void;
   onOnlineRevokeInvite?: () => void;
@@ -82,6 +83,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   onOnlineAddBot,
   onOnlineRemoveSeat,
   onOnlineUpdateAvatar,
+  onOnlineUpdateBotCharacter,
   onOnlineStartGame,
   onOnlineCancelRoom,
   onOnlineRevokeInvite,
@@ -104,6 +106,26 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     if (!editingAvatarSeatKey) return;
     avatarPickerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [editingAvatarSeatKey]);
+
+  // Automatically close the online character picker if the game starts, target seat disappears,
+  // or host permissions change while editing a bot seat.
+  useEffect(() => {
+    if (!onlineRoom || !editingAvatarSeatKey || editingAvatarSeatKey.startsWith('local:')) return;
+    if (onlineRoom.status !== 'waiting') {
+      setEditingAvatarSeatKey(null);
+      return;
+    }
+    const targetSeat = onlineRoom.seats.find((s) => s.playerId === editingAvatarSeatKey);
+    const isHostNow =
+      !onlineRoom.aiHostActive && onlineRoom.hostPlayerId === onlineRoom.yourPlayerId;
+    const stillEditable =
+      Boolean(targetSeat) &&
+      (targetSeat!.playerId === onlineRoom.yourPlayerId ||
+        (targetSeat!.type === 'bot' && isHostNow));
+    if (!stillEditable) {
+      setEditingAvatarSeatKey(null);
+    }
+  }, [onlineRoom, editingAvatarSeatKey]);
 
   useEffect(() => {
     if (!onlineRoom?.vacancyExpiresAt) return;
@@ -540,13 +562,21 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
         {editingAvatarSeatKey &&
           (() => {
             if (onlineRoom && onlineRoom.status === 'waiting') {
-              const yourSeat = onlineRoom.seats.find(
-                (s) => s.playerId === onlineRoom.yourPlayerId && s.playerId === editingAvatarSeatKey
-              );
-              if (!yourSeat || !onOnlineUpdateAvatar) return null;
+              const targetSeat = onlineRoom.seats.find((s) => s.playerId === editingAvatarSeatKey);
+              if (!targetSeat) return null;
+
+              const isSelfHuman =
+                targetSeat.playerId === onlineRoom.yourPlayerId && Boolean(onOnlineUpdateAvatar);
+              const isEditableBot =
+                isHumanHost &&
+                targetSeat.type === 'bot' &&
+                Boolean(onOnlineUpdateBotCharacter);
+
+              if (!isSelfHuman && !isEditableBot) return null;
+
               const takenIds = new Set(
                 onlineRoom.seats
-                  .filter((s) => s.playerId !== yourSeat.playerId)
+                  .filter((s) => s.playerId !== targetSeat.playerId)
                   .map((s) => s.avatarId ?? s.botAvatarId)
                   .filter((id): id is string => Boolean(id))
               );
@@ -554,26 +584,46 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 <section
                   ref={avatarPickerSectionRef}
                   data-testid="lobby-avatar-picker-panel"
+                  data-editing-seat-id={targetSeat.playerId}
+                  data-editing-seat-type={targetSeat.type}
                   className="rounded-[24px] skeuo-panel p-4 sm:p-5 space-y-2.5 scroll-mt-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-base font-bold text-[#1B4930] dark:text-[#F4F7FC]">
-                      Choose Avatar for {yourSeat.name}
-                    </h3>
+                    <div className="min-w-0">
+                      <h3 className="font-display text-base font-bold text-[#1B4930] dark:text-[#F4F7FC] truncate">
+                        {isEditableBot
+                          ? `Select Bot Character · ${targetSeat.name}`
+                          : `Choose Avatar for ${targetSeat.name}`}
+                      </h3>
+                      {isEditableBot && (
+                        <p className="text-xs text-[#645748] dark:text-[#9AA8BE]">
+                          Pick any available character to replace {targetSeat.name}. Characters already used by players or other bots cannot be duplicated.
+                        </p>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => setEditingAvatarSeatKey(null)}
-                      className="min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer"
+                      className="min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer shrink-0"
                     >
                       Done
                     </button>
                   </div>
                   <AvatarPicker
-                    selectedAvatarId={yourSeat.avatarId ?? yourSeat.botAvatarId ?? ''}
+                    selectedAvatarId={targetSeat.avatarId ?? targetSeat.botAvatarId ?? ''}
                     takenAvatarIds={takenIds}
+                    ariaLabel={
+                      isEditableBot
+                        ? `Choose bot character for ${targetSeat.name}`
+                        : `Choose avatar for ${targetSeat.name}`
+                    }
                     onSelect={(avatarId) => {
-                      if (!avatarId) return;
-                      onOnlineUpdateAvatar(avatarId);
+                      if (!avatarId || takenIds.has(avatarId) || isOnlineDisconnected) return;
+                      if (isEditableBot) {
+                        onOnlineUpdateBotCharacter?.(targetSeat.playerId, avatarId);
+                      } else {
+                        onOnlineUpdateAvatar?.(avatarId);
+                      }
                       setEditingAvatarSeatKey(null);
                     }}
                   />
@@ -660,19 +710,39 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 const canTransfer =
                   isHumanHost && !isYou && seat.type === 'human' && seat.connected;
                 const canRemove = isHumanHost && !isYou;
+                const canEditSelfAvatar =
+                  isYou && onlineRoom.status === 'waiting' && Boolean(onOnlineUpdateAvatar);
+                const canEditBotCharacter =
+                  isHumanHost &&
+                  onlineRoom.status === 'waiting' &&
+                  seat.type === 'bot' &&
+                  Boolean(onOnlineUpdateBotCharacter);
+                const canEditSeatCharacter = canEditSelfAvatar || canEditBotCharacter;
+                const isEditingThisSeat = editingAvatarSeatKey === seat.playerId;
+                const toggleOnlineSeatPicker = () =>
+                  setEditingAvatarSeatKey((prev) =>
+                    prev === seat.playerId ? null : seat.playerId
+                  );
 
                 return (
                   <SkeuoPanel
                     key={seat.playerId}
-                    className={`min-w-0 px-3.5 sm:px-4 py-5 flex flex-col items-center text-center ${
-                      isYou ? 'ring-2 ring-[#1E6B42]/40 dark:ring-[#34D399]/55' : ''
+                    className={`min-w-0 px-3.5 sm:px-4 py-5 flex flex-col items-center text-center transition-shadow ${
+                      isEditingThisSeat
+                        ? 'ring-2 ring-[#F97316] dark:ring-[#FB923C]'
+                        : isYou
+                          ? 'ring-2 ring-[#1E6B42]/40 dark:ring-[#34D399]/55'
+                          : ''
                     }`}
                   >
                     {canRemove && (
                       <button
                         type="button"
                         disabled={isOnlineDisconnected}
-                        onClick={() => onOnlineRemoveSeat?.(seat.playerId)}
+                        onClick={() => {
+                          if (isEditingThisSeat) setEditingAvatarSeatKey(null);
+                          onOnlineRemoveSeat?.(seat.playerId);
+                        }}
                         aria-label={`Remove ${seat.name}`}
                         className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full skeuo-btn-silver flex items-center justify-center text-[#3A3025] dark:text-[#E6ECF7] cursor-pointer disabled:opacity-50"
                       >
@@ -680,16 +750,48 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       </button>
                     )}
 
-                    <PlayerAvatar
-                      name={seat.name}
-                      type={seat.type}
-                      avatarColor={seat.avatarColor}
-                      avatarId={seat.avatarId ?? seat.botAvatarId}
-                      botAvatarId={seat.botAvatarId}
-                      playerId={seat.playerId}
-                      size="lg"
-                      disconnected={!seat.connected && seat.type === 'human'}
-                    />
+                    {canEditSeatCharacter ? (
+                      <button
+                        type="button"
+                        disabled={isOnlineDisconnected}
+                        data-testid={`online-seat-avatar-${seat.playerId}`}
+                        onClick={toggleOnlineSeatPicker}
+                        aria-label={
+                          canEditBotCharacter
+                            ? `Select bot character for ${seat.name}`
+                            : `Change avatar for ${seat.name}`
+                        }
+                        aria-expanded={isEditingThisSeat}
+                        title={
+                          canEditBotCharacter
+                            ? `Click to replace bot character (${seat.name})`
+                            : `Click to change avatar (${seat.name})`
+                        }
+                        className="group relative rounded-full cursor-pointer transition-transform hover:scale-105 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B42] dark:focus-visible:ring-[#4ADE80]"
+                      >
+                        <PlayerAvatar
+                          name={seat.name}
+                          type={seat.type}
+                          avatarColor={seat.avatarColor}
+                          avatarId={seat.avatarId ?? seat.botAvatarId}
+                          botAvatarId={seat.botAvatarId}
+                          playerId={seat.playerId}
+                          size="lg"
+                          disconnected={!seat.connected && seat.type === 'human'}
+                        />
+                      </button>
+                    ) : (
+                      <PlayerAvatar
+                        name={seat.name}
+                        type={seat.type}
+                        avatarColor={seat.avatarColor}
+                        avatarId={seat.avatarId ?? seat.botAvatarId}
+                        botAvatarId={seat.botAvatarId}
+                        playerId={seat.playerId}
+                        size="lg"
+                        disconnected={!seat.connected && seat.type === 'human'}
+                      />
+                    )}
 
                     <div className="mt-3 font-display font-bold text-sm sm:text-base text-[#231D17] dark:text-[#F4F7FC] truncate w-full">
                       {seat.name}
@@ -724,19 +826,30 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       )}
                     </div>
 
-                    {isYou && onlineRoom.status === 'waiting' && onOnlineUpdateAvatar && (
+                    {canEditSelfAvatar && (
                       <button
                         type="button"
                         data-testid="lobby-change-avatar"
                         disabled={isOnlineDisconnected}
-                        onClick={() =>
-                          setEditingAvatarSeatKey((prev) =>
-                            prev === seat.playerId ? null : seat.playerId
-                          )
-                        }
+                        onClick={toggleOnlineSeatPicker}
+                        aria-expanded={isEditingThisSeat}
                         className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer disabled:opacity-50"
                       >
-                        {editingAvatarSeatKey === seat.playerId ? 'Close' : 'Change Avatar'}
+                        {isEditingThisSeat ? 'Close' : 'Change Avatar'}
+                      </button>
+                    )}
+
+                    {canEditBotCharacter && (
+                      <button
+                        type="button"
+                        data-testid={`online-change-bot-${seat.playerId}`}
+                        data-seat-type="bot"
+                        disabled={isOnlineDisconnected}
+                        onClick={toggleOnlineSeatPicker}
+                        aria-expanded={isEditingThisSeat}
+                        className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer disabled:opacity-50"
+                      >
+                        {isEditingThisSeat ? 'Close' : 'Change Bot'}
                       </button>
                     )}
 

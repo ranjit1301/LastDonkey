@@ -73,4 +73,10 @@ Owner approved adult-only 18+ audience, lastdonkeygame@gmail.com support contact
 - Scaled failed-trick highlights (`getFailedTrickTimelineMs`), Sigh of Relief avatar frames & CSS `--relief-duration` (`getReliefAnimationTimelineMs`, `src/index.css`), `.trick-sweep-success` (`600ms`), and finish-safe celebration timers to complete strictly within the active resolution duration.
 - Preserved individual bot selection, red border + `CUT` badge, cutter/card/collector banner, live countdown, paused turn timers during trick resolution, and mid-countdown/duplicate action blocking.
 
+## Online multiplayer bot character selection — 2026-12-12 (workspace verified)
+- Extended individual bot character selection to public and private online room lobbies before game start (`src/server/roomTypes.ts`, `src/server/roomManager.ts`, `src/server/wsHandler.ts`, `src/App.tsx`, `src/screens/GameLobbyScreen.tsx`).
+- Room hosts can click any bot avatar or **Change Bot** button in waiting lobbies to open the shared `AvatarPicker`, preventing duplicate characters across all human and bot seats and broadcasting updates in real time over WebSocket (`update_bot_character`).
+- Enforced server-side host-only permissions, waiting-lobby-only guard, AI-hosted room protection, unchanged ranked eligibility, and full character persistence across gameplay and reconnections.
+
+
 

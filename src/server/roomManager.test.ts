@@ -5018,6 +5018,358 @@ describe('P1 Audit — Room Cleanup, Stale Seats, Socket Resilience & Timer Vali
   });
 });
 
+describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)', () => {
+  it('allows the host to select individual bot characters in public and private rooms, prevents duplicates with humans/bots, blocks mid-game changes, preserves across reconnect, and keeps ranked eligibility unchanged', () => {
+    const visibilities = ['public', 'private'] as const;
+
+    for (const visibility of visibilities) {
+      const manager = new RoomManager(
+        {
+          onRoomUpdated: () => {},
+          onNotification: () => {},
+          onRoomClosed: () => {},
+        },
+        {
+          cleanupIntervalMs: 0,
+          botDelayMs: 60_000,
+          trickSuccessDelayMs: 60_000,
+          trickFailDelayMs: 60_000,
+        }
+      );
+
+      try {
+        const host = manager.createRoom({
+          playerName: 'HostPlayer',
+          capacity: 4,
+          visibility,
+          turnTimerSeconds: 30,
+          avatarId: 'babloo-uncle',
+          profilePlayerId: 'prof-host',
+          isVerifiedRegistered: true,
+        });
+        assert.equal(host.ok, true);
+        if (!host.ok) return;
+
+        const guest = manager.joinRoom({
+          roomCode: host.room.roomCode,
+          playerName: 'GuestPlayer',
+          avatarId: 'wifi-baba',
+          profilePlayerId: 'prof-guest',
+          isVerifiedRegistered: true,
+        });
+        assert.equal(guest.ok, true);
+        if (!guest.ok) return;
+
+        assert.equal(manager.addBot(host.room.roomCode, host.playerId).ok, true);
+        assert.equal(manager.addBot(host.room.roomCode, host.playerId).ok, true);
+
+        const botSeats = host.room.seats.filter((s) => s.type === 'bot');
+        assert.equal(botSeats.length, 2);
+        const [bot1, bot2] = botSeats;
+
+        // Host selects specific characters for Bot 1 and Bot 2
+        const pickBot1 = manager.updateBotCharacter(
+          host.room.roomCode,
+          host.playerId,
+          bot1.playerId,
+          'solar-knight'
+        );
+        assert.equal(pickBot1.ok, true);
+        assert.equal(bot1.avatarId, 'solar-knight');
+        assert.equal(bot1.botAvatarId, 'solar-knight');
+        assert.equal(bot1.name, 'Solar Knight');
+
+        const pickBot2 = manager.updateBotCharacter(
+          host.room.roomCode,
+          host.playerId,
+          bot2.playerId,
+          'dark-empress'
+        );
+        assert.equal(pickBot2.ok, true);
+        assert.equal(bot2.avatarId, 'dark-empress');
+        assert.equal(bot2.botAvatarId, 'dark-empress');
+        assert.equal(bot2.name, 'Dark Empress');
+
+        // Duplicate prevention: cannot assign host human's avatar, guest human's avatar, or another bot's avatar
+        const dupHost = manager.updateBotCharacter(
+          host.room.roomCode,
+          host.playerId,
+          bot1.playerId,
+          'babloo-uncle'
+        );
+        assert.equal(dupHost.ok, false);
+
+        const dupGuest = manager.updateBotCharacter(
+          host.room.roomCode,
+          host.playerId,
+          bot1.playerId,
+          'wifi-baba'
+        );
+        assert.equal(dupGuest.ok, false);
+
+        const dupOtherBot = manager.updateBotCharacter(
+          host.room.roomCode,
+          host.playerId,
+          bot2.playerId,
+          'solar-knight'
+        );
+        assert.equal(dupOtherBot.ok, false);
+
+        // Rejects invalid character ID and human target seat
+        assert.equal(
+          manager.updateBotCharacter(
+            host.room.roomCode,
+            host.playerId,
+            bot1.playerId,
+            'non-existent-hero'
+          ).ok,
+          false
+        );
+        assert.equal(
+          manager.updateBotCharacter(
+            host.room.roomCode,
+            host.playerId,
+            guest.playerId,
+            'neon-phantom'
+          ).ok,
+          false
+        );
+
+        // Leaderboard eligibility remains unchanged (rooms containing bots stay unranked)
+        const preStartView = manager.buildClientView(host.room, host.playerId);
+        assert.equal(preStartView.isRankedEligible, false);
+
+        // Start game -> selected bot characters persist into gameplay
+        assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
+        const inGameBot1 = host.room.gameState!.players.find((p) => p.id === bot1.playerId)!;
+        const inGameBot2 = host.room.gameState!.players.find((p) => p.id === bot2.playerId)!;
+        assert.equal(inGameBot1.name, 'Solar Knight');
+        assert.equal(inGameBot1.avatarId, 'solar-knight');
+        assert.equal(inGameBot1.botAvatarId, 'solar-knight');
+        assert.equal(inGameBot2.name, 'Dark Empress');
+        assert.equal(inGameBot2.avatarId, 'dark-empress');
+        assert.equal(inGameBot2.botAvatarId, 'dark-empress');
+
+        // Bot character selection is strictly rejected after the game starts
+        const midGameAttempt = manager.updateBotCharacter(
+          host.room.roomCode,
+          host.playerId,
+          bot1.playerId,
+          'neon-phantom'
+        );
+        assert.equal(midGameAttempt.ok, false);
+
+        // Disconnect & reconnect preserves selected bot names and avatars in client snapshot
+        manager.handleDisconnect(host.room.roomCode, guest.playerId);
+        const reconnected = manager.reconnectPlayer(host.room.roomCode, guest.sessionToken);
+        assert.equal(reconnected.ok, true);
+        const afterReconView = manager.buildClientView(host.room, guest.playerId);
+        const reconBot1 = afterReconView.gameState!.players.find((p) => p.id === bot1.playerId)!;
+        const reconBot2 = afterReconView.gameState!.players.find((p) => p.id === bot2.playerId)!;
+        assert.equal(reconBot1.name, 'Solar Knight');
+        assert.equal(reconBot1.avatarId, 'solar-knight');
+        assert.equal(reconBot2.name, 'Dark Empress');
+        assert.equal(reconBot2.avatarId, 'dark-empress');
+        assert.equal(afterReconView.isRankedEligible, false);
+      } finally {
+        manager.disposeAll();
+      }
+    }
+  });
+
+  it('enforces server-side host-only permissions, respects host transfer, and blocks manual bot selection in AI-hosted public rooms', async () => {
+    const manager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+      },
+      {
+        cleanupIntervalMs: 0,
+        waitingHostDisconnectGraceMs: 40,
+        aiAutoStartDelayMs: 60_000,
+      }
+    );
+
+    try {
+      const host = manager.createRoom({
+        playerName: 'HostOne',
+        capacity: 4,
+        visibility: 'public',
+        turnTimerSeconds: 30,
+        avatarId: 'babloo-uncle',
+      });
+      assert.equal(host.ok, true);
+      if (!host.ok) return;
+
+      const guest = manager.joinRoom({
+        roomCode: host.room.roomCode,
+        playerName: 'GuestTwo',
+        avatarId: 'wifi-baba',
+      });
+      assert.equal(guest.ok, true);
+      if (!guest.ok) return;
+
+      assert.equal(manager.addBot(host.room.roomCode, host.playerId).ok, true);
+      const botSeat = host.room.seats.find((s) => s.type === 'bot')!;
+
+      // Non-host guest MUST be rejected
+      const nonHostAttempt = manager.updateBotCharacter(
+        host.room.roomCode,
+        guest.playerId,
+        botSeat.playerId,
+        'solar-knight'
+      );
+      assert.equal(nonHostAttempt.ok, false);
+
+      // Transfer host to GuestTwo -> old host is rejected, new host succeeds
+      assert.equal(manager.transferHost(host.room.roomCode, host.playerId, guest.playerId).ok, true);
+      assert.equal(
+        manager.updateBotCharacter(
+          host.room.roomCode,
+          host.playerId,
+          botSeat.playerId,
+          'solar-knight'
+        ).ok,
+        false
+      );
+      assert.equal(
+        manager.updateBotCharacter(
+          host.room.roomCode,
+          guest.playerId,
+          botSeat.playerId,
+          'solar-knight'
+        ).ok,
+        true
+      );
+      assert.equal(botSeat.name, 'Solar Knight');
+
+      // In an AI-hosted public room, no human can manually edit bot characters
+      host.room.aiHostActive = true;
+      host.room.hostPlayerId = null;
+      assert.equal(
+        manager.updateBotCharacter(
+          host.room.roomCode,
+          guest.playerId,
+          botSeat.playerId,
+          'dark-empress'
+        ).ok,
+        false
+      );
+      assert.equal(botSeat.name, 'Solar Knight');
+    } finally {
+      manager.disposeAll();
+    }
+  });
+
+  it('synchronizes update_bot_character across connected WebSocket clients in real time for public & private rooms and rejects unauthorized or duplicate WS requests', async () => {
+    for (const visibility of ['public', 'private'] as const) {
+      const runtime = createMultiplayerRuntime({
+        roomManagerOptions: {
+          cleanupIntervalMs: 0,
+          botDelayMs: 60_000,
+          trickSuccessDelayMs: 60_000,
+          trickFailDelayMs: 60_000,
+        },
+        heartbeatIntervalMs: 0,
+      });
+      const server = http.createServer();
+      const wss = new WebSocketServer({ server, path: '/ws' });
+      runtime.attach(wss);
+
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const addr = server.address();
+      assert.ok(addr && typeof addr !== 'string');
+      const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+      const cHost = await openWsClient(wsUrl);
+      const cGuest = await openWsClient(wsUrl);
+
+      try {
+        cHost.send({
+          type: 'create_room',
+          playerName: 'WsHost',
+          capacity: 3,
+          visibility,
+          turnTimerSeconds: 30,
+          avatarId: 'babloo-uncle',
+        });
+        const hostSession = await cHost.waitFor('session_established');
+        await cHost.waitFor('room_state', (m) => m.room.seats.length === 1);
+
+        cGuest.send({
+          type: 'join_room',
+          roomCode: hostSession.roomCode,
+          playerName: 'WsGuest',
+          avatarId: 'wifi-baba',
+        });
+        await cGuest.waitFor('session_established');
+        await Promise.all([
+          cGuest.waitFor('room_state', (m) => m.room.seats.length === 2),
+          cHost.waitFor('room_state', (m) => m.room.seats.length === 2),
+        ]);
+
+        // Host adds a bot
+        cHost.send({ type: 'add_bot' });
+        const [hostStateWithBot] = await Promise.all([
+          cHost.waitFor('room_state', (m) => m.room.seats.some((s) => s.type === 'bot')),
+          cGuest.waitFor('room_state', (m) => m.room.seats.some((s) => s.type === 'bot')),
+        ]);
+        const botSeat = hostStateWithBot.room.seats.find((s) => s.type === 'bot');
+        assert.ok(botSeat);
+
+        // Host changes bot character to Solar Knight -> BOTH host & guest receive synchronized update
+        cHost.send({
+          type: 'update_bot_character',
+          targetPlayerId: botSeat.playerId,
+          avatarId: 'solar-knight',
+        });
+        const [hostUpdated, guestUpdated] = await Promise.all([
+          cHost.waitFor('room_state', (m) =>
+            m.room.seats.some((s) => s.playerId === botSeat.playerId && s.avatarId === 'solar-knight')
+          ),
+          cGuest.waitFor('room_state', (m) =>
+            m.room.seats.some((s) => s.playerId === botSeat.playerId && s.avatarId === 'solar-knight')
+          ),
+        ]);
+
+        const hostBotAfter = hostUpdated.room.seats.find((s) => s.playerId === botSeat.playerId);
+        const guestBotAfter = guestUpdated.room.seats.find((s) => s.playerId === botSeat.playerId);
+        assert.ok(hostBotAfter);
+        assert.ok(guestBotAfter);
+        assert.equal(hostBotAfter.name, 'Solar Knight');
+        assert.equal(hostBotAfter.avatarId, 'solar-knight');
+        assert.equal(guestBotAfter.name, 'Solar Knight');
+        assert.equal(guestBotAfter.avatarId, 'solar-knight');
+
+        // Non-host guest attempting update_bot_character receives server error
+        cGuest.send({
+          type: 'update_bot_character',
+          targetPlayerId: botSeat.playerId,
+          avatarId: 'dark-empress',
+        });
+        const permErr = await cGuest.waitFor('error');
+        assert.match(permErr.message, /host/i);
+
+        // Host attempting to assign Guest's avatar receives duplicate error
+        cHost.send({
+          type: 'update_bot_character',
+          targetPlayerId: botSeat.playerId,
+          avatarId: 'wifi-baba',
+        });
+        const dupErr = await cHost.waitFor('error');
+        assert.match(dupErr.message, /already taken/i);
+      } finally {
+        await cHost.close();
+        await cGuest.close();
+        runtime.dispose();
+        wss.close();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  });
+});
+
 
 
 

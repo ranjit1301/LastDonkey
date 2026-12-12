@@ -712,6 +712,18 @@ export function createMultiplayerRuntime(
             break;
           }
 
+          case 'update_bot_character': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.updateBotCharacter(
+              meta.roomCode,
+              meta.playerId,
+              String(msg.targetPlayerId ?? ''),
+              String(msg.avatarId ?? '')
+            );
+            if (!res.ok) return fail(res.error);
+            break;
+          }
+
           case 'start_game': {
             if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
             const res = roomManager.startGame(meta.roomCode, meta.playerId);
