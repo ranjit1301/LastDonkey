@@ -566,8 +566,8 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
     };
 
     return (
-      <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
-        <header className="w-full max-w-3xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-2">
+      <div className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col safe-px-screen">
+        <header className="w-full max-w-3xl mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-2">
           <div className="skeuo-topbar rounded-[22px] px-4 py-2.5 flex items-center justify-between gap-2">
             <span className="font-display text-xl font-bold text-[#1B4930] dark:text-[#F4F6FA]">Last Donkey</span>
             <span className="text-xs font-semibold text-[#5E5244] dark:text-[#9AA5B8]">
@@ -577,7 +577,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-5">
+        <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 safe-pb-main pt-2 space-y-5">
           <section
             data-testid="departed-safe-results-hero"
             className="rounded-[28px] skeuo-table-well p-6 sm:p-8 text-center flex flex-col items-center"
@@ -821,8 +821,8 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
       : null;
 
   return (
-    <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
-      <header className="w-full max-w-3xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-2">
+    <div className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col safe-px-screen">
+      <header className="w-full max-w-3xl mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-2">
         <div className="skeuo-topbar rounded-[22px] px-4 py-2.5 flex items-center justify-between gap-2">
           <span className="font-display text-xl font-bold text-[#1B4930] dark:text-[#F4F6FA]">Last Donkey</span>
           <span className="text-xs font-semibold text-[#5E5244] dark:text-[#9AA5B8]">
@@ -832,7 +832,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-5">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 safe-pb-main pt-2 space-y-5">
         {isOnline && connectionInfo && connectionInfo.status !== 'connected' && (
           <ConnectionBanner
             connectionInfo={connectionInfo}
@@ -1617,7 +1617,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
       {/* Online Results Home Navigation Confirmation Modal */}
       {showHomeConfirmModal && isOnline && onlineRoom && (
         <div
-          className="fixed inset-0 z-50 bg-[#1B1610]/65 dark:bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1B1610]/65 dark:bg-black/75 backdrop-blur-[2px] flex items-center justify-center safe-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="results-home-confirm-title"
@@ -1699,7 +1699,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
       {/* Host-only Explicit Seat Removal / Bot Replacement / Capacity Change Confirmation Modal */}
       {confirmHostAction && isOnline && onlineRoom && (
         <div
-          className="fixed inset-0 z-50 bg-[#1B1610]/65 dark:bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1B1610]/65 dark:bg-black/75 backdrop-blur-[2px] flex items-center justify-center safe-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="host-action-confirm-title"

@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  Check,
   ChevronRight,
   Clock,
   Crown,
@@ -15,6 +16,7 @@ import {
   Menu,
   Palette,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -232,11 +234,17 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
+  const publicRoomsSectionRef = useRef<HTMLDivElement | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const [highlightPublicRooms, setHighlightPublicRooms] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
     };
   }, []);
 
@@ -1043,15 +1051,39 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-start lg:items-stretch">
-          {/* Left Column — Four Gameplay Modes (+ Join by Code merged on desktop, separate panel on mobile) */}
-          <div className="lg:col-span-6 lg:self-start w-full max-w-lg mx-auto lg:max-w-none space-y-3">
-            <SkeuoPanel screws className="px-5 py-5">
+        <div
+          data-testid="home-main-panels-grid"
+          className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-5 items-start lg:items-stretch"
+        >
+          {/* Left Column — Four Gameplay Modes (+ Join by Code merged at bottom on desktop, separate panel on mobile) */}
+          <div
+            data-testid="home-gameplay-column"
+            className="w-full max-w-lg mx-auto lg:max-w-none min-w-0 flex flex-col gap-3"
+          >
+            <SkeuoPanel
+              screws
+              data-testid="home-gameplay-panel"
+              className="px-5 py-5 lg:flex-1 lg:flex lg:flex-col"
+            >
               <div className="space-y-2.5 lg:space-y-3">
-                {/* Primary Emerald CTA — Public Online Games */}
+                {/* Primary Emerald CTA — Scrolls directly to Public Rooms */}
                 <button
                   type="button"
-                  onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')}
+                  data-testid="home-play-online-btn"
+                  onClick={() => {
+                    publicRoomsSectionRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'start',
+                    });
+                    setHighlightPublicRooms(true);
+                    if (highlightTimerRef.current !== null) {
+                      window.clearTimeout(highlightTimerRef.current);
+                    }
+                    highlightTimerRef.current = window.setTimeout(() => {
+                      setHighlightPublicRooms(false);
+                    }, 1200);
+                    void loadPublic();
+                  }}
                   className="w-full min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-emerald midnight-play-online text-left flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -1062,34 +1094,35 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                       <div className="font-display text-lg sm:text-xl font-bold text-[#F9FFF9] leading-tight">
                         Play Online
                       </div>
-                      <div className="text-xs text-[#D5EFE0] dark:text-[#B8EAD0] leading-snug mt-0.5">
-                        Host or join public tables
+                      <div className="text-xs text-[#E2F6EA] dark:text-[#C8F3DC] leading-snug mt-0.5">
+                        Browse, join or host public tables
                       </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#D5EFE0] dark:text-[#86EFAC] shrink-0" aria-hidden="true" />
+                  <ChevronRight className="w-5 h-5 text-[#E2F6EA] dark:text-[#86EFAC] shrink-0" aria-hidden="true" />
                 </button>
 
-                {/* Secondary CTA — Private Games with Friends (Classic Ivory / Midnight Warm-Bronze) */}
+                {/* Secondary CTA — Private Games with Friends (Classic Ivory / Midnight Warm-Bronze / Legacy Forest-Green) */}
                 <button
                   type="button"
+                  data-testid="home-play-with-friends-btn"
                   onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')}
                   className="w-full min-h-[56px] sm:min-h-[60px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-ivory midnight-friends-btn text-left flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#EFE5D2] dark:bg-[#492D19] border border-[#D4C4A8] dark:border-[#945B2D] flex items-center justify-center shrink-0 shadow-inner text-[#6D532B] dark:text-[#F5923E]">
+                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#E8DBC5] dark:bg-[#492D19] border border-[#BFA988] dark:border-[#945B2D] flex items-center justify-center shrink-0 shadow-inner text-[#4A3416] dark:text-[#F5923E]">
                       <Users className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <div className="font-display text-lg sm:text-xl font-bold text-[#231D17] dark:text-[#F4F7FC] leading-tight">
+                      <div className="font-display text-lg sm:text-xl font-bold text-[#1F1914] dark:text-[#F4F7FC] leading-tight">
                         Play with Friends
                       </div>
-                      <div className="text-xs text-[#645748] dark:text-[#A4B0C4] leading-snug mt-0.5">
+                      <div className="text-xs text-[#4E4235] dark:text-[#CBD5E1] leading-snug mt-0.5">
                         Create a private room and invite
                       </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#7A6B5A] dark:text-[#9AA7BD] shrink-0" aria-hidden="true" />
+                  <ChevronRight className="w-5 h-5 text-[#4E4235] dark:text-[#CBD5E1] shrink-0" aria-hidden="true" />
                 </button>
 
                 {/* 2-Column Tactile Modes — Practice vs Bots & Pass & Play */}
@@ -1099,7 +1132,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     onClick={() => onOpenPractice(safeName(), chosenAvatarOrUndefined)}
                     className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] dark:text-[#EDF2F9] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
                   >
-                    <Bot className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
+                    <Bot className="w-4 h-4 sm:w-5 sm:h-5 text-[#5A421E] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
                     <span className="whitespace-nowrap">Practice vs Bots</span>
                   </button>
 
@@ -1108,17 +1141,17 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     onClick={() => onOpenPassAndPlay(safeName(), chosenAvatarOrUndefined)}
                     className="min-h-[48px] sm:min-h-[52px] px-2.5 sm:px-3.5 py-2 rounded-[15px] sm:rounded-[16px] skeuo-btn-ivory font-display font-bold text-[13px] sm:text-base text-[#231D17] dark:text-[#EDF2F9] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer"
                   >
-                    <Users className="w-4 h-4 sm:w-5 sm:h-5 text-[#6D532B] dark:text-[#9EB0CA] shrink-0" aria-hidden="true" />
+                    <Users className="w-4 h-4 sm:w-5 sm:h-5 text-[#5A421E] dark:text-[#9EB0CA] shrink-0" aria-hidden="true" />
                     <span className="whitespace-nowrap">Pass &amp; Play</span>
                   </button>
                 </div>
               </div>
 
-              {/* Desktop-only merged Join by Code section */}
+              {/* Desktop-only merged Join by Code section anchored toward the bottom */}
               {isDesktopLayout && (
                 <div
                   data-testid="desktop-merged-join-by-code"
-                  className="mt-4 pt-3.5 border-t border-[#D8CBB5]/85 dark:border-[#2B3548] shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                  className="mt-4 lg:mt-auto pt-4 border-t border-[#D8CBB5]/85 dark:border-[#2B3548] shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
                 >
                   {joinByCodeForm}
                 </div>
@@ -1134,8 +1167,21 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
 
           {/* Right Column — Public Rooms Discovery */}
-          <div className="lg:col-span-6 w-full max-w-lg mx-auto lg:max-w-none lg:flex lg:flex-col">
-            <SkeuoPanel screws className="px-5 py-[18px] lg:py-5 lg:flex-1 lg:flex lg:flex-col">
+          <div
+            id="public-rooms-section"
+            ref={publicRoomsSectionRef}
+            data-testid="public-rooms-section"
+            className="w-full max-w-lg mx-auto lg:max-w-none min-w-0 flex flex-col scroll-mt-4"
+          >
+            <SkeuoPanel
+              screws
+              data-testid="public-rooms-panel"
+              className={`px-5 py-[18px] lg:py-5 lg:flex-1 lg:flex lg:flex-col min-h-0 transition-shadow duration-300 ${
+                highlightPublicRooms
+                  ? 'ring-2 ring-[#1E6B42] dark:ring-[#34D399] shadow-[0_0_0_4px_rgba(30,107,66,0.18)] dark:shadow-[0_0_0_4px_rgba(52,211,153,0.22)]'
+                  : ''
+              }`}
+            >
               <div className="flex items-center justify-between gap-2.5">
                 <h2 className="font-display text-lg sm:text-xl font-bold text-[#1B4930] dark:text-[#F4F7FC] flex items-center gap-2 flex-wrap leading-tight">
                   <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-[#1E6B42] dark:text-[#F38A35] shrink-0" aria-hidden="true" />
@@ -1157,23 +1203,42 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 </button>
               </div>
 
+              {/* Prominent + Create Public Room CTA — always accessible even when no rooms exist */}
+              <div className="mt-3">
+                <button
+                  type="button"
+                  data-testid="create-public-room-btn"
+                  onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')}
+                  className="w-full min-h-[46px] px-4 py-2 rounded-2xl skeuo-btn-emerald midnight-action-orange font-display font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.75] shrink-0" aria-hidden="true" />
+                  <span>Create Public Room</span>
+                </button>
+              </div>
+
               {/* Room Capacity & Availability Tactile Filter Bar */}
               <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="skeuo-segment-track p-1 rounded-xl inline-flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar max-w-full">
+                <div
+                  role="group"
+                  aria-label="Filter public rooms by player count"
+                  className="skeuo-segment-track p-1 rounded-xl inline-flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar max-w-full"
+                >
                   {(['all', 2, 3, 4, 5, 6] as const).map((cap) => {
                     const active = capacityFilter === cap;
                     return (
                       <button
                         key={cap}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setCapacityFilter(cap)}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
                           active
-                            ? 'skeuo-segment-active-emerald'
+                            ? 'skeuo-option-selected'
                             : 'text-[#5A4D3F] dark:text-[#98A6BD] hover:text-[#231D17] dark:hover:text-[#F2F5FA]'
                         }`}
                       >
-                        {cap === 'all' ? 'All' : `${cap}P`}
+                        {active && <Check className="w-3 h-3 stroke-[3] shrink-0" aria-hidden="true" />}
+                        <span>{cap === 'all' ? 'All' : `${cap}P`}</span>
                       </button>
                     );
                   })}
@@ -1183,13 +1248,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   type="button"
                   onClick={() => setOpenOnlyFilter((prev) => !prev)}
                   aria-pressed={openOnlyFilter}
-                  className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                     openOnlyFilter
-                      ? 'skeuo-btn-emerald'
+                      ? 'skeuo-option-selected'
                       : 'skeuo-btn-ivory text-[#3C3126] dark:text-[#CBD5E1]'
                   }`}
                 >
-                  {openOnlyFilter ? 'Open Seats Only' : 'All Status'}
+                  {openOnlyFilter && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                  <span>{openOnlyFilter ? 'Open Seats Only' : 'All Status'}</span>
                 </button>
               </div>
 
@@ -1210,7 +1276,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               )}
 
               {/* Public Room List */}
-              <div className="mt-2.5 sm:mt-3 space-y-2 lg:flex-1 lg:flex lg:flex-col">
+              <div className="mt-2.5 sm:mt-3 lg:flex-1 lg:flex lg:flex-col min-h-0">
                 {!hasLoadedRooms && loadingRooms ? (
                   <div className="rounded-2xl skeuo-card-inset px-4 py-5 text-center lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center">
                     <RefreshCw className="w-5 h-5 text-[#1E6B42] dark:text-[#4ADE80] animate-spin mx-auto" />
@@ -1252,8 +1318,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     <p className="text-xs text-[#6E6051] dark:text-[#9AA7BD] leading-relaxed">
                       {publicRooms.length === 0 ? (
                         <>
-                          Tap <strong className="dark:text-[#F2F5FA]">Play Online</strong> to host a
-                          public table.
+                          Tap <strong className="dark:text-[#F2F5FA]">+ Create Public Room</strong>{' '}
+                          above to host a public table.
                         </>
                       ) : (
                         'Reset your filters to view other public rooms.'
@@ -1273,7 +1339,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     )}
                   </div>
                 ) : (
-                  filteredPublicRooms.map((room) => {
+                  <div
+                    data-testid="public-rooms-list"
+                    className="space-y-2 lg:flex-1 lg:min-h-0 max-h-[60dvh] lg:max-h-[clamp(15rem,36dvh,22rem)] overflow-y-auto overscroll-contain pr-1 -mr-1"
+                  >
+                    {filteredPublicRooms.map((room) => {
                     const isJoiningThis = joiningRoomCode === room.roomCode;
                     const statusLabel =
                       room.status === 'playing'
@@ -1381,7 +1451,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                         )}
                       </div>
                     );
-                  })
+                  })}
+                  </div>
                 )}
               </div>
             </SkeuoPanel>

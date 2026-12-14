@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -369,13 +370,14 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
                   aria-selected={activeTab === 'password'}
                   data-testid="tab-delete-password"
                   onClick={() => handleTabSwitch('password')}
-                  className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-colors cursor-pointer text-left sm:text-center ${
+                  className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-all cursor-pointer inline-flex items-center justify-start sm:justify-center gap-1.5 ${
                     activeTab === 'password'
-                      ? 'bg-[#1B663D] text-white border-[#1B663D]'
+                      ? 'skeuo-option-selected'
                       : 'bg-[#F8F3E8] dark:bg-white/5 text-[#3E352B] dark:text-[#CBD5E1] border-[#D8CBB4] dark:border-white/10 hover:bg-[#EFE7D8] dark:hover:bg-white/10'
                   }`}
                 >
-                  Email &amp; Password
+                  {activeTab === 'password' && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={3} aria-hidden="true" />}
+                  <span>Email &amp; Password</span>
                 </button>
                 <button
                   type="button"
@@ -383,13 +385,14 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
                   aria-selected={activeTab === 'google'}
                   data-testid="tab-delete-google"
                   onClick={() => handleTabSwitch('google')}
-                  className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-colors cursor-pointer text-left sm:text-center ${
+                  className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-all cursor-pointer inline-flex items-center justify-start sm:justify-center gap-1.5 ${
                     activeTab === 'google'
-                      ? 'bg-[#1B663D] text-white border-[#1B663D]'
+                      ? 'skeuo-option-selected'
                       : 'bg-[#F8F3E8] dark:bg-white/5 text-[#3E352B] dark:text-[#CBD5E1] border-[#D8CBB4] dark:border-white/10 hover:bg-[#EFE7D8] dark:hover:bg-white/10'
                   }`}
                 >
-                  Google Account
+                  {activeTab === 'google' && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={3} aria-hidden="true" />}
+                  <span>Google Account</span>
                 </button>
                 <button
                   type="button"
@@ -397,13 +400,14 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
                   aria-selected={activeTab === 'recovery_code'}
                   data-testid="tab-delete-recovery"
                   onClick={() => handleTabSwitch('recovery_code')}
-                  className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-colors cursor-pointer text-left sm:text-center ${
+                  className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-all cursor-pointer inline-flex items-center justify-start sm:justify-center gap-1.5 ${
                     activeTab === 'recovery_code'
-                      ? 'bg-[#1B663D] text-white border-[#1B663D]'
+                      ? 'skeuo-option-selected'
                       : 'bg-[#F8F3E8] dark:bg-white/5 text-[#3E352B] dark:text-[#CBD5E1] border-[#D8CBB4] dark:border-white/10 hover:bg-[#EFE7D8] dark:hover:bg-white/10'
                   }`}
                 >
-                  Guest Recovery Code
+                  {activeTab === 'recovery_code' && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={3} aria-hidden="true" />}
+                  <span>Guest Recovery Code</span>
                 </button>
               </div>
 

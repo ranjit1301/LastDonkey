@@ -3,15 +3,23 @@ package com.lastdonkey.game;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.View;
+import android.view.Window;
 import android.webkit.PermissionRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import java.util.Arrays;
@@ -23,6 +31,7 @@ public class MainActivity extends BridgeActivity {
     private static final String CUSTOM_JOIN_HOST = "join";
     private static final String BASE_ORIGIN = "https://lastdonkey.onrender.com";
     private static final long DEEP_LINK_DEDUPE_MS = 750L;
+    private static final int SYSTEM_BAR_BG_COLOR = Color.parseColor("#0C3724");
 
     private boolean pausedOnce = false;
     private String lastHandledDeepLinkUrl = null;
@@ -38,7 +47,71 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        configureEdgeToEdgeSystemBars();
         configureVoiceChatWebView();
+    }
+
+    /**
+     * Handles Android 15+ (API 35/36) edge-to-edge enforcement cleanly by applying
+     * status bar, display cutout, navigation bar, and soft keyboard (IME) insets on
+     * the root content container. Capacitors's SystemBars inset listener is disabled
+     * in capacitor.config.ts so this listener is the single authoritative owner.
+     *
+     * Returning a WindowInsetsCompat with zeroed systemBars/displayCutout/ime insets
+     * (rather than WindowInsetsCompat.CONSUMED) keeps Chromium WebView's inset
+     * recalculation intact (Chromium issue 461332423) while ensuring CSS
+     * env(safe-area-inset-*) resolves to 0px inside WebView with zero duplicate spacing.
+     */
+    private void configureEdgeToEdgeSystemBars() {
+        final Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+
+        final View decorView = window.getDecorView();
+        final WindowInsetsControllerCompat insetsController =
+            WindowCompat.getInsetsController(window, decorView);
+        if (insetsController != null) {
+            insetsController.setAppearanceLightStatusBars(false);
+            insetsController.setAppearanceLightNavigationBars(false);
+        }
+
+        final View contentView = findViewById(android.R.id.content);
+        if (contentView == null) {
+            return;
+        }
+        contentView.setBackgroundColor(SYSTEM_BAR_BG_COLOR);
+        ViewCompat.setOnApplyWindowInsetsListener(
+            contentView,
+            (view, windowInsets) -> {
+                final Insets systemBars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() |
+                    WindowInsetsCompat.Type.displayCutout()
+                );
+                final Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                final boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                final int bottomInset = imeVisible
+                    ? Math.max(systemBars.bottom, ime.bottom)
+                    : systemBars.bottom;
+                view.setPadding(
+                    systemBars.left,
+                    systemBars.top,
+                    systemBars.right,
+                    bottomInset
+                );
+                return new WindowInsetsCompat.Builder(windowInsets)
+                    .setInsets(
+                        WindowInsetsCompat.Type.systemBars() |
+                        WindowInsetsCompat.Type.displayCutout(),
+                        Insets.NONE
+                    )
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                    .setVisible(WindowInsetsCompat.Type.ime(), false)
+                    .build();
+            }
+        );
+        ViewCompat.requestApplyInsets(contentView);
     }
 
     @Override
@@ -177,6 +250,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        final View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            ViewCompat.requestApplyInsets(contentView);
+        }
         if (pausedOnce && this.bridge != null) {
             final WebView webView = this.bridge.getWebView();
             if (webView != null) {

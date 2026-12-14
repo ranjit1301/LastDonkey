@@ -302,7 +302,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#18120C]/70 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#18120C]/70 backdrop-blur-[2px] flex items-center justify-center safe-modal-backdrop overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="expr-demo-title"

@@ -68,7 +68,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
 
       {showGuide && (
         <div
-          className="fixed inset-0 z-50 bg-[#1B1610]/60 dark:bg-[#05070B]/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1B1610]/60 dark:bg-[#05070B]/75 backdrop-blur-[2px] flex items-center justify-center safe-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="install-guide-title"

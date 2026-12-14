@@ -485,7 +485,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   );
 
   return (
-    <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
+    <div className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col safe-px-screen">
       <SkeuoTopBar
         title="Player Profile"
         subtitle={
@@ -509,7 +509,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         }
       />
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-4">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 safe-pb-main pt-2 space-y-4">
         {feedback && (
           <div
             role={feedback.kind === 'error' ? 'alert' : 'status'}

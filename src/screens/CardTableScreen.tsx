@@ -1131,13 +1131,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     <div
       data-testid="card-table-viewport"
       data-game-speed={effectiveGameSpeed}
-      className="h-[100dvh] max-h-[100dvh] flex flex-col skeuo-canvas overflow-hidden overscroll-none"
+      className="h-[100dvh] max-h-[100dvh] flex flex-col skeuo-canvas overflow-hidden overscroll-none safe-px-screen"
     >
       {/* Top Brushed Silver-Linen Header Bar */}
       <header
-        className={`shrink-0 walnut-rail px-2 sm:px-5 pt-[max(0.3rem,env(safe-area-inset-top))] ${
+        className={`shrink-0 walnut-rail px-2 sm:px-5 pt-[calc(env(safe-area-inset-top,0px)+0.35rem)] ${
           mobileLayout.density === 'ultra' ? 'pb-1' : 'pb-1.5'
-        } sm:py-1.5 [@media(max-height:500px)]:py-1 flex items-center justify-between gap-1.5 sm:gap-2 z-30`}
+        } sm:pt-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:pb-1.5 [@media(max-height:500px)]:py-1 flex items-center justify-between gap-1.5 sm:gap-2 z-30`}
       >
         {/* Left: Exit Button (Disabled Mid-Trick) + Room Code Plaque + Difficulty Badge */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -1332,7 +1332,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Body Wrapper: Ivory Surround + Framed Emerald Table Well + Desktop Easy Sidebar */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Main Table Body */}
-        <main className="flex-1 min-w-0 min-h-0 relative flex flex-col justify-between gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 pb-[max(0.35rem,env(safe-area-inset-bottom))] sm:pb-2 overflow-x-hidden overflow-y-auto">
+        <main className="flex-1 min-w-0 min-h-0 relative flex flex-col justify-between gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.4rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] overflow-x-hidden overflow-y-auto">
           {/* MEDIUM MODE ONLY: Exact Remaining Suit Counts + Occasional Unobtrusive Hint */}
           {difficulty === 'medium' && (
             <MediumAssistBar removedCards={gameState.removedCards} hint={mediumHint} />
@@ -2031,7 +2031,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Pass-and-Play Privacy Handoff Curtain */}
       {needsPrivacyCurtain && activeTurnPlayer && (
         <div
-          className="fixed inset-0 z-30 skeuo-canvas/95 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
+          className="fixed inset-0 z-30 skeuo-canvas/95 backdrop-blur-xs flex items-center justify-center safe-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="privacy-curtain-title"
@@ -2070,7 +2070,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Voluntary Exit Confirmation Modal */}
       {confirmLeave && (
         <div
-          className="fixed inset-0 z-50 bg-[#1A140E]/60 dark:bg-black/72 backdrop-blur-[3px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1A140E]/60 dark:bg-black/72 backdrop-blur-[3px] flex items-center justify-center safe-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-exit-title"
@@ -2130,7 +2130,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       {/* Safe-Finished Player: Finish Game Confirmation Dialog */}
       {confirmFinishPractice && canFinishGameNow && (
         <div
-          className="fixed inset-0 z-50 bg-[#1A140E]/60 dark:bg-black/72 backdrop-blur-[3px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1A140E]/60 dark:bg-black/72 backdrop-blur-[3px] flex items-center justify-center safe-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="finish-practice-title"

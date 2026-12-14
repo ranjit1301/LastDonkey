@@ -34,7 +34,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen skeuo-canvas flex flex-col">
+    <div className="min-h-dvh skeuo-canvas flex flex-col safe-px-screen">
       <SkeuoTopBar
         title="Settings"
         subtitle="Theme, audio, card controls, timers & device preferences"
@@ -42,7 +42,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         backLabel={backLabel}
       />
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-5">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 safe-pb-main pt-2 space-y-5">
         <SkeuoPanel screws className="divide-y divide-[#E3D8C5] dark:divide-[#283144] overflow-hidden">
           {/* Visual Theme (Classic / Midnight / Legacy) */}
           {onSelectTheme && (
@@ -72,12 +72,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       aria-checked={isSelected}
                       data-testid={`settings-theme-option-${id}`}
                       onClick={() => onSelectTheme(id)}
-                      className={`text-left rounded-2xl p-2.5 transition-all cursor-pointer border-2 flex flex-col gap-2 ${
+                      className={`text-left rounded-2xl p-2.5 transition-all cursor-pointer flex flex-col gap-2 ${
                         isSelected
-                          ? id === 'legacy'
-                            ? 'skeuo-card-inset border-[#D95732] shadow-[0_0_0_2px_rgba(217,87,50,0.2)]'
-                            : 'skeuo-card-inset border-[#1E7A48] dark:border-[#F07C28] shadow-[0_0_0_2px_rgba(30,122,72,0.18)] dark:shadow-[0_0_0_2px_rgba(240,124,40,0.26)]'
-                          : 'skeuo-card-inset border-transparent hover:border-[#BFA988] dark:hover:border-[#46536E]'
+                          ? 'skeuo-card-selected'
+                          : 'skeuo-card-inset border-2 border-transparent hover:border-[#BFA988] dark:hover:border-[#46536E]'
                       }`}
                     >
                       <ThemePreviewArtwork themeId={id} compact />
@@ -87,24 +85,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             <span className="font-display text-sm font-bold text-[#282119] dark:text-[#F2F5FA]">
                               {meta.name}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[#E9DEC9] dark:bg-[#232B3B] text-[#6B5A45] dark:text-[#A6B4CA]">
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[#E9DEC9] dark:bg-[#232B3B] text-[#5C4B38] dark:text-[#B8C4D8]">
                               {meta.badge}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[#635648] dark:text-[#9AA7BD] leading-snug">
+                          <p className="mt-0.5 text-[11px] text-[#5A4E40] dark:text-[#B2C0D4] leading-snug">
                             {meta.tagline}
                           </p>
                         </div>
                         <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-all ${
                             isSelected
-                              ? id === 'legacy'
-                                ? 'bg-[#D95732] text-white'
-                                : 'bg-[#1E7A48] dark:bg-[#F07C28] text-white'
-                              : 'border border-[#C2B39C] dark:border-[#3D4961]'
+                              ? 'skeuo-check-badge'
+                              : 'border-2 border-[#B8A790] dark:border-[#46536D]'
                           }`}
                         >
-                          {isSelected && <Check className="w-3 h-3 stroke-[2.8]" aria-hidden="true" />}
+                          {isSelected && <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />}
                         </span>
                       </div>
                     </button>
@@ -130,13 +126,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               aria-checked={settings.soundEnabled}
               aria-label="Sound Effects"
               onClick={() => patch({ soundEnabled: !settings.soundEnabled })}
-              className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+              className={`min-h-[40px] min-w-[78px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
                 settings.soundEnabled
-                  ? 'skeuo-btn-emerald'
+                  ? 'skeuo-option-selected'
                   : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
-              {settings.soundEnabled ? 'On' : 'Off'}
+              {settings.soundEnabled && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+              <span>{settings.soundEnabled ? 'On' : 'Off'}</span>
             </button>
           </div>
 
@@ -156,13 +153,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               aria-checked={settings.vibrationEnabled}
               aria-label="Vibration / Haptic Feedback"
               onClick={() => patch({ vibrationEnabled: !settings.vibrationEnabled })}
-              className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+              className={`min-h-[40px] min-w-[78px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
                 settings.vibrationEnabled
-                  ? 'skeuo-btn-emerald'
+                  ? 'skeuo-option-selected'
                   : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
-              {settings.vibrationEnabled ? 'On' : 'Off'}
+              {settings.vibrationEnabled && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+              <span>{settings.vibrationEnabled ? 'On' : 'Off'}</span>
             </button>
           </div>
 
@@ -182,13 +180,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               aria-checked={settings.animationsEnabled}
               aria-label="Game Animations"
               onClick={() => patch({ animationsEnabled: !settings.animationsEnabled })}
-              className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+              className={`min-h-[40px] min-w-[78px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
                 settings.animationsEnabled
-                  ? 'skeuo-btn-emerald'
+                  ? 'skeuo-option-selected'
                   : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
-              {settings.animationsEnabled ? 'On' : 'Off'}
+              {settings.animationsEnabled && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+              <span>{settings.animationsEnabled ? 'On' : 'Off'}</span>
             </button>
           </div>
 
@@ -207,21 +206,25 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               aria-label="Player turn timer"
               className="skeuo-segment-track inline-flex flex-wrap gap-1 p-1 rounded-xl self-start sm:self-auto"
             >
-              {([0, 10, 15, 20, 30] as TurnTimerSeconds[]).map((sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  aria-pressed={settings.turnTimerSeconds === sec}
-                  onClick={() => patch({ turnTimerSeconds: sec })}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all ${
-                    settings.turnTimerSeconds === sec
-                      ? 'skeuo-segment-active-emerald'
-                      : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
-                  }`}
-                >
-                  {sec === 0 ? 'Off' : `${sec}s`}
-                </button>
-              ))}
+              {([0, 10, 15, 20, 30] as TurnTimerSeconds[]).map((sec) => {
+                const active = settings.turnTimerSeconds === sec;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => patch({ turnTimerSeconds: sec })}
+                    className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all inline-flex items-center justify-center gap-1 ${
+                      active
+                        ? 'skeuo-option-selected'
+                        : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
+                    }`}
+                  >
+                    {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                    <span>{sec === 0 ? 'Off' : `${sec}s`}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -245,21 +248,25 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   { id: 'confirm', label: 'Select & Play' },
                   { id: 'single-tap', label: 'Single Tap' },
                 ] as { id: PlayTapMode; label: string }[]
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={settings.playTapMode === opt.id}
-                  onClick={() => patch({ playTapMode: opt.id })}
-                  className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
-                    settings.playTapMode === opt.id
-                      ? 'skeuo-segment-active-emerald'
-                      : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              ).map((opt) => {
+                const active = settings.playTapMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => patch({ playTapMode: opt.id })}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
+                      active
+                        ? 'skeuo-option-selected'
+                        : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
+                    }`}
+                  >
+                    {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -282,25 +289,31 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 type="button"
                 aria-pressed={settings.sortOrder === 'desc'}
                 onClick={() => patch({ sortOrder: 'desc' })}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
                   settings.sortOrder === 'desc'
-                    ? 'skeuo-segment-active-emerald'
+                    ? 'skeuo-option-selected'
                     : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
                 }`}
               >
-                A → 2
+                {settings.sortOrder === 'desc' && (
+                  <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+                )}
+                <span>A → 2</span>
               </button>
               <button
                 type="button"
                 aria-pressed={settings.sortOrder === 'asc'}
                 onClick={() => patch({ sortOrder: 'asc' })}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
                   settings.sortOrder === 'asc'
-                    ? 'skeuo-segment-active-emerald'
+                    ? 'skeuo-option-selected'
                     : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
                 }`}
               >
-                2 → A
+                {settings.sortOrder === 'asc' && (
+                  <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+                )}
+                <span>2 → A</span>
               </button>
             </div>
           </div>
@@ -326,21 +339,25 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   { id: 'normal', label: 'Normal' },
                   { id: 'fast', label: 'Fast' },
                 ] as { id: GameSpeed; label: string }[]
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={settings.gameSpeed === opt.id}
-                  onClick={() => patch({ gameSpeed: opt.id })}
-                  className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
-                    settings.gameSpeed === opt.id
-                      ? 'skeuo-segment-active-emerald'
-                      : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              ).map((opt) => {
+                const active = settings.gameSpeed === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => patch({ gameSpeed: opt.id })}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
+                      active
+                        ? 'skeuo-option-selected'
+                        : 'text-[#4E4136] dark:text-[#9CA8BE] hover:text-[#282119] dark:hover:text-[#F2F5FA]'
+                    }`}
+                  >
+                    {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -359,13 +376,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               role="switch"
               aria-checked={settings.autoAdvanceTricks}
               onClick={() => patch({ autoAdvanceTricks: !settings.autoAdvanceTricks })}
-              className={`min-h-[40px] min-w-[74px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+              className={`min-h-[40px] min-w-[82px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
                 settings.autoAdvanceTricks
-                  ? 'skeuo-btn-emerald'
+                  ? 'skeuo-option-selected'
                   : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
-              {settings.autoAdvanceTricks ? 'Auto' : 'Manual'}
+              {settings.autoAdvanceTricks && (
+                <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+              )}
+              <span>{settings.autoAdvanceTricks ? 'Auto' : 'Manual'}</span>
             </button>
           </div>
 
@@ -384,13 +404,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               role="switch"
               aria-checked={settings.openHandsTesting}
               onClick={() => patch({ openHandsTesting: !settings.openHandsTesting })}
-              className={`min-h-[40px] min-w-[70px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+              className={`min-h-[40px] min-w-[78px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
                 settings.openHandsTesting
-                  ? 'skeuo-btn-emerald'
+                  ? 'skeuo-option-selected'
                   : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
               }`}
             >
-              {settings.openHandsTesting ? 'On' : 'Off'}
+              {settings.openHandsTesting && (
+                <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+              )}
+              <span>{settings.openHandsTesting ? 'On' : 'Off'}</span>
             </button>
           </div>
 

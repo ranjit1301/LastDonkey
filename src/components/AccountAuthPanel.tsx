@@ -1039,7 +1039,7 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="terms-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-[#1E1914]/55 dark:bg-[#05070B]/80 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center safe-modal-backdrop bg-[#1E1914]/55 dark:bg-[#05070B]/80 backdrop-blur-[2px]"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowTermsModal(false);
           }}
@@ -1120,7 +1120,7 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-account-title"
-          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-[#1E1914]/55 dark:bg-[#05070B]/80 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center safe-modal-backdrop bg-[#1E1914]/55 dark:bg-[#05070B]/80 backdrop-blur-[2px]"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowDeleteModal(false);
           }}

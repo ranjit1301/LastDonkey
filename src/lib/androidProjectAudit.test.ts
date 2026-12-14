@@ -49,31 +49,39 @@ describe('Android APK project readiness', () => {
     assert.ok(versionCodeMatch, 'versionCode must be defined in android/app/build.gradle');
     assert.equal(
       Number(versionCodeMatch[1]),
-      3,
-      `Expected versionCode 3 for Play closed testing release, got ${versionCodeMatch[1]}`,
+      4,
+      `Expected versionCode 4 for Play closed testing release v1.3, got ${versionCodeMatch[1]}`,
     );
 
     const versionNameMatch = appGradle.match(/versionName\s+"([^"]+)"/);
     assert.ok(versionNameMatch, 'versionName must be defined in android/app/build.gradle');
     assert.equal(
       versionNameMatch[1],
-      '1.2',
-      `Expected versionName "1.2" for Play closed testing release, got ${versionNameMatch[1]}`,
+      '1.3',
+      `Expected versionName "1.3" for Play closed testing release, got ${versionNameMatch[1]}`,
     );
 
     const capJson = JSON.parse(
       readFileSync(resolve(root, 'android/app/src/main/assets/capacitor.config.json'), 'utf8'),
-    ) as { appId: string; appName: string; server?: { url?: string; cleartext?: boolean } };
+    ) as {
+      appId: string;
+      appName: string;
+      server?: { url?: string; cleartext?: boolean };
+      plugins?: { SystemBars?: { insetsHandling?: string; style?: string } };
+    };
     assert.equal(capJson.appId, 'com.lastdonkey.game');
     assert.equal(capJson.appName, 'Last Donkey');
     assert.equal(capJson.server?.url, 'https://lastdonkey.onrender.com');
     assert.equal(capJson.server?.cleartext, false);
+    assert.equal(capJson.plugins?.SystemBars?.insetsHandling, 'disable');
+    assert.equal(capJson.plugins?.SystemBars?.style, 'DARK');
   });
 
-  it('declares voice chat microphone permissions and secure manifest attributes', () => {
+  it('declares voice chat microphone permissions, adjustResize keyboard mode, and secure manifest attributes', () => {
     const manifest = readFileSync(resolve(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
     assert.match(manifest, /android:allowBackup="false"/);
     assert.match(manifest, /android:usesCleartextTraffic="false"/);
+    assert.match(manifest, /android:windowSoftInputMode="adjustResize"/);
     assert.match(manifest, /<uses-permission android:name="android\.permission\.INTERNET"\s*\/>/);
     assert.match(manifest, /<uses-permission android:name="android\.permission\.RECORD_AUDIO"\s*\/>/);
     assert.match(manifest, /<uses-permission android:name="android\.permission\.MODIFY_AUDIO_SETTINGS"\s*\/>/);
@@ -99,6 +107,28 @@ describe('Android APK project readiness', () => {
     assert.match(mainActivity, /ActivityResultContracts\.RequestPermission/);
     assert.match(mainActivity, /public void onDestroy\(\)/);
   });
+
+  it('handles Android 15/16 edge-to-edge system bar, display cutout, and IME insets in MainActivity.java without duplicate padding or CONSUMED bug', () => {
+    const mainActivity = readFileSync(
+      resolve(root, 'android/app/src/main/java/com/lastdonkey/game/MainActivity.java'),
+      'utf8',
+    );
+    assert.match(mainActivity, /configureEdgeToEdgeSystemBars\(\)/);
+    assert.match(mainActivity, /WindowCompat\.setDecorFitsSystemWindows\(window,\s*false\)/);
+    assert.match(mainActivity, /WindowInsetsControllerCompat/);
+    assert.match(mainActivity, /setAppearanceLightStatusBars\(false\)/);
+    assert.match(mainActivity, /setAppearanceLightNavigationBars\(false\)/);
+    assert.match(mainActivity, /ViewCompat\.setOnApplyWindowInsetsListener/);
+    assert.match(mainActivity, /WindowInsetsCompat\.Type\.systemBars\(\)/);
+    assert.match(mainActivity, /WindowInsetsCompat\.Type\.displayCutout\(\)/);
+    assert.match(mainActivity, /WindowInsetsCompat\.Type\.ime\(\)/);
+    assert.match(mainActivity, /windowInsets\.isVisible\(WindowInsetsCompat\.Type\.ime\(\)\)/);
+    assert.match(mainActivity, /new WindowInsetsCompat\.Builder\(windowInsets\)/);
+    assert.match(mainActivity, /Insets\.NONE/);
+    assert.match(mainActivity, /\.setVisible\(WindowInsetsCompat\.Type\.ime\(\),\s*false\)/);
+    assert.doesNotMatch(mainActivity, /return WindowInsetsCompat\.CONSUMED;/);
+  });
+
 
   it('configures .github/workflows/android.yml for Capacitor Android APK builds from the android directory', () => {
     const workflowPath = resolve(root, '.github/workflows/android.yml');

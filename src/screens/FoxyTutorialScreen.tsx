@@ -6,6 +6,7 @@ import {
   BookOpen,
   Captions,
   CaptionsOff,
+  Check,
   CheckCircle2,
   Gamepad2,
   Home,
@@ -1620,13 +1621,13 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
 
   return (
     <div
-      className="min-h-screen skeuo-canvas text-[#282119] dark:text-[#F4F6FA] flex flex-col overflow-x-hidden"
+      className="min-h-dvh skeuo-canvas text-[#282119] dark:text-[#F4F6FA] flex flex-col overflow-x-hidden safe-px-screen"
       data-testid="foxy-tutorial-screen"
       data-tutorial-stage={stage}
       data-tutorial-lang={lang}
     >
       {/* Top Tutorial Header: Brushed Metallic Bar + Stage Progress + Language & Controls */}
-      <header className="relative z-20 w-full max-w-4xl mx-auto px-3 sm:px-6 pt-3 pb-2 space-y-2">
+      <header className="relative z-20 w-full max-w-4xl mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-2 space-y-2">
         <div className="skeuo-topbar rounded-[22px] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 flex-wrap">
           {/* Stage Progress Indicator */}
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1646,33 +1647,35 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             <div
               role="group"
               aria-label="Tutorial language"
-              className="skeuo-segment-track inline-flex items-center rounded-xl p-0.5"
+              className="skeuo-segment-track inline-flex items-center rounded-xl p-0.5 gap-0.5"
             >
               <button
                 type="button"
                 data-testid="tutorial-lang-en"
                 aria-pressed={lang === 'en'}
                 onClick={() => handleLanguageChange('en')}
-                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer touch-manipulation ${
                   lang === 'en'
-                    ? 'skeuo-segment-active-emerald'
+                    ? 'skeuo-option-selected'
                     : 'text-[#4E4136] hover:text-[#282119] dark:text-[#9AA5B8] dark:hover:text-[#F4F6FA]'
                 }`}
               >
-                EN
+                {lang === 'en' && <Check className="w-3 h-3 shrink-0" strokeWidth={3} aria-hidden="true" />}
+                <span>EN</span>
               </button>
               <button
                 type="button"
                 data-testid="tutorial-lang-te"
                 aria-pressed={lang === 'te'}
                 onClick={() => handleLanguageChange('te')}
-                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer touch-manipulation ${
                   lang === 'te'
-                    ? 'skeuo-segment-active-emerald'
+                    ? 'skeuo-option-selected'
                     : 'text-[#4E4136] hover:text-[#282119] dark:text-[#9AA5B8] dark:hover:text-[#F4F6FA]'
                 }`}
               >
-                తెలుగు
+                {lang === 'te' && <Check className="w-3 h-3 shrink-0" strokeWidth={3} aria-hidden="true" />}
+                <span>తెలుగు</span>
               </button>
             </div>
 

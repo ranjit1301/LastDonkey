@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   ChevronLeft,
   ChevronRight,
   Info,
@@ -313,13 +314,14 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                     setPlayerCount(count);
                     setPage(1);
                   }}
-                  className={`min-h-[40px] rounded-xl text-xs sm:text-sm font-display font-bold transition-all cursor-pointer ${
+                  className={`min-h-[40px] px-1.5 rounded-xl text-xs sm:text-sm font-display font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${
                     active
-                      ? 'skeuo-btn-emerald midnight-action-orange'
+                      ? 'skeuo-option-selected'
                       : 'skeuo-btn-ivory text-[#3A2E25] dark:text-[#DCE5F4]'
                   }`}
                 >
-                  {count}P
+                  {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                  <span>{count}P</span>
                 </button>
               );
             })}
@@ -329,7 +331,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           <div
             role="tablist"
             aria-label="Ranking time period"
-            className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl skeuo-recessed"
+            className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl skeuo-segment-track"
           >
             {PERIOD_LABELS.map((item) => {
               const active = period === item.id;
@@ -344,13 +346,14 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                     setPeriod(item.id);
                     setPage(1);
                   }}
-                  className={`min-h-[38px] rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                  className={`min-h-[38px] px-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 ${
                     active
-                      ? 'skeuo-panel text-[#1B4930] dark:text-[#FBBF24] shadow-sm'
+                      ? 'skeuo-option-selected'
                       : 'text-[#645748] dark:text-[#9AA7BD] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
                   }`}
                 >
-                  {item.label}
+                  {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                  <span>{item.label}</span>
                 </button>
               );
             })}

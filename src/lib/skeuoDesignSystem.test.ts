@@ -192,4 +192,116 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.equal(detectInstalledAppRuntime({ capacitorNative: true }), true);
     assert.equal(detectInstalledAppRuntime({ capacitorAndroidWebView: true }), true);
   });
+
+  it('defines high-contrast selected-option and safe-area classes across Classic, Midnight, and Legacy themes', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    for (const token of [
+      '.skeuo-option-selected',
+      '.skeuo-card-selected',
+      '.skeuo-check-badge',
+      '[data-theme="midnight"] .skeuo-option-selected',
+      '[data-theme="midnight"] .skeuo-card-selected',
+      '[data-theme="midnight"] .skeuo-check-badge',
+      '[data-theme="legacy"] .skeuo-option-selected',
+      '[data-theme="legacy"] .skeuo-card-selected',
+      '[data-theme="legacy"] .skeuo-check-badge',
+      '.safe-px-screen',
+      '.safe-pb-main',
+      '.safe-pb-sticky',
+      '.safe-modal-backdrop',
+    ]) {
+      assert.ok(css.includes(token), `Missing required theme/safe-area CSS rule: ${token}`);
+    }
+  });
+
+  it('uses checkmark + high-contrast selected states consistently across selectable controls', () => {
+    const filesUsingSelectedControls = [
+      'src/screens/CreateGameScreen.tsx',
+      'src/screens/WelcomeScreen.tsx',
+      'src/screens/SettingsScreen.tsx',
+      'src/screens/GameLobbyScreen.tsx',
+      'src/screens/LeaderboardScreen.tsx',
+      'src/screens/FoxyTutorialScreen.tsx',
+      'src/screens/DeleteAccountScreen.tsx',
+      'src/components/DifficultySelector.tsx',
+      'src/components/AvatarPicker.tsx',
+      'src/components/ThemeSelectorModal.tsx',
+    ];
+    for (const rel of filesUsingSelectedControls) {
+      const source = readFileSync(resolve(process.cwd(), rel), 'utf8');
+      assert.ok(
+        source.includes('skeuo-option-selected') || source.includes('skeuo-card-selected'),
+        `Expected selected-option CSS class in ${rel}`
+      );
+      assert.ok(
+        source.includes('<Check '),
+        `Expected non-color Check icon indicator in ${rel}`
+      );
+    }
+  });
+
+  it('simplifies room creation to entry-point headings without a redundant visibility toggle', () => {
+    const createSource = readFileSync(
+      resolve(process.cwd(), 'src/screens/CreateGameScreen.tsx'),
+      'utf8'
+    );
+    assert.ok(createSource.includes("'Create Public Room'"));
+    assert.ok(createSource.includes("'Create Private Room'"));
+    assert.ok(createSource.includes('Create Public Room & Open Lobby'));
+    assert.ok(createSource.includes('Create Private Room & Open Lobby'));
+    assert.ok(createSource.includes('data-testid="room-visibility-summary"'));
+    // Redundant Public/Private radio toggle must be removed
+    assert.ok(!createSource.includes('setVisibility('));
+    assert.ok(!createSource.includes('Room Visibility'));
+  });
+
+  it('provides + Create Public Room inside Public Rooms and scrolls Play Online directly to Public Rooms', () => {
+    const welcomeSource = readFileSync(
+      resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
+      'utf8'
+    );
+    assert.ok(welcomeSource.includes('data-testid="create-public-room-btn"'));
+    assert.ok(welcomeSource.includes('Create Public Room'));
+    assert.ok(welcomeSource.includes('data-testid="home-play-online-btn"'));
+    assert.ok(welcomeSource.includes('id="public-rooms-section"'));
+    assert.ok(welcomeSource.includes('publicRoomsSectionRef'));
+    assert.ok(welcomeSource.includes("onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')"));
+    assert.ok(welcomeSource.includes("onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')"));
+  });
+
+  it('stretches left gameplay and right Public Rooms panels equally on desktop with bottom Join by Code and scrollable room list', () => {
+    const welcomeSource = readFileSync(
+      resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
+      'utf8'
+    );
+    assert.ok(welcomeSource.includes('data-testid="home-main-panels-grid"'));
+    assert.ok(welcomeSource.includes('grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-5 items-start lg:items-stretch'));
+    assert.ok(!welcomeSource.includes('lg:self-start'));
+    assert.ok(welcomeSource.includes('data-testid="home-gameplay-panel"'));
+    assert.ok(welcomeSource.includes('className="px-5 py-5 lg:flex-1 lg:flex lg:flex-col"'));
+    assert.ok(welcomeSource.includes('data-testid="desktop-merged-join-by-code"'));
+    assert.ok(welcomeSource.includes('lg:mt-auto'));
+    assert.ok(welcomeSource.includes('data-testid="public-rooms-panel"'));
+    assert.ok(welcomeSource.includes('data-testid="public-rooms-list"'));
+    assert.ok(welcomeSource.includes('overflow-y-auto overscroll-contain'));
+  });
+
+  it('preserves Play with Friends button background and high-contrast text/icon/arrow across Classic, Midnight, and Legacy themes', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    const welcomeSource = readFileSync(
+      resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
+      'utf8'
+    );
+    assert.ok(welcomeSource.includes('data-testid="home-play-with-friends-btn"'));
+    assert.ok(welcomeSource.includes('text-[#1F1914] dark:text-[#F4F7FC]'));
+    assert.ok(welcomeSource.includes('text-[#4E4235] dark:text-[#CBD5E1]'));
+    // Ensure .skeuo-btn-ivory never overrides .midnight-friends-btn in Midnight or Legacy
+    assert.ok(css.includes('[data-theme="midnight"] .skeuo-btn-ivory:not(.midnight-friends-btn)'));
+    assert.ok(css.includes('[data-theme="legacy"] .skeuo-btn-ivory:not(.midnight-friends-btn)'));
+    assert.ok(!css.includes('[data-theme="legacy"] .skeuo-btn-ivory,'));
+    assert.ok(!css.includes('[data-theme="midnight"] .skeuo-btn-ivory {'));
+    assert.ok(css.includes('[data-theme="legacy"] .midnight-friends-btn div.text-xs'));
+    assert.ok(css.includes('[data-theme="legacy"] .midnight-play-online div.text-xs'));
+  });
 });
+

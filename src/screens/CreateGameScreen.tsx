@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, ChevronDown, ChevronUp, Globe, Lock, Users } from 'lucide-react';
+import { Bot, Check, ChevronDown, ChevronUp, Globe, Lock, Users } from 'lucide-react';
 import { getDealingCounts, type DifficultyMode } from '../engine';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { PlayerAvatar } from '../components/BotAvatar';
@@ -58,20 +58,17 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [tableName, setTableName] = useState('');
   const [capacity, setCapacity] = useState<number>(4);
-  const [visibility, setVisibility] = useState<RoomVisibility>(initialVisibility);
   const [turnTimerSeconds, setTurnTimerSeconds] = useState<TurnTimerSeconds>(defaultTurnTimer);
   const [difficulty, setDifficulty] = useState<DifficultyMode>(defaultDifficulty);
 
+  const visibility: RoomVisibility = initialVisibility;
+  const isPublicRoom = visibility === 'public';
   const selectedAvatarProfile = getBotAvatarById(selectedAvatarId);
   const dealingCounts = getDealingCounts(capacity);
 
   useEffect(() => {
     setSelectedAvatarId(initialAvatarId);
   }, [initialAvatarId]);
-
-  useEffect(() => {
-    setVisibility(initialVisibility);
-  }, [initialVisibility]);
 
   useEffect(() => {
     setTurnTimerSeconds(defaultTurnTimer);
@@ -115,22 +112,36 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
     );
   };
 
+  const pageHeading =
+    createMode === 'online'
+      ? isPublicRoom
+        ? 'Create Public Room'
+        : 'Create Private Room'
+      : createMode === 'pass-and-play'
+        ? 'Pass & Play Setup'
+        : 'Practice vs Bots';
+
+  const pageSubtitle =
+    createMode === 'online'
+      ? isPublicRoom
+        ? 'Listed in Public Rooms so players can join open seats (2–6 players)'
+        : 'Private invite-only room · share by 6-character code or link (2–6 players)'
+      : 'Choose room size (2–6 players), difficulty and table settings';
+
   return (
-    <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
+    <div
+      data-testid="create-game-screen"
+      data-room-visibility={visibility}
+      className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col safe-px-screen"
+    >
       <SkeuoTopBar
-        title={
-          createMode === 'online'
-            ? 'Create Online Room'
-            : createMode === 'pass-and-play'
-              ? 'Pass & Play Setup'
-              : 'Practice vs Bots'
-        }
-        subtitle="Choose room size (2–6 players), difficulty and table settings"
+        title={pageHeading}
+        subtitle={pageSubtitle}
         onBack={onBack}
         maxWidthClass="max-w-2xl"
       />
 
-      <main className="flex-1 w-full max-w-2xl mx-auto px-3.5 sm:px-6 pb-10 pt-2">
+      <main className="flex-1 w-full max-w-2xl mx-auto px-3.5 sm:px-6 safe-pb-main pt-2">
         <SkeuoPanel screws className="p-5 sm:p-7">
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Tactile Mode Switcher */}
@@ -141,7 +152,11 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             >
               {(
                 [
-                  { id: 'online', label: 'Online Room', icon: Globe },
+                  {
+                    id: 'online',
+                    label: isPublicRoom ? 'Public Room' : 'Private Room',
+                    icon: isPublicRoom ? Globe : Lock,
+                  },
                   { id: 'practice', label: 'Practice Bots', icon: Bot },
                   { id: 'pass-and-play', label: 'Pass & Play', icon: Users },
                 ] as const
@@ -155,16 +170,51 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                     onClick={() => setCreateMode(id)}
                     className={`min-h-[46px] px-1.5 sm:px-2.5 py-2 rounded-xl text-[11px] sm:text-sm font-bold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition-all cursor-pointer ${
                       active
-                        ? 'skeuo-segment-active-emerald'
+                        ? 'skeuo-option-selected'
                         : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{label}</span>
+                    <span className="inline-flex items-center gap-1">
+                      {active ? (
+                        <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{label}</span>
+                    </span>
                   </button>
                 );
               })}
             </div>
+
+            {/* Entry-point room type summary (no redundant visibility toggle) */}
+            {createMode === 'online' && (
+              <div
+                data-testid="room-visibility-summary"
+                className="rounded-2xl skeuo-card-inset px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#5A4D3F] dark:text-[#B4C0D4]"
+              >
+                {isPublicRoom ? (
+                  <Globe className="w-4 h-4 text-[#1E6B42] dark:text-[#4ADE80] shrink-0 mt-0.5" aria-hidden="true" />
+                ) : (
+                  <Lock className="w-4 h-4 text-[#A47A2A] dark:text-[#FBBF24] shrink-0 mt-0.5" aria-hidden="true" />
+                )}
+                <p className="leading-relaxed">
+                  {isPublicRoom ? (
+                    <>
+                      <strong className="text-[#231D17] dark:text-[#F4F7FC]">Public Room</strong> ·
+                      Listed in Public Rooms on the Home screen so players can join open seats
+                      directly until full.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-[#231D17] dark:text-[#F4F7FC]">Private Room</strong> ·
+                      Hidden from public discovery. Invite friends by 6-character code or revocable
+                      link, with full host controls in the lobby.
+                    </>
+                  )}
+                </p>
+              </div>
+            )}
 
             {/* Name Inputs + Character Avatar */}
             <div className="space-y-3.5">
@@ -294,13 +344,14 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                       type="button"
                       aria-pressed={active}
                       onClick={() => setCapacity(count)}
-                      className={`min-h-[50px] rounded-2xl font-display font-bold text-base tabular-nums transition-all cursor-pointer ${
+                      className={`min-h-[50px] px-1.5 rounded-2xl font-display font-bold text-sm sm:text-base tabular-nums transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${
                         active
-                          ? 'skeuo-btn-emerald'
+                          ? 'skeuo-option-selected'
                           : 'skeuo-btn-ivory text-[#2D251C] dark:text-[#E6EEF9]'
                       }`}
                     >
-                      {count}P
+                      {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                      <span>{count}P</span>
                     </button>
                   );
                 })}
@@ -314,59 +365,6 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             {/* Difficulty Mode Selection (Easy · Medium · Hard) */}
             <DifficultySelector value={difficulty} onChange={setDifficulty} />
 
-            {/* Private vs Public Room Toggle (Online Only) */}
-            {createMode === 'online' && (
-              <div>
-                <span className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-2.5">
-                  Room Visibility
-                </span>
-                <div
-                  role="group"
-                  aria-label="Room visibility"
-                  className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={visibility === 'private'}
-                    onClick={() => setVisibility('private')}
-                    className={`p-4 rounded-2xl text-left transition-all cursor-pointer ${
-                      visibility === 'private'
-                        ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] dark:ring-[#34D399] border-[#1E6B42] dark:border-[#34D399]'
-                        : 'skeuo-card-inset hover:bg-[#FAF5EB] dark:hover:bg-[#1E2534]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 font-display font-bold text-base text-[#231D17] dark:text-[#F4F7FC]">
-                      <Lock className="w-4 h-4 text-[#A47A2A] dark:text-[#FBBF24]" aria-hidden="true" />
-                      Private Room
-                    </div>
-                    <p className="mt-1 text-xs text-[#645748] dark:text-[#A4B2C7] leading-relaxed">
-                      Invite friends by 6-character code or revocable link. Hidden from public
-                      discovery and stays open until you cancel.
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={visibility === 'public'}
-                    onClick={() => setVisibility('public')}
-                    className={`p-4 rounded-2xl text-left transition-all cursor-pointer ${
-                      visibility === 'public'
-                        ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] dark:ring-[#34D399] border-[#1E6B42] dark:border-[#34D399]'
-                        : 'skeuo-card-inset hover:bg-[#FAF5EB] dark:hover:bg-[#1E2534]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 font-display font-bold text-base text-[#231D17] dark:text-[#F4F7FC]">
-                      <Globe className="w-4 h-4 text-[#1E6B42] dark:text-[#4ADE80]" aria-hidden="true" />
-                      Public Room
-                    </div>
-                    <p className="mt-1 text-xs text-[#645748] dark:text-[#A4B2C7] leading-relaxed">
-                      Listed in Public Rooms so players can join open seats directly until full.
-                    </p>
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Turn Timer Setting */}
             {createMode === 'online' && (
               <div>
@@ -378,30 +376,39 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                   aria-label="Turn timer"
                   className="inline-flex flex-wrap gap-1 p-1 rounded-xl skeuo-segment-track"
                 >
-                  {([0, 10, 15, 20, 30] as TurnTimerSeconds[]).map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      aria-pressed={turnTimerSeconds === sec}
-                      onClick={() => setTurnTimerSeconds(sec)}
-                      className={`min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all ${
-                        turnTimerSeconds === sec
-                          ? 'skeuo-segment-active-emerald'
-                          : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
-                      }`}
-                    >
-                      {sec === 0 ? 'Off' : `${sec}s`}
-                    </button>
-                  ))}
+                  {([0, 10, 15, 20, 30] as TurnTimerSeconds[]).map((sec) => {
+                    const active = turnTimerSeconds === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setTurnTimerSeconds(sec)}
+                        className={`min-h-[38px] px-3 py-2 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all inline-flex items-center justify-center gap-1 ${
+                          active
+                            ? 'skeuo-option-selected'
+                            : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
+                        }`}
+                      >
+                        {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                        <span>{sec === 0 ? 'Off' : `${sec}s`}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             <button
               type="submit"
+              data-testid="create-room-submit"
               className="w-full min-h-[56px] px-6 py-3.5 rounded-[18px] skeuo-btn-emerald font-display font-bold text-lg cursor-pointer"
             >
-              {createMode === 'online' ? 'Create Room & Open Lobby' : 'Open Local Lobby'}
+              {createMode === 'online'
+                ? isPublicRoom
+                  ? 'Create Public Room & Open Lobby'
+                  : 'Create Private Room & Open Lobby'
+                : 'Open Local Lobby'}
             </button>
           </form>
         </SkeuoPanel>

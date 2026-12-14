@@ -92,20 +92,20 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
               onClick={() => setActiveCategory(cat.id)}
               className={`min-h-[36px] px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all inline-flex items-center justify-center gap-1 cursor-pointer ${
                 isActive
-                  ? cat.id === 'superheroes'
-                    ? 'bg-gradient-to-b from-[#2A5E91] to-[#1B4269] text-white shadow-xs'
-                    : cat.id === 'supervillains'
-                      ? 'bg-gradient-to-b from-[#612765] to-[#411744] text-white shadow-xs'
-                      : 'skeuo-segment-active-emerald'
+                  ? 'skeuo-option-selected'
                   : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
               }`}
             >
-              {CATEGORY_ICON[cat.id]}
+              {isActive ? (
+                <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+              ) : (
+                CATEGORY_ICON[cat.id]
+              )}
               <span className="truncate">{cat.label}</span>
               {hasSelectedInCategory && !isActive && (
                 <span
                   aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[#1E6B42] dark:bg-[#4ADE80] shrink-0"
+                  className="w-2 h-2 rounded-full bg-[#1E6B42] dark:bg-[#FB923C] shrink-0"
                 />
               )}
             </button>
@@ -145,7 +145,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
               onClick={() => onSelect(profile.id)}
               className={`relative min-w-0 flex flex-col items-center justify-start gap-1 rounded-2xl p-1.5 sm:p-2 transition-all text-center ${
                 isSelected
-                  ? 'skeuo-btn-ivory ring-2 ring-[#1E6B42] dark:ring-[#34D399] border-[#1E6B42] dark:border-[#34D399] cursor-pointer'
+                  ? 'skeuo-card-selected cursor-pointer'
                   : isTaken
                     ? 'skeuo-recessed opacity-45 cursor-not-allowed'
                     : 'skeuo-card-inset hover:bg-[#FAF5EB] dark:hover:bg-[#1E2534] cursor-pointer'
@@ -159,19 +159,25 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
                 size="sm"
                 animated={false}
               />
-              <span className="text-[10px] font-bold text-[#2D251C] dark:text-[#E6EEF9] leading-[1.15] line-clamp-2 w-full">
+              <span
+                className={`text-[10px] leading-[1.15] line-clamp-2 w-full ${
+                  isSelected
+                    ? 'font-extrabold text-[#123320] dark:text-[#FFF7ED]'
+                    : 'font-bold text-[#2D251C] dark:text-[#E6EEF9]'
+                }`}
+              >
                 {profile.name}
               </span>
               {isSelected && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#1E6B42] text-white flex items-center justify-center shadow-xs"
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full skeuo-check-badge flex items-center justify-center"
                 >
-                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                  <Check className="w-3 h-3 stroke-[3]" />
                 </span>
               )}
               {isTaken && (
-                <span className="absolute inset-x-1 bottom-1 rounded bg-[#231D17]/80 text-[8px] font-bold text-[#FAF5EB] py-0.5 leading-none">
+                <span className="absolute inset-x-1 bottom-1 rounded bg-[#231D17]/85 text-[8px] font-bold text-[#FAF5EB] py-0.5 leading-none">
                   Taken
                 </span>
               )}

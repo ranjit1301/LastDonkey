@@ -21,7 +21,7 @@ export const HowToPlayScreen: React.FC<HowToPlayScreenProps> = ({
   backLabel = 'Back',
 }) => {
   return (
-    <div className="min-h-screen skeuo-canvas flex flex-col">
+    <div className="min-h-dvh skeuo-canvas flex flex-col safe-px-screen">
       <SkeuoTopBar
         title="How to Play"
         subtitle="Classic Rang Vapas rules · 2 to 6 players"
@@ -29,7 +29,7 @@ export const HowToPlayScreen: React.FC<HowToPlayScreenProps> = ({
         backLabel={backLabel}
       />
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-10 pt-2 space-y-4">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 safe-pb-main pt-2 space-y-4">
         <SkeuoPanel screws className="p-5 sm:p-6">
           <h2 className="font-display text-lg font-bold text-[#1B4930] dark:text-[#4ADE80]">Objective</h2>
           <p className="mt-2 text-sm sm:text-base text-[#3A2E25] dark:text-[#D5DFEE] leading-relaxed">

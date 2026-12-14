@@ -224,7 +224,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     : Math.max(0, 6 - seatsCount);
 
   return (
-    <div className="min-h-screen skeuo-canvas overflow-x-hidden flex flex-col">
+    <div className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col safe-px-screen">
       <SkeuoTopBar
         title="Lobby"
         subtitle={
@@ -408,13 +408,14 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         disabled={isOnlineDisconnected}
                         aria-pressed={active}
                         onClick={() => onOnlineUpdateTurnTimer?.(sec)}
-                        className={`min-h-[38px] px-2.5 py-1 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all disabled:opacity-55 disabled:cursor-not-allowed ${
+                        className={`min-h-[38px] px-2.5 py-1 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all inline-flex items-center justify-center gap-1 disabled:opacity-55 disabled:cursor-not-allowed ${
                           active
-                            ? 'skeuo-segment-active-emerald'
+                            ? 'skeuo-option-selected'
                             : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
                         }`}
                       >
-                        {sec === 0 ? 'Off' : `${sec}s`}
+                        {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                        <span>{sec === 0 ? 'Off' : `${sec}s`}</span>
                       </button>
                     );
                   })}
@@ -1023,7 +1024,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
       </main>
 
       {/* Bottom Sticky Brushed Action Footer */}
-      <div className="fixed inset-x-0 bottom-0 z-20 skeuo-topbar border-x-0 border-b-0 rounded-none px-4 py-3.5">
+      <div className="fixed inset-x-0 bottom-0 z-20 skeuo-topbar border-x-0 border-b-0 rounded-none px-4 pt-3.5 safe-pb-sticky safe-px-screen">
         <div className="w-full max-w-3xl mx-auto flex items-center gap-2.5 sm:gap-3">
           {isOnline && isHumanHost && (
             <button

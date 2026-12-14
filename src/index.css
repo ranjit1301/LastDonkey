@@ -356,10 +356,63 @@
 .skeuo-segment-active-emerald {
   background: linear-gradient(180deg, #2d7a50 0%, #1b5b38 100%);
   color: #ffffff;
-  border: 1px solid #0e3822;
+  border: 2px solid #0b331d;
   box-shadow:
-    inset 0 1px 0 rgba(195, 245, 214, 0.35),
-    0 2px 6px rgba(15, 58, 34, 0.28);
+    inset 0 1px 0 rgba(195, 245, 214, 0.42),
+    0 2px 6px rgba(15, 58, 34, 0.32);
+}
+
+/* High-contrast accessible selected button/tab/pill (Classic) */
+.skeuo-option-selected {
+  background: linear-gradient(180deg, #227347 0%, #155130 100%);
+  color: #ffffff;
+  border: 2px solid #092c19;
+  box-shadow:
+    inset 0 1px 0 rgba(206, 252, 224, 0.42),
+    0 0 0 2px rgba(21, 81, 48, 0.2),
+    0 3px 8px -2px rgba(10, 44, 24, 0.36);
+}
+
+.skeuo-option-selected:hover:not(:disabled) {
+  background: linear-gradient(180deg, #27804f 0%, #185c37 100%);
+}
+
+/* High-contrast accessible selected option card (Difficulty, Themes, Avatars — Classic) */
+.skeuo-card-selected {
+  background: linear-gradient(180deg, #e7f6ed 0%, #d8efe1 100%);
+  border: 2px solid #155c35;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0 0 2.5px rgba(21, 92, 53, 0.22),
+    0 6px 14px -4px rgba(15, 68, 38, 0.24);
+}
+
+.skeuo-check-badge {
+  background: #155c35;
+  color: #ffffff;
+  border: 1.5px solid #0b3a20;
+  box-shadow: 0 2px 5px rgba(10, 44, 24, 0.28);
+}
+
+/* Safe-area inset layout utilities (0px on standard desktop/mobile web browsers; respects notches/system bars on PWA & mobile) */
+.safe-px-screen {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.safe-pb-main {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 2.5rem);
+}
+
+.safe-pb-sticky {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.875rem);
+}
+
+.safe-modal-backdrop {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 1rem);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+  padding-left: calc(env(safe-area-inset-left, 0px) + 1rem);
+  padding-right: calc(env(safe-area-inset-right, 0px) + 1rem);
 }
 
 /* Enamel-Style Circular Avatar Frame (Brushed Brass Bevel + Subtle Inner Rim) */
@@ -1318,22 +1371,22 @@ html.ld-boot-emerald body {
 
 /* Warm-Orange Primary Action CTA in Midnight (Install App, Join Room, Gameplay Play) */
 [data-theme="midnight"] .midnight-action-orange {
-  background: linear-gradient(180deg, #f58a34 0%, #e4661a 54%, #c64e10 100%);
+  background: linear-gradient(180deg, #dc6214 0%, #c44c0c 54%, #a13906 100%);
   color: #ffffff;
   border: 1px solid #ffad66;
   box-shadow:
-    inset 0 1px 0.5px rgba(255, 232, 206, 0.48),
-    inset 0 -2px 2.5px rgba(124, 40, 6, 0.48),
-    0 0 20px -4px rgba(242, 118, 34, 0.46),
+    inset 0 1px 0.5px rgba(255, 232, 206, 0.44),
+    inset 0 -2px 2.5px rgba(102, 32, 4, 0.52),
+    0 0 20px -4px rgba(242, 118, 34, 0.44),
     0 6px 14px -4px rgba(0, 0, 0, 0.56);
 }
 
 [data-theme="midnight"] .midnight-action-orange:hover:not(:disabled) {
-  background: linear-gradient(180deg, #fb9946 0%, #ee7224 54%, #d35715 100%);
+  background: linear-gradient(180deg, #e86c1b 0%, #d15410 54%, #b04109 100%);
   box-shadow:
-    inset 0 1px 0.5px rgba(255, 238, 218, 0.56),
-    inset 0 -2px 2.5px rgba(124, 40, 6, 0.42),
-    0 0 26px -3px rgba(245, 132, 44, 0.58),
+    inset 0 1px 0.5px rgba(255, 238, 218, 0.52),
+    inset 0 -2px 2.5px rgba(102, 32, 4, 0.46),
+    0 0 26px -3px rgba(245, 132, 44, 0.56),
     0 8px 16px -4px rgba(0, 0, 0, 0.62);
 }
 
@@ -1344,8 +1397,8 @@ html.ld-boot-emerald body {
     0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
-/* Dark Slate Metallic Secondary Button */
-[data-theme="midnight"] .skeuo-btn-ivory {
+/* Dark Slate Metallic Secondary Button (never override Warm-Bronze Play with Friends CTA) */
+[data-theme="midnight"] .skeuo-btn-ivory:not(.midnight-friends-btn) {
   background: linear-gradient(180deg, #252d3c 0%, #1d2330 56%, #161b26 100%);
   color: #edf2f9;
   border: 1px solid #323c51;
@@ -1355,12 +1408,12 @@ html.ld-boot-emerald body {
     0 5px 12px -4px rgba(0, 0, 0, 0.52);
 }
 
-[data-theme="midnight"] .skeuo-btn-ivory:hover:not(:disabled) {
+[data-theme="midnight"] .skeuo-btn-ivory:not(.midnight-friends-btn):hover:not(:disabled) {
   background: linear-gradient(180deg, #2c3547 0%, #232a39 56%, #1a202c 100%);
   border-color: #465470;
 }
 
-[data-theme="midnight"] .skeuo-btn-ivory:active:not(:disabled) {
+[data-theme="midnight"] .skeuo-btn-ivory:not(.midnight-friends-btn):active:not(:disabled) {
   background: linear-gradient(180deg, #171c26 0%, #1d2330 100%);
   box-shadow:
     inset 0 2px 4px rgba(0, 0, 0, 0.55),
@@ -1422,12 +1475,44 @@ html.ld-boot-emerald body {
 }
 
 [data-theme="midnight"] .skeuo-segment-active-emerald {
-  background: linear-gradient(180deg, #279d60 0%, #187545 100%);
+  background: linear-gradient(180deg, #1f9d5e 0%, #147041 100%);
   color: #ffffff;
-  border: 1px solid #35c479;
+  border: 2px solid #5eead4;
   box-shadow:
-    inset 0 1px 0 rgba(195, 255, 224, 0.34),
-    0 0 12px -2px rgba(46, 204, 113, 0.36);
+    inset 0 1px 0 rgba(210, 255, 232, 0.4),
+    0 0 12px -2px rgba(52, 211, 153, 0.45);
+}
+
+/* High-contrast accessible selected button/tab/pill (Midnight — WCAG AA+ white text) */
+[data-theme="midnight"] .skeuo-option-selected {
+  background: linear-gradient(180deg, #c94e0c 0%, #9f3906 100%);
+  color: #ffffff;
+  border: 2px solid #ffb870;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.42),
+    0 0 0 2px rgba(249, 115, 22, 0.34),
+    0 4px 12px -2px rgba(0, 0, 0, 0.56);
+}
+
+[data-theme="midnight"] .skeuo-option-selected:hover:not(:disabled) {
+  background: linear-gradient(180deg, #d95812 0%, #b14108 100%);
+}
+
+/* High-contrast accessible selected option card (Difficulty, Themes, Avatars — Midnight) */
+[data-theme="midnight"] .skeuo-card-selected {
+  background: linear-gradient(180deg, #242119 0%, #1c1914 100%);
+  border: 2px solid #fb923c;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 214, 170, 0.16),
+    0 0 0 2.5px rgba(249, 115, 22, 0.32),
+    0 8px 18px -4px rgba(0, 0, 0, 0.62);
+}
+
+[data-theme="midnight"] .skeuo-check-badge {
+  background: #c94e0c;
+  color: #ffffff;
+  border: 1.5px solid #ffd29d;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.48);
 }
 
 /* Dark Metallic Profile Avatar Badge */
@@ -1821,21 +1906,31 @@ html.ld-boot-emerald body {
   box-shadow: 0 2px 0 #233e2a;
 }
 
-/* Ensure Play with Friends text & icon remain high-contrast on forest-green button in Legacy */
+/* Ensure Play Online & Play with Friends text, subtitles, icons & arrows stay crisp in Legacy */
+[data-theme="legacy"] .midnight-play-online div.text-xs {
+  color: #fff3ec;
+}
+[data-theme="legacy"] .midnight-play-online > svg {
+  color: #ffffff;
+}
+
 [data-theme="legacy"] .midnight-friends-btn,
 [data-theme="legacy"] .midnight-friends-btn * {
   color: #ffffff;
 }
 [data-theme="legacy"] .midnight-friends-btn > div > span:first-child {
-  background-color: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.28);
+  background-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.34);
 }
 [data-theme="legacy"] .midnight-friends-btn div.text-xs {
-  color: #d6e8dc;
+  color: #e5f4ea;
+}
+[data-theme="legacy"] .midnight-friends-btn > svg {
+  color: #e5f4ea;
 }
 
-/* Original Warm-Beige Flat Neutral Buttons */
-[data-theme="legacy"] .skeuo-btn-ivory,
+/* Original Warm-Beige Flat Neutral Buttons (never override Forest-Green Play with Friends CTA) */
+[data-theme="legacy"] .skeuo-btn-ivory:not(.midnight-friends-btn),
 [data-theme="legacy"] .skeuo-btn-silver {
   background: #efe6d8;
   background-image: none;
@@ -1844,7 +1939,7 @@ html.ld-boot-emerald body {
   box-shadow: none;
 }
 
-[data-theme="legacy"] .skeuo-btn-ivory:hover:not(:disabled),
+[data-theme="legacy"] .skeuo-btn-ivory:not(.midnight-friends-btn):hover:not(:disabled),
 [data-theme="legacy"] .skeuo-btn-silver:hover:not(:disabled) {
   background: #e7dccb;
   border-color: #d4c4ad;
@@ -1852,7 +1947,7 @@ html.ld-boot-emerald body {
   box-shadow: none;
 }
 
-[data-theme="legacy"] .skeuo-btn-ivory:active:not(:disabled),
+[data-theme="legacy"] .skeuo-btn-ivory:not(.midnight-friends-btn):active:not(:disabled),
 [data-theme="legacy"] .skeuo-btn-silver:active:not(:disabled) {
   transform: translateY(1px);
   background: #e2d6c4;
@@ -1891,8 +1986,38 @@ html.ld-boot-emerald body {
 [data-theme="legacy"] .skeuo-segment-active-emerald {
   background: #d95732;
   color: #ffffff;
-  border: 1px solid #c24a27;
-  box-shadow: none;
+  border: 2px solid #8f2d12;
+  box-shadow: 0 2px 0 #8f2d12;
+}
+
+/* High-contrast accessible selected button/tab/pill (Legacy — WCAG AA+ white text) */
+[data-theme="legacy"] .skeuo-option-selected {
+  background: #bf3f1b;
+  color: #ffffff;
+  border: 2px solid #7d250d;
+  box-shadow:
+    0 0 0 2px rgba(191, 63, 27, 0.22),
+    0 2px 0 #7d250d;
+}
+
+[data-theme="legacy"] .skeuo-option-selected:hover:not(:disabled) {
+  background: #cf4a24;
+}
+
+/* High-contrast accessible selected option card (Difficulty, Themes, Avatars — Legacy) */
+[data-theme="legacy"] .skeuo-card-selected {
+  background: #fff0e6;
+  border: 2px solid #bf3f1b;
+  box-shadow:
+    0 0 0 2.5px rgba(191, 63, 27, 0.22),
+    0 4px 10px -3px rgba(125, 37, 13, 0.2);
+}
+
+[data-theme="legacy"] .skeuo-check-badge {
+  background: #bf3f1b;
+  color: #ffffff;
+  border: 1.5px solid #7d250d;
+  box-shadow: 0 2px 4px rgba(125, 37, 13, 0.25);
 }
 
 /* Original Avatar Frames, Badges & Counters */

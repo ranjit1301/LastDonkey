@@ -34,7 +34,7 @@ export const MakeHostConfirmModal: React.FC<MakeHostConfirmModalProps> = ({
       aria-modal="true"
       aria-labelledby="make-host-modal-title"
       data-testid="make-host-confirm-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#18120C]/60 dark:bg-black/72 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center safe-modal-backdrop bg-[#18120C]/60 dark:bg-black/72 backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onCancel();

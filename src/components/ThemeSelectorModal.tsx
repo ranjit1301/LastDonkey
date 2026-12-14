@@ -267,12 +267,10 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
                 aria-checked={isSelected}
                 data-testid={`theme-option-${themeId}`}
                 onClick={() => onSelectTheme(themeId)}
-                className={`group text-left rounded-2xl p-3 transition-all cursor-pointer border-2 flex flex-col gap-2.5 ${
+                className={`group text-left rounded-2xl p-3 transition-all cursor-pointer flex flex-col gap-2.5 ${
                   isSelected
-                    ? themeId === 'legacy'
-                      ? 'skeuo-card-inset border-[#D95732] shadow-[0_0_0_2px_rgba(217,87,50,0.22)]'
-                      : 'skeuo-card-inset border-[#1E7A48] dark:border-[#F07C28] shadow-[0_0_0_2px_rgba(30,122,72,0.2)] dark:shadow-[0_0_0_2px_rgba(240,124,40,0.28)]'
-                    : 'skeuo-card-inset border-transparent hover:border-[#BFA988] dark:hover:border-[#46536E]'
+                    ? 'skeuo-card-selected'
+                    : 'skeuo-card-inset border-2 border-transparent hover:border-[#BFA988] dark:hover:border-[#46536E]'
                 }`}
               >
                 <ThemePreviewArtwork themeId={themeId} />
@@ -290,28 +288,26 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
                       <span className="font-display text-base font-bold text-[#231D17] dark:text-[#F4F7FC] leading-tight">
                         {meta.name}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#E9DEC9] dark:bg-[#232B3B] text-[#6B5A45] dark:text-[#A6B4CA]">
+                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#E9DEC9] dark:bg-[#232B3B] text-[#5C4B38] dark:text-[#B8C4D8]">
                         {meta.badge}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] font-semibold text-[#5C4F41] dark:text-[#B4C0D4]">
+                    <p className="mt-1 text-[11px] font-semibold text-[#4A3E32] dark:text-[#C5D0E2]">
                       {meta.tagline}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-[#756757] dark:text-[#8A98B0] leading-snug">
+                    <p className="mt-0.5 text-[11px] text-[#66594A] dark:text-[#9AA8BE] leading-snug">
                       {meta.description}
                     </p>
                   </div>
 
                   <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-all ${
                       isSelected
-                        ? themeId === 'legacy'
-                          ? 'bg-[#D95732] text-white shadow-sm'
-                          : 'bg-[#1E7A48] dark:bg-[#F07C28] text-white shadow-sm'
-                        : 'border border-[#C2B39C] dark:border-[#3D4961] bg-transparent'
+                        ? 'skeuo-check-badge'
+                        : 'border-2 border-[#B8A790] dark:border-[#46536D] bg-transparent'
                     }`}
                   >
-                    {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.8]" aria-hidden="true" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />}
                   </span>
                 </div>
               </button>

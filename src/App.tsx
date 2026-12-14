@@ -1469,7 +1469,7 @@ export default function App() {
       {/* Multi-Tab Duplicate / Superseded Session Modal */}
       {multiTabConflict && (
         <div
-          className="fixed inset-0 z-[60] bg-[#1A140E]/60 backdrop-blur-[3px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-[#1A140E]/60 backdrop-blur-[3px] flex items-center justify-center safe-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="multitab-conflict-title"
@@ -1960,7 +1960,7 @@ export default function App() {
                   <div
                     role={overlayTurnAlert.isYourTurn ? 'alert' : 'status'}
                     aria-live="polite"
-                    className={`sticky top-0 z-10 px-3.5 sm:px-4 py-2.5 border-b flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shadow-sm ${
+                    className={`sticky top-0 z-10 px-3.5 sm:px-4 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] pb-2.5 border-b flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shadow-sm ${
                       overlayTurnAlert.isYourTurn
                         ? overlayTurnAlert.urgent
                           ? 'bg-[#B4281B] text-white border-[#F2A39A]/50'
