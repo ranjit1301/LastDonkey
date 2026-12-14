@@ -849,7 +849,11 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
               </label>
               <input
                 id="signin-identifier"
-                type="text"
+                type={mobileOtpEnabled ? 'text' : 'email'}
+                inputMode={mobileOtpEnabled ? 'text' : 'email'}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 required
                 value={signInIdentifier}
                 onChange={(e) => setSignInIdentifier(e.target.value)}

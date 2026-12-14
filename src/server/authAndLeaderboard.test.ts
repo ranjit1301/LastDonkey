@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { createInitialGameState, type GameState } from '../engine/index.ts';
 import { createLastDonkeyDb } from './db.ts';
 import { ProfileStore } from './profileStore.ts';
-import { AuthService } from './authService.ts';
+import {
+  AuthService,
+  PLAY_REVIEWER_AUTH_PROVIDER,
+  hashPassword,
+  isValidScryptPasswordHash,
+} from './authService.ts';
 import { LeaderboardService } from './leaderboardService.ts';
 import { RoomManager } from './roomManager.ts';
 import {
@@ -682,3 +687,279 @@ test('RoomManager locks ranked eligibility & original player count at match star
     manager.disposeAll();
   }
 });
+
+test('Play Reviewer Account: disabled when unset, supports scrypt hash & plaintext provisioning, reusable login without OTP/Google, ranked eligibility, rotation, and existing-account protection', async () => {
+  const db = createLastDonkeyDb({ url: ':memory:' });
+  await db.init();
+  const profileStore = new ProfileStore(db);
+  const transport = createMemoryVerificationTransport({ mobileOtpEnabled: true });
+  const auth = new AuthService(db, profileStore, transport);
+  const leaderboard = new LeaderboardService(db);
+
+  try {
+    // 1. Disabled cleanly when env vars are unset (no hardcoded credentials or backdoor accounts)
+    const disabled = await auth.syncPlayReviewerAccountFromEnv({});
+    assert.equal(disabled.status, 'disabled');
+    const initialCount = await db.execute(`SELECT COUNT(*) AS cnt FROM players`);
+    assert.equal(Number(initialCount.rows[0]?.cnt ?? -1), 0);
+
+    // 2. Rejects weak passwords (< 12 chars) and malformed scrypt hashes
+    const weakRes = await auth.syncPlayReviewerAccountFromEnv({
+      PLAY_REVIEWER_EMAIL: 'reviewer@lastdonkey.com',
+      PLAY_REVIEWER_PASSWORD: 'short123',
+    });
+    assert.equal(weakRes.status, 'error');
+    if (weakRes.status === 'error') {
+      assert.equal(weakRes.code, 'WEAK_REVIEWER_PASSWORD');
+    }
+
+    const badHashRes = await auth.syncPlayReviewerAccountFromEnv({
+      PLAY_REVIEWER_EMAIL: 'reviewer@lastdonkey.com',
+      PLAY_REVIEWER_PASSWORD_HASH: 'not-a-valid-scrypt-hash',
+    });
+    assert.equal(badHashRes.status, 'error');
+    if (badHashRes.status === 'error') {
+      assert.equal(badHashRes.code, 'INVALID_REVIEWER_PASSWORD_HASH');
+    }
+    assert.equal(isValidScryptPasswordHash('plain:password'), false);
+
+    // 3. Provision pre-verified reviewer account via pre-computed scrypt hash (no plaintext in env!)
+    const initialPassword = 'PlayReview!2026#SecurePass';
+    const precomputedHash = hashPassword(initialPassword);
+    assert.equal(isValidScryptPasswordHash(precomputedHash), true);
+
+    const created = await auth.syncPlayReviewerAccountFromEnv({
+      PLAY_REVIEWER_EMAIL: 'Play.Reviewer@LastDonkey.com',
+      PLAY_REVIEWER_PASSWORD_HASH: precomputedHash,
+      PLAY_REVIEWER_DISPLAY_NAME: 'Play Reviewer',
+      PLAY_REVIEWER_AVATAR_ID: 'solar-knight',
+    });
+    assert.equal(created.status, 'created');
+    if (created.status !== 'created') return;
+    assert.equal(created.account.isVerifiedRegistered, true);
+    assert.equal(created.account.accountStatus, 'verified');
+    assert.equal(created.account.isGuest, false);
+    assert.equal(created.account.emailVerified, true);
+    assert.equal(created.account.ageConfirmed18Plus, true);
+    assert.equal(created.account.termsAccepted, true);
+    assert.equal(created.account.privacyAccepted, true);
+    assert.equal(created.account.hasPassword, true);
+    assert.equal(created.account.authProvider, PLAY_REVIEWER_AUTH_PROVIDER);
+    // Zero OTP or email verification codes ever dispatched
+    assert.equal(transport.sentEmails.length, 0);
+    assert.equal(transport.sentSms.length, 0);
+
+    // Stored hash in DB is scrypt (never plaintext)
+    const storedRow = await db.execute(
+      `SELECT password_hash, email_normalized, account_status, is_guest FROM players WHERE id = ?`,
+      [created.account.playerId]
+    );
+    assert.equal(String(storedRow.rows[0]?.password_hash), precomputedHash);
+    assert.equal(String(storedRow.rows[0]?.email_normalized), 'play.reviewer@lastdonkey.com');
+    assert.equal(String(storedRow.rows[0]?.account_status), 'verified');
+    assert.equal(Number(storedRow.rows[0]?.is_guest), 0);
+
+    // 4. Wrong password is strictly rejected; correct email + password works repeatedly
+    const badLogin = await auth.signIn({
+      identifier: 'play.reviewer@lastdonkey.com',
+      password: 'WrongPassword12345!',
+    });
+    assert.equal(badLogin.ok, false);
+    if (!badLogin.ok) {
+      assert.equal(badLogin.status, 401);
+      assert.equal(badLogin.code, 'INVALID_CREDENTIALS');
+    }
+
+    const login1 = await auth.signIn({
+      identifier: 'PLAY.REVIEWER@lastdonkey.com',
+      password: initialPassword,
+    });
+    assert.equal(login1.ok, true);
+    if (!login1.ok) return;
+    assert.equal(login1.account.playerId, created.account.playerId);
+    assert.equal(login1.account.isVerifiedRegistered, true);
+
+    // Authenticate Bearer session, sign out, and sign back in cleanly (reusable credentials)
+    const authed1 = await auth.authenticateRequest(`Bearer ${login1.sessionToken}`);
+    assert.equal(authed1?.playerId, created.account.playerId);
+    assert.equal(authed1?.isVerifiedRegistered, true);
+    await auth.signOut(`Bearer ${login1.sessionToken}`);
+    assert.equal(await auth.authenticateRequest(`Bearer ${login1.sessionToken}`), null);
+
+    const login2 = await auth.signIn({
+      identifier: 'play.reviewer@lastdonkey.com',
+      password: initialPassword,
+    });
+    assert.equal(login2.ok, true);
+    if (!login2.ok) return;
+    assert.equal(
+      (await auth.authenticateRequest(`Bearer ${login2.sessionToken}`))?.isVerifiedRegistered,
+      true
+    );
+
+    // 5. Idempotent re-sync leaves account unchanged and active session intact
+    const unchanged = await auth.syncPlayReviewerAccountFromEnv({
+      PLAY_REVIEWER_EMAIL: 'play.reviewer@lastdonkey.com',
+      PLAY_REVIEWER_PASSWORD: initialPassword,
+      PLAY_REVIEWER_DISPLAY_NAME: 'Play Reviewer',
+    });
+    assert.equal(unchanged.status, 'unchanged');
+    assert.equal(
+      (await auth.authenticateRequest(`Bearer ${login2.sessionToken}`))?.playerId,
+      created.account.playerId
+    );
+
+    // 6. Full access to ranked multiplayer & leaderboards (alongside regular Google/verified players)
+    const peer = await auth.completeGoogleSignIn({
+      googleSubject: 'google-sub-peer-ranked',
+      email: 'peer.player@example.com',
+      displayName: 'Peer Player',
+    });
+    assert.equal(peer.ok, true);
+    if (!peer.ok) return;
+
+    const roomManager = new RoomManager(
+      {
+        onRoomUpdated: () => {},
+        onNotification: () => {},
+        onRoomClosed: () => {},
+      },
+      { cleanupIntervalMs: 0 }
+    );
+    try {
+      const hostRoom = roomManager.createRoom({
+        playerName: created.account.nickname,
+        tableName: 'Reviewer Ranked 2P',
+        capacity: 2,
+        visibility: 'public',
+        profilePlayerId: created.account.playerId,
+        isVerifiedRegistered: created.account.isVerifiedRegistered,
+      });
+      assert.equal(hostRoom.ok, true);
+      if (!hostRoom.ok) return;
+
+      const peerJoin = roomManager.joinRoom({
+        roomCode: hostRoom.room.roomCode,
+        playerName: peer.account.nickname,
+        profilePlayerId: peer.account.playerId,
+        isVerifiedRegistered: peer.account.isVerifiedRegistered,
+      });
+      assert.equal(peerJoin.ok, true);
+      if (!peerJoin.ok) return;
+
+      assert.equal(roomManager.startGame(hostRoom.room.roomCode, hostRoom.playerId).ok, true);
+      assert.equal(hostRoom.room.matchIsRanked, true);
+      assert.equal(hostRoom.room.matchVerifiedProfileIds.has(created.account.playerId), true);
+
+      // Record ranked completion -> reviewer earns leaderboard points & rank
+      const matchId = 'match-reviewer-ranked-1';
+      await profileStore.recordMatchStarted({
+        matchId,
+        mode: 'online',
+        roomCode: hostRoom.room.roomCode,
+        tableName: 'Reviewer Ranked 2P',
+        difficulty: 'easy',
+        visibility: 'public',
+        isRanked: true,
+        rankedPlayerCount: 2,
+        rankedReason: 'Ranked 2P public match',
+        participants: [
+          {
+            seatPlayerId: hostRoom.playerId,
+            profilePlayerId: created.account.playerId,
+            displayName: created.account.nickname,
+            playerType: 'human',
+            seatIndex: 0,
+          },
+          {
+            seatPlayerId: peerJoin.playerId,
+            profilePlayerId: peer.account.playerId,
+            displayName: peer.account.nickname,
+            playerType: 'human',
+            seatIndex: 1,
+          },
+        ],
+      });
+      const finishedState = buildFinishedGameState({
+        seats: [
+          { id: hostRoom.playerId, name: created.account.nickname, finishOrder: 1 },
+          { id: peerJoin.playerId, name: peer.account.nickname, finishOrder: null, isDonkey: true },
+        ],
+        finishGroups: [[hostRoom.playerId]],
+      });
+      const awards = await leaderboard.processRankedMatchCompletion({
+        matchId,
+        visibility: 'public',
+        isRankedMatch: true,
+        rankedPlayerCount: 2,
+        rankedReason: 'Ranked 2P public match',
+        gameState: finishedState,
+        participantProfiles: new Map([
+          [hostRoom.playerId, created.account.playerId],
+          [peerJoin.playerId, peer.account.playerId],
+        ]),
+        verifiedRegisteredProfileIds: new Set([created.account.playerId, peer.account.playerId]),
+      });
+      assert.ok(awards.get(created.account.playerId));
+      assert.ok((awards.get(created.account.playerId)?.pointsDelta ?? 0) > 0);
+
+      const board = await leaderboard.getLeaderboard({
+        playerCount: 2,
+        period: 'all_time',
+        viewerPlayerId: created.account.playerId,
+      });
+      assert.ok(board.entries.some((e) => e.playerId === created.account.playerId));
+      assert.equal(board.viewerEntry?.playerId, created.account.playerId);
+      assert.equal(board.viewerEntry?.rank, 1);
+      assert.equal(JSON.stringify(board).includes('play.reviewer@lastdonkey.com'), false);
+    } finally {
+      roomManager.disposeAll();
+    }
+
+    // 7. Password rotation updates hash, revokes prior sessions, rejects old password, accepts new
+    const rotatedPassword = 'RotatedReview!2026#NewSecret';
+    const rotated = await auth.syncPlayReviewerAccountFromEnv({
+      PLAY_REVIEWER_EMAIL: 'play.reviewer@lastdonkey.com',
+      PLAY_REVIEWER_PASSWORD: rotatedPassword,
+    });
+    assert.equal(rotated.status, 'updated');
+    if (rotated.status === 'updated') {
+      assert.equal(rotated.passwordRotated, true);
+      assert.equal(rotated.account.playerId, created.account.playerId);
+    }
+    assert.equal(await auth.authenticateRequest(`Bearer ${login2.sessionToken}`), null);
+    assert.equal(
+      (await auth.signIn({ identifier: 'play.reviewer@lastdonkey.com', password: initialPassword })).ok,
+      false
+    );
+    const loginAfterRotate = await auth.signIn({
+      identifier: 'play.reviewer@lastdonkey.com',
+      password: rotatedPassword,
+    });
+    assert.equal(loginAfterRotate.ok, true);
+
+    // 8. Existing real player accounts can NEVER be overwritten or hijacked by PLAY_REVIEWER_EMAIL
+    const conflict = await auth.syncPlayReviewerAccountFromEnv({
+      PLAY_REVIEWER_EMAIL: 'peer.player@example.com',
+      PLAY_REVIEWER_PASSWORD: 'AttemptedOverwrite!2026',
+    });
+    assert.equal(conflict.status, 'error');
+    if (conflict.status === 'error') {
+      assert.equal(conflict.code, 'EMAIL_BELONGS_TO_EXISTING_PLAYER');
+    }
+    // Existing Google player remains untouched (still google auth_provider, cannot log in with overwrite password)
+    const peerAfter = await auth.getAccountDetails(peer.account.playerId);
+    assert.equal(peerAfter?.authProvider, 'google');
+    assert.equal(
+      (await auth.signIn({ identifier: 'peer.player@example.com', password: 'AttemptedOverwrite!2026' })).ok,
+      false
+    );
+
+    // 9. Guest access remains unaffected
+    const guest = await profileStore.createGuestProfile({ nickname: 'GuestTester' });
+    assert.equal(guest.profile.isGuest, true);
+  } finally {
+    db.close();
+  }
+});
+

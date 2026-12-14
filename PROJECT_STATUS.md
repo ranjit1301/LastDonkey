@@ -92,6 +92,14 @@ Owner approved adult-only 18+ audience, lastdonkeygame@gmail.com support contact
 - Added 10 automated regression tests (`src/engine/seating.test.ts` + `src/server/roomManager.test.ts`) covering Fisher-Yates fairness, cyclic non-repetition across 3–6P, 2P handling, deck independence, clockwise turn progression, host/profile/bot preservation, AI-host rematch, and WebSocket multi-client sync + mid-rematch reconnection.
 - **Actual tests run**: `npm test` (**382/382 passing** across 86 suites), `npx tsc --noEmit`, `npm run lint`, and `npm run build` clean.
 
+## Google Play reviewer account provisioning — 2026-12-14 (workspace verified)
+- Added environment-driven, idempotent provisioning for a dedicated, pre-verified Google Play reviewer account (`AuthService.ensurePlayReviewerAccount` / `syncPlayReviewerAccountFromEnv` in `src/server/authService.ts`, wired on startup in `server.ts`, plus CLI utility `scripts/provision-play-reviewer.ts` via `npm run provision:reviewer`).
+- Reuses standard `POST /api/auth/signin` email + password authentication (`crypto.scryptSync` + `crypto.timingSafeEqual`) and standard `auth_sessions` tokens with zero hardcoded credentials, zero universal OTP bypasses, and zero changes to existing player accounts, Google Sign-In, guest play, gameplay rules, or themes.
+- Supports both pre-hashed `PLAY_REVIEWER_PASSWORD_HASH` (recommended; generated via `npm run provision:reviewer -- --hash-only`) and `PLAY_REVIEWER_PASSWORD` (min 12 chars), automatically revoking prior reviewer sessions on password rotation and refusing to modify any existing non-reviewer player account.
+- Added automated tests in `src/server/authAndLeaderboard.test.ts` verifying disabled-by-default behavior, scrypt hash validation, reusable login without OTP/Google, full ranked & leaderboard eligibility, password rotation, and existing-player protection.
+- **Actual tests run**: `npm test` (**383/383 passing** across 86 suites), `npx tsc --noEmit`, `npm run lint`, `npm run build`, and CLI `--hash-only` verification clean.
+
+
 
 
 

@@ -104,6 +104,16 @@ function createIpRateLimiter(opts: {
 
 async function startServer() {
   await db.init();
+  const reviewerSync = await authService.syncPlayReviewerAccountFromEnv();
+  if (reviewerSync.status === 'error') {
+    console.warn(
+      `[server] Play reviewer account sync skipped (${reviewerSync.code}): ${reviewerSync.message}`
+    );
+  } else if (reviewerSync.status !== 'disabled') {
+    console.log(
+      `[server] Play reviewer account ready (status=${reviewerSync.status}, email=${reviewerSync.account.emailMasked ?? 'masked'}, rankedEligible=${reviewerSync.account.isVerifiedRegistered}).`
+    );
+  }
   const interruptedCount = await profileStore.reconcileStaleOngoingMatches();
   if (interruptedCount > 0) {
     console.log(

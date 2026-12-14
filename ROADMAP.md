@@ -41,6 +41,8 @@ Record actual commits, test results and blockers in PROJECT_STATUS.md. Do not cl
 - [x] Extended host-only individual bot character selection with duplicate prevention and real-time WebSocket synchronization to Public and Private multiplayer room lobbies.
 - [x] Restored the original first theme of Last Donkey from GitHub commit `c22fe52e11f915d261dd2ec402fc5f91dad25de5` as the selectable **Legacy** theme with preview cards, local persistence, and full-screen wool-felt gameplay styling while preserving Classic (default) and Midnight (372/372 tests passing; manual visual check recommended as headless browser screenshots are unavailable in this container).
 - [x] Fixed player seating randomization during rematches across Practice vs Bots, Pass & Play, Public rooms, and Private rooms using an unbiased Fisher-Yates shuffle (`src/engine/seating.ts`, `src/App.tsx`, `src/server/roomManager.ts`) that prevents repeating the previous clockwise arrangement for 3–6 players, preserves player/bot/profile/host identities, keeps the local player anchored at bottom, shuffles decks independently with `A♠` leading, and synchronizes authoritative seating across WebSocket clients and reconnects (382/382 tests passing across 86 suites).
+- [x] Prepared secure, environment-driven provisioning for a dedicated, pre-verified Google Play reviewer account (`src/server/authService.ts`, `server.ts`, `scripts/provision-play-reviewer.ts`, `.env.example`) using existing scrypt email/password sign-in, full ranked/leaderboard access without OTP or Google Sign-In, automatic session revocation on password rotation, and strict protection against modifying existing player accounts (383/383 tests passing across 86 suites).
+
 
 
 
