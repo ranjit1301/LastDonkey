@@ -47,9 +47,18 @@ describe('Android APK project readiness', () => {
 
     const versionCodeMatch = appGradle.match(/versionCode\s+(\d+)/);
     assert.ok(versionCodeMatch, 'versionCode must be defined in android/app/build.gradle');
-    assert.ok(
-      Number(versionCodeMatch[1]) >= 2,
-      `Expected upgraded versionCode >= 2 for in-place APK update, got ${versionCodeMatch[1]}`,
+    assert.equal(
+      Number(versionCodeMatch[1]),
+      3,
+      `Expected versionCode 3 for Play closed testing release, got ${versionCodeMatch[1]}`,
+    );
+
+    const versionNameMatch = appGradle.match(/versionName\s+"([^"]+)"/);
+    assert.ok(versionNameMatch, 'versionName must be defined in android/app/build.gradle');
+    assert.equal(
+      versionNameMatch[1],
+      '1.2',
+      `Expected versionName "1.2" for Play closed testing release, got ${versionNameMatch[1]}`,
     );
 
     const capJson = JSON.parse(
@@ -117,5 +126,27 @@ describe('Android APK project readiness', () => {
     assert.match(workflow, /uses:\s*actions\/upload-artifact@v4/);
     assert.match(workflow, /name:\s*LastDonkey-APK/);
     assert.match(workflow, /path:\s*android\/app\/build\/outputs\/apk\/debug\/app-debug\.apk/);
+  });
+
+  it('configures .github/workflows/play-release.yml to build signed Play AAB using Gradle versions without overriding them', () => {
+    const workflowPath = resolve(root, '.github/workflows/play-release.yml');
+    assert.equal(existsSync(workflowPath), true, 'Missing .github/workflows/play-release.yml');
+    const workflow = readFileSync(workflowPath, 'utf8');
+
+    assert.match(workflow, /workflow_dispatch:/);
+    assert.match(workflow, /if:\s*github\.ref == 'refs\/heads\/main'/);
+    assert.match(workflow, /environment:\s*play-release/);
+    assert.match(workflow, /run:\s*npm test/);
+    assert.match(workflow, /run:\s*npm run lint/);
+    assert.match(workflow, /run:\s*npm run build/);
+    assert.match(workflow, /run:\s*npx cap sync android/);
+    assert.match(workflow, /run:\s*\.\/gradlew bundleRelease --no-daemon/);
+    assert.doesNotMatch(workflow, /versionCode|versionName/);
+    assert.match(workflow, /secrets\.ANDROID_UPLOAD_KEYSTORE_BASE64/);
+    assert.match(workflow, /secrets\.ANDROID_UPLOAD_STORE_PASSWORD/);
+    assert.match(workflow, /secrets\.ANDROID_UPLOAD_KEY_ALIAS/);
+    assert.match(workflow, /secrets\.ANDROID_UPLOAD_KEY_PASSWORD/);
+    assert.match(workflow, /jarsigner -verify release-output\/LastDonkey-release\.aab/);
+    assert.match(workflow, /name:\s*LastDonkey-Play-Release/);
   });
 });
