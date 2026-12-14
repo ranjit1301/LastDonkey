@@ -409,6 +409,10 @@ async function startServer() {
   const allowAuthMutation = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 25 });
   const allowVerificationSend = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 15 });
   const allowLeaderboardRead = createIpRateLimiter({ windowMs: 60_000, maxRequests: 90 });
+  const allowPublicAccountDeletion = createIpRateLimiter({
+    windowMs: 15 * 60_000,
+    maxRequests: 10,
+  });
 
   // =========================================================================
   // PLAYER REGISTRATION, VERIFICATION & AUTHENTICATION API
@@ -834,7 +838,71 @@ async function startServer() {
         res.status(result.status).json({ ok: false, code: result.code, error: result.message });
         return;
       }
-      res.json({ ok: true });
+      res.json({ ok: true, deletedAt: result.deletedAt });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Public external account deletion endpoint for users who uninstalled the app.
+  // Verifies ownership via email/phone + password or guest-only recovery code without requiring Resend.
+  app.post('/api/public/delete-account', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowPublicAccountDeletion(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many account deletion attempts. Please wait 15 minutes before trying again.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const method = typeof body.method === 'string' ? body.method.trim() : '';
+      const confirmText = typeof body.confirmText === 'string' ? body.confirmText : '';
+
+      if (method === 'password') {
+        const identifier =
+          typeof body.identifier === 'string'
+            ? body.identifier
+            : typeof body.email === 'string'
+              ? body.email
+              : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        const result = await authService.deleteAccountWithCredentials({
+          method: 'password',
+          identifier,
+          password,
+          confirmText,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+          return;
+        }
+        res.json({ ok: true, deletedAt: result.deletedAt });
+        return;
+      }
+
+      if (method === 'recovery_code') {
+        const recoveryCode = typeof body.recoveryCode === 'string' ? body.recoveryCode : '';
+        const result = await authService.deleteAccountWithCredentials({
+          method: 'recovery_code',
+          recoveryCode,
+          confirmText,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+          return;
+        }
+        res.json({ ok: true, deletedAt: result.deletedAt });
+        return;
+      }
+
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_METHOD',
+        error: 'Invalid deletion verification method.',
+      });
     } catch (err) {
       next(err);
     }
@@ -1083,7 +1151,11 @@ async function startServer() {
       roomQuery: req.query.room,
       inviteQuery: req.query.invite,
     });
-    const meta = buildOpenGraphMetadata({ origin, roomCode: parsed.roomCode });
+    const meta = buildOpenGraphMetadata({
+      origin,
+      roomCode: parsed.roomCode,
+      pathname: req.path,
+    });
     return injectOpenGraphHtml(baseHtml, meta);
   };
 
@@ -1157,7 +1229,19 @@ async function startServer() {
       appType: 'spa',
     });
     const devIndexHtmlPath = path.resolve(__dirname, 'index.html');
-    app.get(['/', '/join', '/invite/:roomCode'], async (req, res, next) => {
+    app.get(
+      [
+        '/',
+        '/join',
+        '/invite/:roomCode',
+        '/delete-account',
+        '/delete-account/',
+        '/privacy',
+        '/privacy/',
+        '/privacy-policy',
+        '/privacy-policy/',
+      ],
+      async (req, res, next) => {
       try {
         const rawHtml = await fs.promises.readFile(devIndexHtmlPath, 'utf8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);

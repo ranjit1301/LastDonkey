@@ -1,3 +1,5 @@
+import { parsePublicLegalRoute } from '../lib/publicRoutes.ts';
+
 export const CANONICAL_PUBLIC_ORIGIN = 'https://lastdonkey.onrender.com';
 export const OG_LOGO_PATH = '/og-logo.png';
 export const OG_LOGO_WIDTH = 512;
@@ -113,10 +115,36 @@ export function resolvePublicOrigin(input: {
 export function buildOpenGraphMetadata(input: {
   origin: string;
   roomCode?: string | null;
+  pathname?: string | null;
 }): OpenGraphMetadata {
   const cleanOrigin = input.origin.replace(/\/+$/, '') || CANONICAL_PUBLIC_ORIGIN;
   const cleanRoom = sanitizeRoomCode(input.roomCode ?? null);
   const imageUrl = `${cleanOrigin}${OG_LOGO_PATH}`;
+  const legalRoute = parsePublicLegalRoute(input.pathname);
+
+  if (legalRoute === 'delete-account') {
+    return {
+      title: 'Delete Account — Last Donkey',
+      description:
+        'Permanently delete your Last Donkey (Rang Vapas) account and associated personal data, review what data is erased or retained, or contact support.',
+      url: `${cleanOrigin}/delete-account`,
+      imageUrl,
+      imageAlt: 'Last Donkey — Rang Vapas Card Game Logo',
+      siteName: 'Last Donkey',
+    };
+  }
+
+  if (legalRoute === 'privacy') {
+    return {
+      title: 'Privacy Policy — Last Donkey',
+      description:
+        'Read the Last Donkey (Rang Vapas) Privacy Policy, including data collection, retention, private voice chat disclosures, and permanent account deletion.',
+      url: `${cleanOrigin}/privacy`,
+      imageUrl,
+      imageAlt: 'Last Donkey — Rang Vapas Card Game Logo',
+      siteName: 'Last Donkey',
+    };
+  }
 
   if (cleanRoom) {
     return {

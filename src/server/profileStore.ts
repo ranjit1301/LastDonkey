@@ -649,7 +649,7 @@ export class ProfileStore {
 
     const res = await this.db.execute(
       `SELECT id, secret_hash, nickname, avatar_id, is_guest, auth_provider, created_at, updated_at
-       FROM players WHERE id = ?`,
+       FROM players WHERE id = ? AND deleted_at IS NULL`,
       [playerId]
     );
     const row = res.rows[0];
@@ -675,7 +675,7 @@ export class ProfileStore {
   public async getProfileById(playerId: string): Promise<PlayerProfileSummary | null> {
     const res = await this.db.execute(
       `SELECT id, nickname, avatar_id, is_guest, auth_provider, created_at, updated_at
-       FROM players WHERE id = ?`,
+       FROM players WHERE id = ? AND deleted_at IS NULL`,
       [playerId]
     );
     const row = res.rows[0];
@@ -758,7 +758,7 @@ export class ProfileStore {
     const hash = sha256Hex(normalized);
     const res = await this.db.execute(
       `SELECT id, nickname, avatar_id, is_guest, auth_provider, created_at, updated_at
-       FROM players WHERE recovery_code_hash = ?`,
+       FROM players WHERE recovery_code_hash = ? AND deleted_at IS NULL`,
       [hash]
     );
     const row = res.rows[0];

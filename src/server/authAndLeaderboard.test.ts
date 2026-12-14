@@ -24,6 +24,12 @@ import {
   getGoogleRedirectUri,
   issueGoogleExchangeTicket,
 } from './googleOAuth.ts';
+import {
+  buildOpenGraphMetadata,
+  injectOpenGraphHtml,
+} from './inviteMetadata.ts';
+import { parsePublicLegalRoute } from '../lib/publicRoutes.ts';
+import { shouldShowStartupSplash } from '../lib/startupSplash.ts';
 
 function createMemoryVerificationTransport(opts: { mobileOtpEnabled?: boolean } = {}): VerificationTransport & {
   sentEmails: EmailDeliveryPayload[];
@@ -962,4 +968,377 @@ test('Play Reviewer Account: disabled when unset, supports scrypt hash & plainte
     db.close();
   }
 });
+
+test('Public external account deletion verifies ownership without Resend, scrubs PII, revokes sessions, and prevents enumeration', async () => {
+  const db = await createLastDonkeyDb({ url: ':memory:' });
+  await db.init();
+  try {
+    const profileStore = new ProfileStore(db);
+    // Simulate a completely failing email provider (Resend down/unconfigured)
+    const failingTransport: VerificationTransport = {
+      getStatus: () => ({
+        googleConfigured: true,
+        emailConfigured: false,
+        emailProviderName: null,
+        mobileOtpEnabled: false,
+        smsConfigured: false,
+        smsProviderName: null,
+      }),
+      sendEmailCode: async () => ({
+        ok: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'Resend unavailable',
+      }),
+      sendSmsCode: async () => ({
+        ok: false,
+        code: 'MOBILE_OTP_DISABLED',
+        message: 'SMS disabled',
+      }),
+    };
+    const auth = new AuthService(db, profileStore, failingTransport);
+    const leaderboard = new LeaderboardService(db);
+
+    // 1. Create an email+password user (upgraded from a guest so it also has a legacy recovery code)
+    const guestBeforeUpgrade = await profileStore.createGuestProfile({ nickname: 'PreUpgradeGuest' });
+    const reg = await auth.registerAccount({
+      displayName: 'DeleteMeHero',
+      email: 'deleteme@example.com',
+      countryCode: '+1',
+      mobileNumber: '4155551212',
+      password: 'DeleteMePass!2026',
+      avatarId: 'tiger',
+      ageConfirmed18Plus: true,
+      acceptedTermsAndPrivacy: true,
+      existingGuestPlayerId: guestBeforeUpgrade.profile.playerId,
+      userAgent: 'TestBrowser/1.0',
+    });
+    assert.equal(reg.ok, true);
+    if (!reg.ok) return;
+    const playerId = reg.account.playerId;
+
+    // Also create a second player (Google-only) and record a shared ranked match between them
+    const opponent = await auth.completeGoogleSignIn({
+      googleSubject: 'google-sub-opponent-del-1',
+      email: 'opponent.keep@gmail.com',
+      displayName: 'OpponentKeep',
+      avatarId: 'panda',
+    });
+    assert.equal(opponent.ok, true);
+    if (!opponent.ok) return;
+
+    // Mark email player as verified so we can record leaderboard stats & ranking transactions
+    await db.execute(
+      `UPDATE players SET account_status = 'verified', email_verified_at = ? WHERE id = ?`,
+      [Date.now(), playerId]
+    );
+
+    const matchId = 'match_delete_audit_1';
+    const baseState = createInitialGameState([
+      { id: 'seat-del', name: 'DeleteMeHero', type: 'human', avatarId: 'tiger' },
+      { id: 'seat-opp', name: 'OpponentKeep', type: 'human', avatarId: 'panda' },
+    ]);
+    const finishedState: GameState = {
+      ...baseState,
+      phase: 'finished',
+      donkeyPlayerId: 'seat-del',
+      players: baseState.players.map((p) =>
+        p.id === 'seat-opp'
+          ? { ...p, hand: [], finished: true, finishOrder: 1 }
+          : { ...p, finished: false, finishOrder: null }
+      ),
+    };
+
+    const participantProfiles = new Map<string, string>([
+      ['seat-del', playerId],
+      ['seat-opp', opponent.account.playerId],
+    ]);
+
+    await profileStore.recordMatchStarted({
+      matchId,
+      mode: 'online',
+      roomCode: 'DEL123',
+      tableName: 'Audit Table',
+      difficulty: 'medium',
+      visibility: 'public',
+      isRanked: true,
+      rankedPlayerCount: 2,
+      rankedReason: 'Ranked 2P public match',
+      participants: [
+        {
+          seatPlayerId: 'seat-del',
+          profilePlayerId: playerId,
+          displayName: 'DeleteMeHero',
+          playerType: 'human',
+          avatarId: 'tiger',
+          seatIndex: 0,
+        },
+        {
+          seatPlayerId: 'seat-opp',
+          profilePlayerId: opponent.account.playerId,
+          displayName: 'OpponentKeep',
+          playerType: 'human',
+          avatarId: 'panda',
+          seatIndex: 1,
+        },
+      ],
+    });
+    await profileStore.recordMatchCompleted({
+      matchId,
+      mode: 'online',
+      roomCode: 'DEL123',
+      tableName: 'Audit Table',
+      difficulty: 'medium',
+      gameState: finishedState,
+      participantProfiles,
+    });
+    await leaderboard.processRankedMatchCompletion({
+      matchId,
+      visibility: 'public',
+      isRankedMatch: true,
+      rankedPlayerCount: 2,
+      rankedReason: 'Ranked 2P public match',
+      gameState: finishedState,
+      participantProfiles,
+      verifiedRegisteredProfileIds: new Set([playerId, opponent.account.playerId]),
+    });
+
+    // 2. Security: confirmation text is strictly required
+    const noConfirm = await auth.deleteAccountWithCredentials({
+      method: 'password',
+      identifier: 'deleteme@example.com',
+      password: 'DeleteMePass!2026',
+      confirmText: 'YES',
+    });
+    assert.equal(noConfirm.ok, false);
+    if (!noConfirm.ok) {
+      assert.equal(noConfirm.status, 400);
+      assert.equal(noConfirm.code, 'CONFIRMATION_REQUIRED');
+    }
+
+    // 3. Security: anti-enumeration — wrong password, missing email, and Google-only account return identical 401
+    const wrongPw = await auth.deleteAccountWithCredentials({
+      method: 'password',
+      identifier: 'deleteme@example.com',
+      password: 'WrongPassword!1',
+      confirmText: 'DELETE',
+    });
+    const missingEmail = await auth.deleteAccountWithCredentials({
+      method: 'password',
+      identifier: 'nobody@example.com',
+      password: 'WrongPassword!1',
+      confirmText: 'DELETE',
+    });
+    const googleOnlyViaPassword = await auth.deleteAccountWithCredentials({
+      method: 'password',
+      identifier: 'opponent.keep@gmail.com',
+      password: 'AnyPassword!1',
+      confirmText: 'DELETE',
+    });
+    assert.equal(wrongPw.ok, false);
+    assert.equal(missingEmail.ok, false);
+    assert.equal(googleOnlyViaPassword.ok, false);
+    if (!wrongPw.ok && !missingEmail.ok && !googleOnlyViaPassword.ok) {
+      assert.equal(wrongPw.status, 401);
+      assert.equal(missingEmail.status, 401);
+      assert.equal(googleOnlyViaPassword.status, 401);
+      assert.equal(wrongPw.code, 'INVALID_CREDENTIALS');
+      assert.equal(wrongPw.message, missingEmail.message);
+      assert.equal(wrongPw.message, googleOnlyViaPassword.message);
+    }
+
+    // 4. Security: upgraded registered account CANNOT be deleted using its old guest recovery code
+    const recoveryBypassAttempt = await auth.deleteAccountWithCredentials({
+      method: 'recovery_code',
+      recoveryCode: guestBeforeUpgrade.recoveryCode,
+      confirmText: 'DELETE',
+    });
+    assert.equal(recoveryBypassAttempt.ok, false);
+    if (!recoveryBypassAttempt.ok) {
+      assert.equal(recoveryBypassAttempt.status, 401);
+      assert.equal(recoveryBypassAttempt.code, 'INVALID_CREDENTIALS');
+    }
+
+    // 5. Valid Email + Password external deletion succeeds WITHOUT Resend
+    const delRes = await auth.deleteAccountWithCredentials({
+      method: 'password',
+      identifier: 'DELETEME@example.com',
+      password: 'DeleteMePass!2026',
+      confirmText: 'delete',
+    });
+    assert.equal(delRes.ok, true);
+    if (!delRes.ok) return;
+    assert.ok(delRes.deletedAt > 0);
+
+    // 6. Verify complete PII erasure, session revocation, leaderboard & ledger purge, and match anonymization
+    assert.equal(await auth.authenticateRequest(`Bearer ${reg.sessionToken}`), null);
+    assert.equal(
+      await profileStore.authenticateProfile(playerId, guestBeforeUpgrade.profileSecret),
+      null
+    );
+    assert.equal((await profileStore.recoverProfileByCode(guestBeforeUpgrade.recoveryCode)).ok, false);
+
+    const playerRow = (
+      await db.execute(
+        `SELECT nickname, avatar_id, account_status, email_normalized, email_masked, phone_e164, phone_masked,
+                password_hash, auth_provider, auth_subject, age_confirmed_18_at, deleted_at
+         FROM players WHERE id = ?`,
+        [playerId]
+      )
+    ).rows[0] as Record<string, unknown>;
+    assert.equal(playerRow.nickname, 'Deleted Player');
+    assert.equal(playerRow.account_status, 'deleted');
+    assert.equal(playerRow.email_normalized, null);
+    assert.equal(playerRow.email_masked, null);
+    assert.equal(playerRow.phone_e164, null);
+    assert.equal(playerRow.phone_masked, null);
+    assert.equal(playerRow.password_hash, null);
+    assert.equal(playerRow.auth_provider, null);
+    assert.equal(playerRow.auth_subject, null);
+    assert.equal(playerRow.age_confirmed_18_at, null);
+    assert.ok(Number(playerRow.deleted_at) > 0);
+
+    const sessions = await db.execute(
+      `SELECT revoked_at, user_agent FROM auth_sessions WHERE player_id = ?`,
+      [playerId]
+    );
+    assert.ok(sessions.rows.length > 0);
+    for (const sRow of sessions.rows) {
+      assert.ok((sRow as Record<string, unknown>).revoked_at !== null);
+      assert.equal((sRow as Record<string, unknown>).user_agent, null);
+    }
+
+    const challenges = await db.execute(
+      `SELECT COUNT(*) AS cnt FROM verification_challenges WHERE player_id = ?`,
+      [playerId]
+    );
+    assert.equal(Number((challenges.rows[0] as Record<string, unknown>).cnt), 0);
+
+    const lbRows = await db.execute(
+      `SELECT COUNT(*) AS cnt FROM leaderboard_stats WHERE player_id = ?`,
+      [playerId]
+    );
+    assert.equal(Number((lbRows.rows[0] as Record<string, unknown>).cnt), 0);
+
+    const txRows = await db.execute(
+      `SELECT COUNT(*) AS cnt FROM ranking_point_transactions WHERE player_id = ?`,
+      [playerId]
+    );
+    assert.equal(Number((txRows.rows[0] as Record<string, unknown>).cnt), 0);
+
+    // Match participant anonymized while opponent remains intact
+    const mpDeleted = (
+      await db.execute(
+        `SELECT profile_player_id, display_name, avatar_id FROM match_participants WHERE match_id = ? AND seat_player_id = ?`,
+        [matchId, 'seat-del']
+      )
+    ).rows[0] as Record<string, unknown>;
+    assert.equal(mpDeleted.profile_player_id, null);
+    assert.equal(mpDeleted.display_name, 'Deleted Player');
+    assert.equal(mpDeleted.avatar_id, null);
+
+    const mpOpponent = (
+      await db.execute(
+        `SELECT profile_player_id, display_name FROM match_participants WHERE match_id = ? AND seat_player_id = ?`,
+        [matchId, 'seat-opp']
+      )
+    ).rows[0] as Record<string, unknown>;
+    assert.equal(mpOpponent.profile_player_id, opponent.account.playerId);
+    assert.equal(mpOpponent.display_name, 'OpponentKeep');
+
+    // Shared match snapshot scrubbed for deleted user, preserved for opponent
+    const matchRow = (
+      await db.execute(`SELECT donkey_name, standings_json FROM matches WHERE id = ?`, [matchId])
+    ).rows[0] as Record<string, unknown>;
+    assert.equal(matchRow.donkey_name, 'Deleted Player');
+    const standingsText = String(matchRow.standings_json ?? '');
+    assert.equal(standingsText.includes('DeleteMeHero'), false);
+    assert.equal(standingsText.includes('OpponentKeep'), true);
+
+    // 7. Re-deleting the same credentials returns uniform 401
+    const repeatDel = await auth.deleteAccountWithCredentials({
+      method: 'password',
+      identifier: 'deleteme@example.com',
+      password: 'DeleteMePass!2026',
+      confirmText: 'DELETE',
+    });
+    assert.equal(repeatDel.ok, false);
+    if (!repeatDel.ok) {
+      assert.equal(repeatDel.status, 401);
+      assert.equal(repeatDel.code, 'INVALID_CREDENTIALS');
+    }
+
+    // 8. Pure guest profile CAN be deleted externally via its Recovery Code (no Resend needed)
+    const pureGuest = await profileStore.createGuestProfile({ nickname: 'GuestToDelete' });
+    const guestDel = await auth.deleteAccountWithCredentials({
+      method: 'recovery_code',
+      recoveryCode: pureGuest.recoveryCode.replace(/-/g, '').toLowerCase(),
+      confirmText: 'DELETE',
+    });
+    assert.equal(guestDel.ok, true);
+    assert.equal((await profileStore.recoverProfileByCode(pureGuest.recoveryCode)).ok, false);
+    assert.equal(await profileStore.getProfileById(pureGuest.profile.playerId), null);
+  } finally {
+    db.close();
+  }
+});
+
+test('Public /delete-account and /privacy routes resolve metadata cleanly and bypass startup splash', () => {
+  assert.equal(parsePublicLegalRoute('/delete-account'), 'delete-account');
+  assert.equal(parsePublicLegalRoute('/delete-account/'), 'delete-account');
+  assert.equal(parsePublicLegalRoute('/DELETE-ACCOUNT'), 'delete-account');
+  assert.equal(parsePublicLegalRoute('/privacy'), 'privacy');
+  assert.equal(parsePublicLegalRoute('/privacy/'), 'privacy');
+  assert.equal(parsePublicLegalRoute('/privacy-policy'), 'privacy');
+  assert.equal(parsePublicLegalRoute('/'), null);
+  assert.equal(parsePublicLegalRoute('/invite/ABC123'), null);
+
+  const baseHtml = [
+    '<!doctype html><html><head>',
+    '<title>Last Donkey — Rang Vapas Card Game</title>',
+    '<link rel="canonical" href="https://lastdonkey.onrender.com/" />',
+    '<meta name="description" content="Default" />',
+    '<meta property="og:site_name" content="Last Donkey" />',
+    '<meta property="og:title" content="Default" />',
+    '<meta property="og:description" content="Default" />',
+    '<meta property="og:url" content="https://lastdonkey.onrender.com/" />',
+    '<meta property="og:image" content="https://lastdonkey.onrender.com/og-logo.png" />',
+    '<meta property="og:image:secure_url" content="https://lastdonkey.onrender.com/og-logo.png" />',
+    '<meta property="og:image:alt" content="Logo" />',
+    '<meta name="twitter:title" content="Default" />',
+    '<meta name="twitter:description" content="Default" />',
+    '<meta name="twitter:image" content="https://lastdonkey.onrender.com/og-logo.png" />',
+    '</head><body></body></html>',
+  ].join('');
+
+  const deleteMeta = buildOpenGraphMetadata({
+    origin: 'https://lastdonkey.onrender.com',
+    pathname: '/delete-account',
+  });
+  const deleteHtml = injectOpenGraphHtml(baseHtml, deleteMeta);
+  assert.ok(deleteHtml.includes('<title>Delete Account — Last Donkey</title>'));
+  assert.ok(
+    deleteHtml.includes('<link rel="canonical" href="https://lastdonkey.onrender.com/delete-account" />')
+  );
+
+  const privacyMeta = buildOpenGraphMetadata({
+    origin: 'https://lastdonkey.onrender.com',
+    pathname: '/privacy',
+  });
+  const privacyHtml = injectOpenGraphHtml(baseHtml, privacyMeta);
+  assert.ok(privacyHtml.includes('<title>Privacy Policy — Last Donkey</title>'));
+  assert.ok(
+    privacyHtml.includes('<link rel="canonical" href="https://lastdonkey.onrender.com/privacy" />')
+  );
+
+  assert.equal(
+    shouldShowStartupSplash({
+      alreadyShownInSession: false,
+      hasIncomingInvite: false,
+      hasActiveReconnectSession: false,
+      isPublicLegalRoute: true,
+    }),
+    false
+  );
+});
+
 

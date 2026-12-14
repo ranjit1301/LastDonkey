@@ -29,12 +29,14 @@ export interface StartupSplashPolicyInput {
   hasIncomingInvite: boolean;
   hasActiveReconnectSession: boolean;
   isReturningFromBackground?: boolean;
+  isPublicLegalRoute?: boolean;
 }
 
 /**
  * Determines whether the animated startup splash screen should play on initial mount.
  */
 export function shouldShowStartupSplash(input: StartupSplashPolicyInput): boolean {
+  if (input.isPublicLegalRoute) return false;
   if (input.alreadyShownInSession) return false;
   if (input.hasIncomingInvite) return false;
   if (input.hasActiveReconnectSession) return false;

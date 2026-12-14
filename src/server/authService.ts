@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
+import type { InStatement } from '@libsql/client';
 import type { LastDonkeyDb } from './db.ts';
 import {
   ProfileStore,
+  normalizeRecoveryCode,
   sanitizeNickname,
   type PlayerProfileSummary,
 } from './profileStore.ts';
@@ -109,6 +111,21 @@ export type PlayReviewerEnvSyncResult =
       code: string;
       message: string;
     };
+
+export type PublicAccountDeletionInput =
+  | {
+      method: 'password';
+      identifier: string;
+      password: string;
+      confirmText: string;
+    }
+  | {
+      method: 'recovery_code';
+      recoveryCode: string;
+      confirmText: string;
+    };
+
+export type AccountDeletionResult = { ok: true; deletedAt: number } | AuthServiceError;
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const CHALLENGE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -1332,7 +1349,7 @@ export class AuthService {
   async deleteAccount(params: {
     playerId: string;
     password?: string;
-  }): Promise<{ ok: true } | AuthServiceError> {
+  }): Promise<AccountDeletionResult> {
     const res = await this.db.execute(
       `SELECT id, password_hash, account_status FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
       [params.playerId]
@@ -1356,15 +1373,56 @@ export class AuthService {
     const now = Date.now();
     const deadSecretHash = sha256Hex(crypto.randomBytes(32).toString('hex'));
     const deadRecoveryHash = sha256Hex(crypto.randomBytes(32).toString('hex'));
-    await this.db.batchWrite([
+
+    // Find historical matches where this player participated so we can scrub their
+    // display name and avatar from shared match snapshots while preserving opponents' records.
+    const participatedRes = await this.db.execute(
+      `SELECT mp.match_id, mp.seat_player_id, m.donkey_seat_player_id, m.donkey_name, m.standings_json
+       FROM match_participants mp
+       INNER JOIN matches m ON m.id = mp.match_id
+       WHERE mp.profile_player_id = ?`,
+      [params.playerId]
+    );
+
+    const matchSeatMap = new Map<
+      string,
+      {
+        seatIds: Set<string>;
+        donkeySeatPlayerId: string | null;
+        donkeyName: string | null;
+        standingsJson: string | null;
+      }
+    >();
+
+    for (const rawMatchRow of participatedRes.rows) {
+      const mRow = rawMatchRow as Record<string, unknown>;
+      const matchId = String(mRow.match_id ?? '');
+      const seatPlayerId = String(mRow.seat_player_id ?? '');
+      if (!matchId || !seatPlayerId) continue;
+      let entry = matchSeatMap.get(matchId);
+      if (!entry) {
+        entry = {
+          seatIds: new Set<string>(),
+          donkeySeatPlayerId: mRow.donkey_seat_player_id ? String(mRow.donkey_seat_player_id) : null,
+          donkeyName: mRow.donkey_name ? String(mRow.donkey_name) : null,
+          standingsJson: typeof mRow.standings_json === 'string' ? mRow.standings_json : null,
+        };
+        matchSeatMap.set(matchId, entry);
+      }
+      entry.seatIds.add(seatPlayerId);
+    }
+
+    const statements: InStatement[] = [
       {
         sql: `UPDATE players
               SET nickname = 'Deleted Player',
+                  avatar_id = 'foxy',
                   secret_hash = ?,
                   recovery_code_hash = ?,
                   is_guest = 1,
                   auth_provider = NULL,
                   auth_subject = NULL,
+                  linked_at = NULL,
                   account_status = 'deleted',
                   email_normalized = NULL,
                   email_masked = NULL,
@@ -1373,13 +1431,19 @@ export class AuthService {
                   phone_masked = NULL,
                   phone_verified_at = NULL,
                   password_hash = NULL,
+                  age_confirmed_18_at = NULL,
+                  terms_accepted_at = NULL,
+                  privacy_accepted_at = NULL,
                   deleted_at = ?,
                   updated_at = ?
               WHERE id = ?`,
         args: [deadSecretHash, deadRecoveryHash, now, now, params.playerId],
       },
       {
-        sql: `UPDATE auth_sessions SET revoked_at = ? WHERE player_id = ? AND revoked_at IS NULL`,
+        sql: `UPDATE auth_sessions
+              SET revoked_at = COALESCE(revoked_at, ?),
+                  user_agent = NULL
+              WHERE player_id = ?`,
         args: [now, params.playerId],
       },
       {
@@ -1390,9 +1454,193 @@ export class AuthService {
         sql: `DELETE FROM leaderboard_stats WHERE player_id = ?`,
         args: [params.playerId],
       },
-    ]);
+      {
+        sql: `DELETE FROM ranking_point_transactions WHERE player_id = ?`,
+        args: [params.playerId],
+      },
+      {
+        sql: `UPDATE match_participants
+              SET profile_player_id = NULL,
+                  display_name = 'Deleted Player',
+                  avatar_id = NULL
+              WHERE profile_player_id = ?`,
+        args: [params.playerId],
+      },
+    ];
 
-    return { ok: true };
+    for (const [matchId, matchInfo] of matchSeatMap.entries()) {
+      let updatedDonkeyName = matchInfo.donkeyName;
+      let changed = false;
+
+      if (matchInfo.donkeySeatPlayerId && matchInfo.seatIds.has(matchInfo.donkeySeatPlayerId)) {
+        updatedDonkeyName = 'Deleted Player';
+        changed = true;
+      }
+
+      let updatedStandingsJson = matchInfo.standingsJson;
+      if (matchInfo.standingsJson) {
+        try {
+          const parsed = JSON.parse(matchInfo.standingsJson);
+          if (Array.isArray(parsed)) {
+            let standingsChanged = false;
+            const scrubbed = parsed.map((item) => {
+              if (
+                item &&
+                typeof item === 'object' &&
+                typeof (item as Record<string, unknown>).seatPlayerId === 'string' &&
+                matchInfo.seatIds.has(String((item as Record<string, unknown>).seatPlayerId))
+              ) {
+                standingsChanged = true;
+                const copy: Record<string, unknown> = { ...(item as Record<string, unknown>) };
+                copy.name = 'Deleted Player';
+                delete copy.avatarId;
+                return copy;
+              }
+              return item;
+            });
+            if (standingsChanged) {
+              updatedStandingsJson = JSON.stringify(scrubbed);
+              changed = true;
+            }
+          }
+        } catch {
+          // Ignore malformed legacy JSON snapshots so deletion never fails
+        }
+      }
+
+      if (changed) {
+        statements.push({
+          sql: `UPDATE matches
+                SET donkey_name = ?,
+                    standings_json = ?,
+                    updated_at = ?
+                WHERE id = ?`,
+          args: [updatedDonkeyName, updatedStandingsJson, now, matchId],
+        });
+      }
+    }
+
+    await this.db.batchWrite(statements);
+
+    return { ok: true, deletedAt: now };
+  }
+
+  /**
+   * Public external account deletion for users who have uninstalled the app.
+   * Verifies account ownership cryptographically without relying on email delivery
+   * (Resend) and avoids account enumeration via uniform 401 errors.
+   */
+  async deleteAccountWithCredentials(
+    input: PublicAccountDeletionInput
+  ): Promise<AccountDeletionResult> {
+    if (String(input.confirmText ?? '').trim().toUpperCase() !== 'DELETE') {
+      return {
+        ok: false,
+        status: 400,
+        code: 'CONFIRMATION_REQUIRED',
+        message: 'Please type DELETE to confirm permanent account deletion.',
+      };
+    }
+
+    if (input.method === 'password') {
+      const rawIdentifier = String(input.identifier ?? '').trim();
+      const rawPassword = String(input.password ?? '');
+      const email = normalizeEmail(rawIdentifier);
+      const phone = email ? null : parseFullPhoneE164(rawIdentifier);
+
+      if ((!email && !phone) || rawPassword.length < 1 || rawPassword.length > 128) {
+        return {
+          ok: false,
+          status: 401,
+          code: 'INVALID_CREDENTIALS',
+          message:
+            'We could not verify those credentials. If you signed in with Google, use the Verify with Google option instead.',
+        };
+      }
+
+      const res = email
+        ? await this.db.execute(
+            `SELECT id, password_hash FROM players WHERE email_normalized = ? AND deleted_at IS NULL LIMIT 1`,
+            [email]
+          )
+        : await this.db.execute(
+            `SELECT id, password_hash FROM players WHERE phone_e164 = ? AND deleted_at IS NULL LIMIT 1`,
+            [phone!]
+          );
+
+      const row = res.rows[0] as Record<string, unknown> | undefined;
+      const storedHash = row?.password_hash ? String(row.password_hash) : null;
+
+      if (!row || !storedHash) {
+        // Perform a dummy scrypt comparison to reduce timing differences on missing/Google-only accounts
+        verifyPassword(
+          rawPassword,
+          'scrypt:00000000000000000000000000000000:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+        );
+        return {
+          ok: false,
+          status: 401,
+          code: 'INVALID_CREDENTIALS',
+          message:
+            'We could not verify those credentials. If you signed in with Google, use the Verify with Google option instead.',
+        };
+      }
+
+      if (!verifyPassword(rawPassword, storedHash)) {
+        return {
+          ok: false,
+          status: 401,
+          code: 'INVALID_CREDENTIALS',
+          message:
+            'We could not verify those credentials. If you signed in with Google, use the Verify with Google option instead.',
+        };
+      }
+
+      return this.deleteAccount({
+        playerId: String(row.id),
+        password: rawPassword,
+      });
+    }
+
+    // Guest-only deletion verified via saved Profile Recovery Code (never bypasses password or Google auth)
+    const normalizedCode = normalizeRecoveryCode(input.recoveryCode);
+    if (!normalizedCode.startsWith('LD-') || normalizedCode.length !== 17) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+        message:
+          'We could not verify that guest recovery code. Registered accounts must use Email & Password or Verify with Google.',
+      };
+    }
+
+    const codeHash = sha256Hex(normalizedCode);
+    const res = await this.db.execute(
+      `SELECT id, is_guest, account_status, password_hash, auth_provider
+       FROM players
+       WHERE recovery_code_hash = ? AND deleted_at IS NULL
+       LIMIT 1`,
+      [codeHash]
+    );
+    const row = res.rows[0] as Record<string, unknown> | undefined;
+    const isGuestOnly =
+      Boolean(row) &&
+      Number(row?.is_guest ?? 0) === 1 &&
+      String(row?.account_status ?? '') === 'guest' &&
+      !row?.password_hash &&
+      !row?.auth_provider;
+
+    if (!row || !isGuestOnly) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+        message:
+          'We could not verify that guest recovery code. Registered accounts must use Email & Password or Verify with Google.',
+      };
+    }
+
+    return this.deleteAccount({ playerId: String(row.id) });
   }
 
   /**

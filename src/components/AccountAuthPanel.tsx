@@ -1074,7 +1074,31 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
               <p>
                 <strong>Fair Play &amp; Account Deletion:</strong> Automated collusion guards protect
                 competitive rankings. You may permanently delete your account and erase your private
-                contact data at any time from your Profile screen.
+                contact data at any time from your Profile screen or via our public{' '}
+                <a
+                  href="/delete-account"
+                  className="font-semibold underline text-[#1B663D] dark:text-[#4AD28A]"
+                >
+                  Account Deletion page
+                </a>
+                .
+              </p>
+              <p>
+                Read the full{' '}
+                <a
+                  href="/privacy"
+                  className="font-semibold underline text-[#1B663D] dark:text-[#4AD28A]"
+                >
+                  Privacy Policy
+                </a>{' '}
+                or contact{' '}
+                <a
+                  href="mailto:lastdonkeygame@gmail.com"
+                  className="font-semibold underline text-[#1B663D] dark:text-[#4AD28A]"
+                >
+                  lastdonkeygame@gmail.com
+                </a>
+                .
               </p>
             </div>
             <div className="flex justify-end">

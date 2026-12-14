@@ -836,7 +836,7 @@ export async function completeAccountRecoveryFlow(params: {
 
 export async function deleteMyAccount(
   password?: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; deletedAt?: number } | { ok: false; error: string }> {
   const creds = readStoredProfileCredentials();
   if (!creds) return { ok: false, error: 'No active account session.' };
   try {
@@ -848,14 +848,227 @@ export async function deleteMyAccount(
       },
       body: JSON.stringify({ password }),
     });
-    const json = (await res.json()) as { ok: true } | { ok: false; error?: string };
+    const json = (await res.json()) as
+      | { ok: true; deletedAt?: number }
+      | { ok: false; error?: string };
     if (!res.ok || !json.ok) {
       return { ok: false, error: (!json.ok && json.error) || 'Could not delete account.' };
     }
     writeStoredProfileCredentials(null);
-    return { ok: true };
+    return { ok: true, deletedAt: json.deletedAt };
   } catch {
     return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function submitPublicAccountDeletion(
+  payload:
+    | { method: 'password'; identifier: string; password: string; confirmText: string }
+    | { method: 'recovery_code'; recoveryCode: string; confirmText: string }
+): Promise<{ ok: true; deletedAt?: number } | { ok: false; code?: string; error: string }> {
+  try {
+    const res = await fetch('/api/public/delete-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify(payload),
+    });
+    const json = (await res.json()) as
+      | { ok: true; deletedAt?: number }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Could not process account deletion request.',
+      };
+    }
+    // If the deleted guest recovery code matches the local browser profile, clear it cleanly
+    const stored = readStoredProfileCredentials();
+    if (
+      payload.method === 'recovery_code' &&
+      stored?.recoveryCode &&
+      stored.recoveryCode.replace(/[^A-Za-z0-9]/g, '').toUpperCase() ===
+        payload.recoveryCode.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+    ) {
+      writeStoredProfileCredentials(null);
+    }
+    return { ok: true, deletedAt: json.deletedAt };
+  } catch {
+    return { ok: false, error: 'Unable to reach server. Please try again.' };
+  }
+}
+
+/**
+ * Verifies Google account ownership via OAuth 2.0 PKCE without passing any local guest
+ * Authorization header (preventing unintended guest linking) and without persisting
+ * the temporary verification session to localStorage.
+ */
+export async function verifyGoogleAccountForDeletion(): Promise<
+  | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+  | { ok: false; cancelled?: boolean; code?: string; error: string }
+> {
+  if (typeof window === 'undefined') {
+    return { ok: false, error: 'Google verification is only available in the browser.' };
+  }
+
+  let authUrl: string;
+  try {
+    const res = await fetch('/api/auth/google/url', {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | { ok: true; url: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok || !json.url) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Google Sign-In is currently unavailable.',
+      };
+    }
+    authUrl = json.url;
+  } catch {
+    return { ok: false, error: 'Unable to connect to server for Google verification.' };
+  }
+
+  const width = 520;
+  const height = 640;
+  const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+  const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+  const popup = window.open(
+    authUrl,
+    'last_donkey_google_delete_verify',
+    `width=${width},height=${height},left=${left},top=${top},popup=yes,noopener=no`
+  );
+
+  if (!popup) {
+    return {
+      ok: false,
+      error: 'Popup was blocked by your browser. Please allow popups for this site and try again.',
+    };
+  }
+
+  const popupResult = await new Promise<
+    { ok: true } | { ok: false; cancelled?: boolean; error: string }
+  >((resolve) => {
+    let settled = false;
+    const finish = (outcome: { ok: true } | { ok: false; cancelled?: boolean; error: string }) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onMessage);
+      window.clearInterval(pollTimer);
+      window.clearTimeout(timeoutTimer);
+      resolve(outcome);
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.source && event.source !== popup) return;
+      const data = event.data as { type?: unknown; error?: unknown } | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'OAUTH_AUTH_SUCCESS') {
+        finish({ ok: true });
+      } else if (data.type === 'OAUTH_AUTH_ERROR') {
+        finish({
+          ok: false,
+          error:
+            typeof data.error === 'string' && data.error.trim()
+              ? data.error
+              : 'Google verification could not be completed.',
+        });
+      }
+    };
+
+    const pollTimer = window.setInterval(() => {
+      if (popup.closed) {
+        finish({ ok: false, cancelled: true, error: 'Google verification was cancelled.' });
+      }
+    }, 400);
+
+    const timeoutTimer = window.setTimeout(() => {
+      try {
+        if (!popup.closed) popup.close();
+      } catch {
+        // ignore close errors
+      }
+      finish({ ok: false, error: 'Google verification timed out. Please try again.' });
+    }, 3 * 60_000);
+
+    window.addEventListener('message', onMessage);
+  });
+
+  if (!popupResult.ok) {
+    return popupResult;
+  }
+
+  try {
+    const exchangeRes = await fetch('/api/auth/google/exchange', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const json = (await exchangeRes.json()) as
+      | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+      | { ok: false; code?: string; error?: string };
+    if (!exchangeRes.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Could not finalize Google ownership verification.',
+      };
+    }
+    return { ok: true, account: json.account, sessionToken: json.sessionToken };
+  } catch {
+    return { ok: false, error: 'Unable to complete Google verification with server.' };
+  }
+}
+
+export async function deleteAccountWithSessionToken(params: {
+  sessionToken: string;
+  playerId?: string;
+  password?: string;
+}): Promise<{ ok: true; deletedAt?: number } | { ok: false; error: string }> {
+  try {
+    const res = await fetch('/api/auth/account', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.sessionToken}`,
+      },
+      cache: 'no-store',
+      body: JSON.stringify({
+        ...(params.password ? { password: params.password } : {}),
+      }),
+    });
+    const json = (await res.json()) as
+      | { ok: true; deletedAt?: number }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Could not delete account.' };
+    }
+    const stored = readStoredProfileCredentials();
+    if (params.playerId && stored?.playerId === params.playerId) {
+      writeStoredProfileCredentials(null);
+    }
+    return { ok: true, deletedAt: json.deletedAt };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function revokeVerificationSessionToken(sessionToken: string): Promise<void> {
+  try {
+    await fetch('/api/auth/signout', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      cache: 'no-store',
+    });
+  } catch {
+    // ignore network errors on cleanup signout
   }
 }
 

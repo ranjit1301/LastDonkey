@@ -83,17 +83,25 @@ import {
 import type { AccountPanelMode } from './components/AccountAuthPanel';
 import { CardTableScreen } from './screens/CardTableScreen';
 import { CreateGameScreen, type CreateRoomMode } from './screens/CreateGameScreen';
+import { DeleteAccountScreen } from './screens/DeleteAccountScreen';
 import { FoxyTutorialScreen } from './screens/FoxyTutorialScreen';
 import { GameLobbyScreen } from './screens/GameLobbyScreen';
 import { GameResultsScreen } from './screens/GameResultsScreen';
 import { HowToPlayScreen } from './screens/HowToPlayScreen';
 import { LeaderboardScreen } from './screens/LeaderboardScreen';
+import { PrivacyPolicyScreen } from './screens/PrivacyPolicyScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { StartupSplashScreen } from './components/StartupSplashScreen';
 import { ThemeSelectorModal } from './components/ThemeSelectorModal';
 import { WelcomeScreen } from './screens/WelcomeScreen';
+import {
+  PUBLIC_DELETE_ACCOUNT_PATH,
+  PUBLIC_PRIVACY_POLICY_PATH,
+  parsePublicLegalRoute,
+  type PublicLegalRoute,
+} from './lib/publicRoutes';
 import {
   recordTutorialPromptChoice,
   shouldShowLearnToPlayPrompt,
@@ -153,6 +161,39 @@ export default function App() {
     applyThemeToDocument(saved);
   }, []);
 
+  const [publicLegalRoute, setPublicLegalRoute] = useState<PublicLegalRoute | null>(() =>
+    parsePublicLegalRoute(window.location.pathname)
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const nextRoute = parsePublicLegalRoute(window.location.pathname);
+      setPublicLegalRoute(nextRoute);
+      if (!nextRoute) {
+        document.title = 'Last Donkey — Rang Vapas Card Game';
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigatePublicRoute = useCallback((targetPath: '/' | '/delete-account' | '/privacy') => {
+    try {
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(null, '', targetPath);
+      }
+    } catch {
+      // ignore history errors in restricted frames
+    }
+    const nextRoute = parsePublicLegalRoute(targetPath);
+    setPublicLegalRoute(nextRoute);
+    if (!nextRoute) {
+      document.title = 'Last Donkey — Rang Vapas Card Game';
+      setScreen('welcome');
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   // Incoming URL invitation params (/?room=XXXXXX&invite=TOKEN, /join?..., or /invite/XXXXXX?...)
   const [incomingInvite, setIncomingInvite] = useState<{
     roomCode: string;
@@ -160,8 +201,9 @@ export default function App() {
   } | null>(() => parseInviteFromLocation(window.location.search, window.location.pathname));
 
   // Restored original emerald startup splash — plays once on fresh launch only,
-  // never on internal navigation, multiplayer reconnection, deep-link joins, or background resume.
+  // never on internal navigation, multiplayer reconnection, deep-link joins, public legal pages, or background resume.
   const [showStartupSplash, setShowStartupSplash] = useState<boolean>(() => {
+    const isPublicLegal = Boolean(parsePublicLegalRoute(window.location.pathname));
     const hasInvite = Boolean(
       parseInviteFromLocation(window.location.search, window.location.pathname)
     );
@@ -173,6 +215,7 @@ export default function App() {
       alreadyShownInSession: alreadyShown,
       hasIncomingInvite: hasInvite,
       hasActiveReconnectSession: hasActiveReconnect,
+      isPublicLegalRoute: isPublicLegal,
     });
     if (shouldShow) {
       markStartupSplashSeen();
@@ -608,9 +651,11 @@ export default function App() {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
 
-    // Safe multi-tab auto-restore after a browser refresh (unless opening a fresh invite link)
+    // Safe multi-tab auto-restore after a browser refresh (unless opening a fresh invite link or public compliance page)
     // Normal launches ALWAYS stay on the home screen (never auto-redirect to the tutorial).
-    const storedMeta = !initialInviteRef.current ? client.getStoredSessionMeta() : null;
+    const isOnPublicLegalPage = Boolean(parsePublicLegalRoute(window.location.pathname));
+    const storedMeta =
+      !initialInviteRef.current && !isOnPublicLegalPage ? client.getStoredSessionMeta() : null;
     if (storedMeta) {
       if (client.isAwayOnHomeFor(storedMeta.roomCode)) {
         // Player deliberately navigated to Home from results while reserving their seat:
@@ -759,7 +804,9 @@ export default function App() {
   }, []);
 
   // Automatically initialize or hydrate the server-backed guest profile on mount
+  // (skipped while viewing standalone public compliance pages like /delete-account or /privacy)
   useEffect(() => {
+    if (publicLegalRoute !== null) return;
     let active = true;
     void ensureGuestProfile({
       nickname: settingsRef.current.playerName || undefined,
@@ -783,7 +830,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [updateSettings]);
+  }, [publicLegalRoute, updateSettings]);
 
   const syncProfileIdentity = useCallback((updates: { nickname?: string; avatarId?: string }) => {
     if (!updates.nickname && !updates.avatarId) return;
@@ -2078,6 +2125,28 @@ export default function App() {
       />
     );
   };
+
+  if (publicLegalRoute === 'delete-account') {
+    return (
+      <MotionConfig reducedMotion="user">
+        <DeleteAccountScreen
+          onNavigateHome={() => navigatePublicRoute('/')}
+          onNavigatePrivacy={() => navigatePublicRoute(PUBLIC_PRIVACY_POLICY_PATH)}
+        />
+      </MotionConfig>
+    );
+  }
+
+  if (publicLegalRoute === 'privacy') {
+    return (
+      <MotionConfig reducedMotion="user">
+        <PrivacyPolicyScreen
+          onNavigateHome={() => navigatePublicRoute('/')}
+          onNavigateDeleteAccount={() => navigatePublicRoute(PUBLIC_DELETE_ACCOUNT_PATH)}
+        />
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">

@@ -90,10 +90,13 @@
           var hasInvite =
             /[?&]room=/.test(window.location.search) ||
             /^\/invite\/[A-Za-z0-9]{4,10}\/?$/.test(window.location.pathname);
+          var isPublicLegalPath = /^\/(?:delete-account|privacy(?:-policy)?)\/?$/i.test(
+            window.location.pathname
+          );
           var hasOnlineSession = Boolean(
             window.sessionStorage.getItem('last_donkey_online_session_v1')
           );
-          if (!seen && !hasInvite && !hasOnlineSession) {
+          if (!seen && !hasInvite && !hasOnlineSession && !isPublicLegalPath) {
             root.classList.add('ld-boot-emerald');
             if (meta) meta.setAttribute('content', '#0C3724');
           } else if (meta) {
