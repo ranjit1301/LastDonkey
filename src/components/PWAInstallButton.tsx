@@ -38,10 +38,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
           onClick={handleClick}
           aria-label={buttonLabel}
           title={buttonLabel}
-          className="w-10 h-10 sm:w-auto sm:min-h-[42px] sm:px-4 sm:py-2 rounded-full skeuo-btn-emerald midnight-action-orange text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          className="min-h-[38px] px-4 py-1.5 rounded-full lobby-cta-orange text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
-          <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline">{buttonLabel}</span>
+          <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>{buttonLabel}</span>
         </button>
       ) : (
         <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

@@ -93,6 +93,7 @@ import { PrivacyPolicyScreen } from './screens/PrivacyPolicyScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { GlobalThemeBackdrop } from './components/HomeLobbyArt';
 import { StartupSplashScreen } from './components/StartupSplashScreen';
 import { ThemeSelectorModal } from './components/ThemeSelectorModal';
 import { WelcomeScreen } from './screens/WelcomeScreen';
@@ -1448,17 +1449,17 @@ export default function App() {
           aria-live="polite"
           className="fixed inset-x-0 top-3 z-40 flex justify-center px-4 pointer-events-none"
         >
-          <div className="pointer-events-auto max-w-md w-full rounded-2xl skeuo-panel px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#231D17]">
+          <div className="pointer-events-auto max-w-md w-full skeuo-panel px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#231D17] dark:text-[#F4F7FC]">
             <div className="flex items-center gap-2 min-w-0">
-              <Loader2 className="w-4 h-4 text-[#1E6B42] animate-spin shrink-0" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 text-[#165E3B] dark:text-[#34D399] animate-spin shrink-0" aria-hidden="true" />
               <span className="truncate">
-                Reconnecting to room <span className="font-mono font-bold text-[#1B4F33]">{restoringRoomCode}</span>...
+                Reconnecting to room <span className="font-mono font-bold text-[#165E3B] dark:text-[#4ADE80]">{restoringRoomCode}</span>...
               </span>
             </div>
             <button
               type="button"
               onClick={handleKeepSessionInOtherTab}
-              className="skeuo-btn-silver px-3 py-1 rounded-full text-xs font-bold text-[#231D17] shrink-0 cursor-pointer"
+              className="skeuo-btn-silver px-3 py-1 rounded-full text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] shrink-0 cursor-pointer"
             >
               Cancel
             </button>
@@ -1469,12 +1470,12 @@ export default function App() {
       {/* Multi-Tab Duplicate / Superseded Session Modal */}
       {multiTabConflict && (
         <div
-          className="fixed inset-0 z-[60] bg-[#1A140E]/60 backdrop-blur-[3px] flex items-center justify-center safe-modal-backdrop"
+          className="fixed inset-0 z-[60] bg-[#1A140E]/60 dark:bg-[#050811]/78 backdrop-blur-[3px] flex items-center justify-center safe-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="multitab-conflict-title"
         >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[26px] skeuo-panel text-[#231D17] p-6">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto skeuo-panel text-[#231D17] dark:text-[#F4F7FC] p-6">
             <div className="w-12 h-12 rounded-2xl skeuo-btn-brass flex items-center justify-center text-[#3A280A]">
               <Layers className="w-6 h-6" aria-hidden="true" />
             </div>
@@ -2129,6 +2130,7 @@ export default function App() {
   if (publicLegalRoute === 'delete-account') {
     return (
       <MotionConfig reducedMotion="user">
+        <GlobalThemeBackdrop />
         <DeleteAccountScreen
           onNavigateHome={() => navigatePublicRoute('/')}
           onNavigatePrivacy={() => navigatePublicRoute(PUBLIC_PRIVACY_POLICY_PATH)}
@@ -2140,6 +2142,7 @@ export default function App() {
   if (publicLegalRoute === 'privacy') {
     return (
       <MotionConfig reducedMotion="user">
+        <GlobalThemeBackdrop />
         <PrivacyPolicyScreen
           onNavigateHome={() => navigatePublicRoute('/')}
           onNavigateDeleteAccount={() => navigatePublicRoute(PUBLIC_DELETE_ACCOUNT_PATH)}
@@ -2150,6 +2153,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+      {screen !== 'welcome' && <GlobalThemeBackdrop showClassicFrame={screen !== 'table'} />}
       {renderCurrentScreen()}
       {globalOverlays}
       {showStartupSplash && (

@@ -214,23 +214,23 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
 
   return (
     <div
-      className="min-h-dvh cream-surface text-[#231D17] dark:text-[#F2F5FA] px-4 py-6 sm:py-10"
+      className="relative min-h-dvh skeuo-canvas text-[#2B2118] dark:text-[#FFFFFF] px-4 py-6 sm:py-10"
       data-testid="public-delete-account-page"
     >
-      <div className="max-w-3xl mx-auto space-y-6">
+      <div className="relative z-10 max-w-3xl mx-auto space-y-6">
         {/* Top brand bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#D8CBB4] dark:border-white/10">
+        <header className="skeuo-topbar midnight-specular-rim rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
               src="/logo.png"
               alt="Last Donkey official logo"
-              className="w-12 h-12 rounded-xl object-contain bg-[#0C3724] p-1 shadow-sm border border-[#C6A254]/40"
+              className="w-12 h-12 rounded-xl object-contain bg-[#0C3724] p-1 shadow-sm border border-[#C9A45C]/50"
             />
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#1B663D] dark:text-[#4AD28A]">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#17613D] dark:text-[#4ADE80]">
                 Last Donkey — Rang Vapas
               </p>
-              <h1 className="font-display text-xl sm:text-2xl font-bold leading-tight">
+              <h1 className="font-display text-xl sm:text-2xl font-bold leading-tight text-[#2B2118] dark:text-[#FFFFFF]">
                 Delete Account &amp; Personal Data
               </h1>
             </div>
@@ -243,7 +243,7 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
                 e.preventDefault();
                 onNavigatePrivacy();
               }}
-              className="px-3 py-2 rounded-lg text-xs font-semibold border border-[#C9BC9F] dark:border-white/15 bg-white/80 dark:bg-white/5 hover:bg-white dark:hover:bg-white/10 transition-colors"
+              className="px-3 py-2 rounded-xl text-xs font-semibold skeuo-btn-ivory"
             >
               Privacy Policy
             </a>
@@ -253,7 +253,7 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
                 e.preventDefault();
                 onNavigateHome();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[#1B663D] text-white hover:bg-[#155231] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold skeuo-btn-emerald"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               Open Game
@@ -262,7 +262,7 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
         </header>
 
         {/* Intro notice */}
-        <section className="rounded-2xl bg-white/90 dark:bg-[#1A1F2B] border border-[#DDD0B8] dark:border-white/10 p-5 shadow-sm space-y-2">
+        <section className="rounded-[24px] skeuo-panel p-5 space-y-2">
           <p className="text-sm leading-relaxed text-[#3E352B] dark:text-[#CBD5E1]">
             This page allows <strong>Last Donkey</strong> players to permanently delete their
             account and personal data—either directly inside the app or from the web without
@@ -273,7 +273,7 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
             Support contact:{' '}
             <a
               href={`mailto:${PUBLIC_SUPPORT_EMAIL}`}
-              className="font-semibold underline text-[#1B663D] dark:text-[#4AD28A]"
+              className="font-semibold underline text-[#17613D] dark:text-[#4ADE80]"
             >
               {PUBLIC_SUPPORT_EMAIL}
             </a>
@@ -281,10 +281,10 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
         </section>
 
         {/* Option 1: In-app deletion steps */}
-        <section className="rounded-2xl bg-white/90 dark:bg-[#1A1F2B] border border-[#DDD0B8] dark:border-white/10 p-5 shadow-sm space-y-3">
+        <section className="rounded-[24px] skeuo-panel p-5 space-y-3">
           <div className="flex items-center gap-2.5">
             <Smartphone
-              className="w-5 h-5 text-[#1B663D] dark:text-[#4AD28A] shrink-0"
+              className="w-5 h-5 text-[#17613D] dark:text-[#4ADE80] shrink-0"
               aria-hidden="true"
             />
             <h2 className="font-display text-lg font-bold">
@@ -316,7 +316,7 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
 
         {/* Option 2: External self-service deletion (for uninstalled app) */}
         <section
-          className="rounded-2xl bg-white/95 dark:bg-[#1A1F2B] border-2 border-[#C84B31]/30 dark:border-[#F87171]/30 p-5 sm:p-6 shadow-sm space-y-5"
+          className="rounded-[24px] skeuo-panel border-2 border-[#C84B31]/35 dark:border-[#F87171]/35 p-5 sm:p-6 space-y-5"
           aria-labelledby="external-deletion-heading"
         >
           <div className="flex items-start gap-3">
@@ -700,7 +700,7 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
         </section>
 
         {/* Data Deletion & Retention Disclosure */}
-        <section className="rounded-2xl bg-white/90 dark:bg-[#1A1F2B] border border-[#DDD0B8] dark:border-white/10 p-5 sm:p-6 shadow-sm space-y-4">
+        <section className="rounded-[24px] skeuo-panel p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2.5">
             <ShieldAlert
               className="w-5 h-5 text-[#B48A2D] dark:text-[#F3C969] shrink-0"

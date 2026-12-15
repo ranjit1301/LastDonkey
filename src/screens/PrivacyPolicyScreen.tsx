@@ -21,22 +21,22 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
 
   return (
     <div
-      className="min-h-dvh cream-surface text-[#231D17] dark:text-[#F2F5FA] px-4 py-6 sm:py-10"
+      className="relative min-h-dvh skeuo-canvas text-[#2B2118] dark:text-[#FFFFFF] px-4 py-6 sm:py-10"
       data-testid="public-privacy-policy-page"
     >
-      <div className="max-w-3xl mx-auto space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#D8CBB4] dark:border-white/10">
+      <div className="relative z-10 max-w-3xl mx-auto space-y-6">
+        <header className="skeuo-topbar midnight-specular-rim rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
               src="/logo.png"
               alt="Last Donkey official logo"
-              className="w-12 h-12 rounded-xl object-contain bg-[#0C3724] p-1 shadow-sm border border-[#C6A254]/40"
+              className="w-12 h-12 rounded-xl object-contain bg-[#0C3724] p-1 shadow-sm border border-[#C9A45C]/50"
             />
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#1B663D] dark:text-[#4AD28A]">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#17613D] dark:text-[#4ADE80]">
                 Last Donkey — Rang Vapas
               </p>
-              <h1 className="font-display text-xl sm:text-2xl font-bold leading-tight">
+              <h1 className="font-display text-xl sm:text-2xl font-bold leading-tight text-[#2B2118] dark:text-[#FFFFFF]">
                 Privacy Policy
               </h1>
             </div>
@@ -49,7 +49,7 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
                 e.preventDefault();
                 onNavigateDeleteAccount();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-[#C84B31]/40 text-[#9A2511] dark:text-[#FCA5A5] bg-[#FDF2F2] dark:bg-[#3A1616] hover:bg-[#FEE2E2] dark:hover:bg-[#4B1D1D] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[#C84B31]/40 text-[#9A2511] dark:text-[#FCA5A5] bg-[#FDF2F2] dark:bg-[#3A1616] hover:bg-[#FEE2E2] dark:hover:bg-[#4B1D1D] transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               Delete Account
@@ -60,7 +60,7 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
                 e.preventDefault();
                 onNavigateHome();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[#1B663D] text-white hover:bg-[#155231] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold skeuo-btn-emerald"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               Open Game
@@ -68,8 +68,8 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
           </div>
         </header>
 
-        <article className="rounded-2xl bg-white/90 dark:bg-[#1A1F2B] border border-[#DDD0B8] dark:border-white/10 p-5 sm:p-6 shadow-sm space-y-5 text-sm leading-relaxed text-[#3E352B] dark:text-[#CBD5E1]">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#1B663D] dark:text-[#4AD28A]">
+        <article className="rounded-[24px] skeuo-panel p-5 sm:p-6 space-y-5 text-sm leading-relaxed text-[#3E352B] dark:text-[#CBD5E1]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#17613D] dark:text-[#4ADE80]">
             <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Last Donkey (Rang Vapas) &middot; Adults 18+ &middot; No Real-Money Wagering</span>
           </div>

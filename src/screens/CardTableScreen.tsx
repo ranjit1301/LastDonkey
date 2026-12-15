@@ -1330,7 +1330,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         )}
 
       {/* Body Wrapper: Ivory Surround + Framed Emerald Table Well + Desktop Easy Sidebar */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
         {/* Main Table Body */}
         <main className="flex-1 min-w-0 min-h-0 relative flex flex-col justify-between gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.4rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] overflow-x-hidden overflow-y-auto">
           {/* MEDIUM MODE ONLY: Exact Remaining Suit Counts + Occasional Unobtrusive Hint */}

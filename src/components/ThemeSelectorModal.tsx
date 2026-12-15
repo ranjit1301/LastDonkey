@@ -28,26 +28,26 @@ export const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({
         }}
       >
         {/* Mini top bar */}
-        <div className="h-5 rounded-lg bg-[#1A202D] border border-[#2F394D] px-2 flex items-center justify-between">
+        <div className="h-5 rounded-lg bg-[#182030]/85 border border-white/15 px-2 flex items-center justify-between">
           <div className="flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#2B3446] border border-[#42506A]" />
-            <span className="w-9 h-1.5 rounded-full bg-[#CBD5E1]/70" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#242F44] border border-white/15" />
+            <span className="w-9 h-1.5 rounded-full bg-[#CBD5E1]/75" />
           </div>
           <div className="flex items-center gap-1">
-            <span className="w-8 h-2.5 rounded-full bg-gradient-to-b from-[#F58A34] to-[#D65915]" />
-            <span className="w-2.5 h-2.5 rounded-full bg-[#2E384B] border border-[#47556F]" />
+            <span className="w-8 h-2.5 rounded-full bg-gradient-to-b from-[#F0852A] to-[#C95A0D]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#171F30] border border-[#DFA244]" />
           </div>
         </div>
 
         {/* Mini 2-column panels + felt preview */}
         <div className="grid grid-cols-2 gap-2 flex-1 mt-2">
-          <div className="rounded-lg bg-[#171C27]/95 border border-[#2C3548] p-1.5 flex flex-col justify-between">
-            <div className="h-4 sm:h-5 rounded-md bg-gradient-to-r from-[#145535] via-[#1E7C4C] to-[#114229] border border-[#35C57A]/80 shadow-[0_0_10px_rgba(46,204,113,0.3)] flex items-center px-1.5 gap-1">
+          <div className="rounded-lg bg-[#182030]/80 border border-white/15 p-1.5 flex flex-col justify-between">
+            <div className="h-4 sm:h-5 rounded-md bg-gradient-to-r from-[#124C30] via-[#188A52] to-[#0F5C36] border border-[#4ADE80]/60 shadow-[0_0_10px_rgba(34,197,94,0.34)] flex items-center px-1.5 gap-1">
               <span className="w-2 h-2 rounded-full bg-[#4ADE80]" />
-              <span className="w-10 h-1.5 rounded-full bg-white/85" />
+              <span className="w-10 h-1.5 rounded-full bg-white/90" />
             </div>
-            <div className="h-3.5 sm:h-4 rounded-md bg-gradient-to-r from-[#36251B] to-[#1D222E] border border-[#8A5A32]/75 flex items-center px-1.5">
-              <span className="w-11 h-1.5 rounded-full bg-[#E5E7EB]/70" />
+            <div className="h-3.5 sm:h-4 rounded-md bg-gradient-to-r from-[#B86428] to-[#7D3E14] border border-[#FBB26C]/50 flex items-center px-1.5">
+              <span className="w-11 h-1.5 rounded-full bg-[#FFF4E6]/85" />
             </div>
             <div className="flex items-center gap-1">
               <span className="flex-1 h-2.5 sm:h-3 rounded bg-[#0E1219] border border-[#2B3547]" />
@@ -139,31 +139,28 @@ export const ThemePreviewArtwork: React.FC<ThemePreviewArtworkProps> = ({
           'radial-gradient(ellipse 90% 80% at 50% 0%, rgba(255, 253, 247, 0.85), rgba(226, 215, 196, 0.45))',
       }}
     >
-      {/* Mini top bar */}
-      <div className="h-5 rounded-lg bg-gradient-to-b from-[#F8F4EC] to-[#E3DACB] border border-[#C6B9A4] px-2 flex items-center justify-between">
+      {/* Mini top bar (Classic stadium-pill) */}
+      <div className="h-5 rounded-full bg-gradient-to-b from-[#FDFBF6] to-[#F1E8D6] border border-[#B88B3A] px-2 flex items-center justify-between">
         <div className="flex items-center gap-1">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#DFD6C7] border border-[#B7A995]" />
-          <span className="w-9 h-1.5 rounded-full bg-[#4A3F33]/65" />
+          <span className="w-2.5 h-2.5 rounded-full bg-[#EBE3D3] border border-[#B88B3A]" />
+          <span className="w-9 h-1.5 rounded-full bg-[#2B2118]/75" />
         </div>
-        <div className="flex items-center gap-1">
-          <span className="w-8 h-2.5 rounded-full bg-gradient-to-b from-[#2E7E52] to-[#175031]" />
-          <span className="w-2.5 h-2.5 rounded-full bg-[#1C5C3A] border border-[#D4B05F]" />
-        </div>
+        <span className="w-2.5 h-2.5 rounded-full bg-[#165E3B] border border-[#DFC07A]" />
       </div>
 
       {/* Mini 2-column panels + felt preview */}
       <div className="grid grid-cols-2 gap-2 flex-1 mt-2">
-        <div className="rounded-lg bg-[#FAF6EE] border border-[#D4C7B2] p-1.5 flex flex-col justify-between">
-          <div className="h-4 sm:h-5 rounded-md bg-gradient-to-b from-[#318357] to-[#154A2E] border border-[#0E3822] flex items-center px-1.5 gap-1">
-            <span className="w-2 h-2 rounded-full bg-white/80" />
-            <span className="w-10 h-1.5 rounded-full bg-white/85" />
+        <div className="rounded-md bg-[#FAF6EC] border border-[#B88B3A] p-1.5 flex flex-col justify-between">
+          <div className="h-4 sm:h-5 rounded bg-gradient-to-r from-[#165E3B] to-[#0C3C24] border border-[#B88B3A] flex items-center px-1.5 gap-1">
+            <span className="w-2 h-2 rounded-full bg-white/85" />
+            <span className="w-10 h-1.5 rounded-full bg-white/90" />
           </div>
-          <div className="h-3.5 sm:h-4 rounded-md bg-gradient-to-b from-[#FFFFFF] to-[#EEE5D5] border border-[#C8B9A0] flex items-center px-1.5">
-            <span className="w-11 h-1.5 rounded-full bg-[#4A3F33]/55" />
+          <div className="h-3.5 sm:h-4 rounded bg-gradient-to-r from-[#E8BA62] to-[#C7872B] border border-[#B88B3A] flex items-center px-1.5">
+            <span className="w-11 h-1.5 rounded-full bg-[#2B2118]/75" />
           </div>
           <div className="flex items-center gap-1">
-            <span className="flex-1 h-2.5 sm:h-3 rounded bg-[#EAE1D1] border border-[#C8B9A0]" />
-            <span className="w-6 sm:w-7 h-2.5 sm:h-3 rounded bg-gradient-to-b from-[#2E7E52] to-[#154A2E]" />
+            <span className="flex-1 h-2.5 sm:h-3 rounded bg-[#EFE7D6] border border-[#DFC07A]" />
+            <span className="w-6 sm:w-7 h-2.5 sm:h-3 rounded bg-gradient-to-b from-[#165E3B] to-[#0C3C24]" />
           </div>
         </div>
 

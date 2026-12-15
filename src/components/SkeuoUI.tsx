@@ -48,15 +48,15 @@ export const SkeuoPanel: React.FC<SkeuoPanelProps> = ({
 }) => {
   return (
     <div
-      className={`relative rounded-[26px] skeuo-panel ${className}`}
+      className={`relative skeuo-panel ${className}`}
       {...rest}
     >
       {screws && (
         <>
-          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute top-2.5 left-2.5 opacity-80" />
-          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute top-2.5 right-2.5 opacity-80" />
-          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute bottom-2.5 left-2.5 opacity-80" />
-          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute bottom-2.5 right-2.5 opacity-80" />
+          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute top-[8px] left-[8px] opacity-85 z-20" />
+          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute top-[8px] right-[8px] opacity-85 z-20" />
+          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute bottom-[8px] left-[8px] opacity-85 z-20" />
+          <span aria-hidden="true" className="skeuo-screw pointer-events-none absolute bottom-[8px] right-[8px] opacity-85 z-20" />
         </>
       )}
       {children}
@@ -321,26 +321,26 @@ export const SkeuoTopBar: React.FC<SkeuoTopBarProps> = ({
   maxWidthClass = 'max-w-3xl',
 }) => {
   return (
-    <header className={`w-full ${maxWidthClass} mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-2`}>
-      <div className="skeuo-topbar rounded-[22px] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2.5">
+    <header className={`relative z-20 w-full ${maxWidthClass} mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.85rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1.15rem)] pb-2`}>
+      <div className="skeuo-topbar midnight-specular-rim px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
               aria-label={backLabel}
-              className="skeuo-btn-silver min-h-[40px] min-w-[40px] px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold text-[#282119] dark:text-[#E6ECF7] cursor-pointer shrink-0"
+              className="skeuo-btn-silver min-h-[40px] min-w-[40px] px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
               {backLabel !== 'Back' && <span className="hidden xs:inline">{backLabel}</span>}
             </button>
           )}
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#1B4930] dark:text-[#F4F7FC] leading-tight truncate">
+            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#165E3B] dark:text-[#FFFFFF] leading-tight truncate">
               {title}
             </h1>
             {subtitle && (
-              <p className="text-[11px] sm:text-xs text-[#635648] dark:text-[#9AA7BD] truncate mt-0.5">{subtitle}</p>
+              <p className="text-[11px] sm:text-xs text-[#5C4D3E] dark:text-[#94A3B8] truncate mt-0.5">{subtitle}</p>
             )}
           </div>
         </div>

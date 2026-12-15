@@ -302,7 +302,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#18120C]/70 backdrop-blur-[2px] flex items-center justify-center safe-modal-backdrop overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#1B1610]/65 dark:bg-[#050811]/78 backdrop-blur-[3px] flex items-center justify-center safe-modal-backdrop overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="expr-demo-title"
@@ -310,22 +310,22 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
       onClick={onClose}
     >
       <div
-        className="w-full max-w-6xl max-h-[94dvh] overflow-y-auto rounded-[28px] skeuo-panel text-[#282119]"
+        className="w-full max-w-6xl max-h-[94dvh] overflow-y-auto rounded-[28px] skeuo-panel text-[#2B2118] dark:text-[#FFFFFF]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="sticky top-0 z-20 px-4 sm:px-6 py-3.5 skeuo-topbar border-b border-[#D5C9B5] space-y-3">
+        <div className="sticky top-0 z-20 px-4 sm:px-6 py-3.5 skeuo-topbar border-b border-[#D5C9B5] dark:border-white/10 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="expr-demo-title"
-                className="font-display text-lg sm:text-xl font-bold text-[#1B4930] leading-tight"
+                className="font-display text-lg sm:text-xl font-bold text-[#17613D] dark:text-[#FFFFFF] leading-tight"
               >
                 {activeTab === 'relief'
                   ? 'Sigh of Relief Preview · All 12 Bots & Human Avatars'
                   : 'Failed-Trick Expressions · All 12 Character Avatars'}
               </h2>
-              <p className="text-xs text-[#635648] mt-0.5">
+              <p className="text-xs text-[#5C4D3E] dark:text-[#94A3B8] mt-0.5">
                 {activeTab === 'relief'
                   ? 'Personalised 4-frame facial relief animations (1.68s) played simultaneously on all active players when a trick succeeds'
                   : 'Real face changes (eyes, eyebrows, mouth & tears) driven by penalty cards + consecutive failed-trick streaks'}
@@ -335,7 +335,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
               type="button"
               onClick={onClose}
               aria-label="Close expression demo"
-              className="w-9 h-9 rounded-full skeuo-btn-silver text-[#282119] flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B2118] dark:text-[#E6ECF7] flex items-center justify-center shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -350,7 +350,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'relief'
                   ? 'skeuo-segment-active-emerald'
-                  : 'text-[#5C4E41] hover:text-[#282119]'
+                  : 'text-[#5C4E41] dark:text-[#94A3B8] hover:text-[#2B2118] dark:hover:text-[#FFFFFF]'
               }`}
             >
               Sigh of Relief (Successful Trick)
@@ -362,7 +362,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'failed'
                   ? 'skeuo-segment-active-emerald'
-                  : 'text-[#5C4E41] hover:text-[#282119]'
+                  : 'text-[#5C4E41] dark:text-[#94A3B8] hover:text-[#2B2118] dark:hover:text-[#FFFFFF]'
               }`}
             >
               Failed-Trick Penalty Expressions
@@ -556,10 +556,10 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
             {/* Full 4-Frame Visual Filmstrip for All 3 Contrasting Characters + Human */}
             <section data-testid="relief-filmstrip" className="space-y-4">
               <div>
-                <h3 className="font-display text-base font-bold text-[#261E18]">
+                <h3 className="font-display text-base font-bold text-[#2B2118] dark:text-[#FFFFFF]">
                   Frame-by-Frame Facial Animation Comparison (Normal → Hold → Peak Sigh → Smile → Settle)
                 </h3>
-                <p className="text-xs text-[#6E6052] mt-0.5">
+                <p className="text-xs text-[#5C4D3E] dark:text-[#94A3B8] mt-0.5">
                   Each character animates actual eyes, eyelids, eyebrows, cheeks, and mouth according to their personality
                 </p>
               </div>
@@ -569,16 +569,16 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                   <div
                     key={bot.id}
                     data-testid={`filmstrip-row-${bot.id}`}
-                    className="rounded-2xl bg-[#F4ECE0] border border-[#DFD3C1] p-3.5"
+                    className="rounded-2xl skeuo-card-inset p-3.5"
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
                       <div className="flex items-baseline gap-2">
-                        <span className="font-display font-bold text-sm text-[#261E18]">
+                        <span className="font-display font-bold text-sm text-[#2B2118] dark:text-[#FFFFFF]">
                           {bot.name}
                         </span>
-                        <span className="text-xs text-[#6E6052]">· {bot.role}</span>
+                        <span className="text-xs text-[#5C4D3E] dark:text-[#94A3B8]">· {bot.role}</span>
                       </div>
-                      <span className="text-xs font-medium text-[#365B40]">
+                      <span className="text-xs font-medium text-[#17613D] dark:text-[#4ADE80]">
                         {bot.reaction}
                       </span>
                     </div>
@@ -589,7 +589,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                           key={step.frame}
                           type="button"
                           onClick={() => inspectReliefFrame(step.frame)}
-                          className="rounded-xl bg-[#FAF5ED] hover:bg-white border border-[#E5DAC8] p-2 flex flex-col items-center text-center gap-1.5 transition-colors cursor-pointer"
+                          className="rounded-xl bg-[#FAF6EC] hover:bg-white dark:bg-[#141B29]/80 dark:hover:bg-[#1E293B] border border-[#E2D4B7] dark:border-white/10 p-2 flex flex-col items-center text-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <PlayerAvatar
                             name={bot.name}
@@ -602,10 +602,10 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                             animated={false}
                           />
                           <div>
-                            <div className="text-[11px] font-bold text-[#261E18] leading-tight">
+                            <div className="text-[11px] font-bold text-[#2B2118] dark:text-[#FFFFFF] leading-tight">
                               {step.label}
                             </div>
-                            <div className="text-[10px] text-[#7A6B5C] tabular-nums">
+                            <div className="text-[10px] text-[#7A6B5C] dark:text-[#94A3B8] tabular-nums">
                               {step.timing}
                             </div>
                           </div>
@@ -618,16 +618,16 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                 {/* Human Player Persona Filmstrip */}
                 <div
                   data-testid="filmstrip-row-human"
-                  className="rounded-2xl bg-[#F4ECE0] border border-[#DFD3C1] p-3.5"
+                  className="rounded-2xl skeuo-card-inset p-3.5"
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
                     <div className="flex items-baseline gap-2">
-                      <span className="font-display font-bold text-sm text-[#261E18]">
+                      <span className="font-display font-bold text-sm text-[#2B2118] dark:text-[#FFFFFF]">
                         Human Player ({HUMAN_PERSONA_META[humanPersona].label})
                       </span>
-                      <span className="text-xs text-[#6E6052]">· Personalised by avatar</span>
+                      <span className="text-xs text-[#5C4D3E] dark:text-[#94A3B8]">· Personalised by avatar</span>
                     </div>
-                    <span className="text-xs font-medium text-[#365B40]">
+                    <span className="text-xs font-medium text-[#17613D] dark:text-[#4ADE80]">
                       {HUMAN_PERSONA_META[humanPersona].reliefSummary}
                     </span>
                   </div>
@@ -638,7 +638,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                         key={step.frame}
                         type="button"
                         onClick={() => inspectReliefFrame(step.frame)}
-                        className="rounded-xl bg-[#FAF5ED] hover:bg-white border border-[#E5DAC8] p-2 flex flex-col items-center text-center gap-1.5 transition-colors cursor-pointer"
+                        className="rounded-xl bg-[#FAF6EC] hover:bg-white dark:bg-[#141B29]/80 dark:hover:bg-[#1E293B] border border-[#E2D4B7] dark:border-white/10 p-2 flex flex-col items-center text-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <PlayerAvatar
                           name="Aarav"
@@ -652,10 +652,10 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                           animated={false}
                         />
                         <div>
-                          <div className="text-[11px] font-bold text-[#261E18] leading-tight">
+                          <div className="text-[11px] font-bold text-[#2B2118] dark:text-[#FFFFFF] leading-tight">
                             {step.label}
                           </div>
-                          <div className="text-[10px] text-[#7A6B5C] tabular-nums">
+                          <div className="text-[10px] text-[#7A6B5C] dark:text-[#94A3B8] tabular-nums">
                             {step.timing}
                           </div>
                         </div>
@@ -905,7 +905,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
             </section>
 
             <section data-testid="demo-strip-base">
-              <h3 className="font-display text-base font-bold text-[#261E18] mb-2.5">
+              <h3 className="font-display text-base font-bold text-[#2B2118] dark:text-[#FFFFFF] mb-2.5">
                 {selectedPenaltyBot.name} · All 4 Penalty Levels (Base · Streak ×1)
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
@@ -916,7 +916,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                       key={spec.key}
                       type="button"
                       onClick={() => setSinglePenaltyLevel(spec.cards)}
-                      className="rounded-2xl bg-[#F4ECE0] hover:bg-[#EFE4D3] border border-[#DFD3C1] p-3 flex flex-col items-center text-center gap-2 transition-colors cursor-pointer"
+                      className="rounded-2xl skeuo-card-inset hover:brightness-105 p-3 flex flex-col items-center text-center gap-2 transition-all cursor-pointer"
                     >
                       <PlayerAvatar
                         name={selectedPenaltyBot.name}
@@ -931,8 +931,8 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                         animated={false}
                       />
                       <div>
-                        <div className="text-xs font-bold text-[#261E18]">{spec.title}</div>
-                        <div className="text-[11px] font-medium text-[#6E6052]">
+                        <div className="text-xs font-bold text-[#2B2118] dark:text-[#FFFFFF]">{spec.title}</div>
+                        <div className="text-[11px] font-medium text-[#5C4D3E] dark:text-[#94A3B8]">
                           {spec.subtitle}
                         </div>
                       </div>
@@ -943,7 +943,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
             </section>
 
             <section data-testid="demo-strip-intense">
-              <h3 className="font-display text-base font-bold text-[#261E18] mb-2.5">
+              <h3 className="font-display text-base font-bold text-[#2B2118] dark:text-[#FFFFFF] mb-2.5">
                 {selectedPenaltyBot.name} · Increasing Consecutive-Failure Intensity (Streak ×2 → ×3)
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -960,7 +960,7 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                         }
                         setTrickHistory(nextHistory);
                       }}
-                      className="rounded-2xl bg-[#FCEFE8] hover:bg-[#F9E4D8] border border-[#E7C2B0] p-3 flex flex-col items-center text-center gap-2 transition-colors cursor-pointer"
+                      className="rounded-2xl bg-[#FCEFE8] hover:bg-[#F9E4D8] dark:bg-[#3A1C16]/80 dark:hover:bg-[#49231B] border border-[#E7C2B0] dark:border-[#F97316]/35 p-3 flex flex-col items-center text-center gap-2 transition-colors cursor-pointer"
                     >
                       <PlayerAvatar
                         name={selectedPenaltyBot.name}
@@ -975,8 +975,8 @@ export const FacialExpressionDemoModal: React.FC<FacialExpressionDemoModalProps>
                         animated={false}
                       />
                       <div>
-                        <div className="text-xs font-bold text-[#7C2D12]">{spec.title}</div>
-                        <div className="text-[11px] font-semibold text-[#9A3412]">
+                        <div className="text-xs font-bold text-[#7C2D12] dark:text-[#FED7AA]">{spec.title}</div>
+                        <div className="text-[11px] font-semibold text-[#9A3412] dark:text-[#FDBA74]">
                           {st.label}
                         </div>
                       </div>

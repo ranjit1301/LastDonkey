@@ -154,7 +154,7 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(!welcomeSource.includes('0326'));
     assert.ok(!welcomeSource.includes('0198'));
     assert.ok(welcomeSource.includes('/logo-home.png'));
-    assert.ok(welcomeSource.includes('CLASSIC CARD GAME · RANG VAPAS'));
+    assert.ok(welcomeSource.includes('<ArchedGoldRibbon />'));
     assert.ok(welcomeSource.includes('data-testid="home-brand-logo"'));
     assert.ok(welcomeSource.includes('/assets/mascot-public-rooms-donkey.png'));
     assert.ok(!welcomeSource.includes('skeuo-emblem-plaque'));
@@ -255,7 +255,7 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(!createSource.includes('Room Visibility'));
   });
 
-  it('provides + Create Public Room inside Public Rooms and scrolls Play Online directly to Public Rooms', () => {
+  it('provides + Create Public Room inside the Public Tables Browser modal opened by Play Online', () => {
     const welcomeSource = readFileSync(
       resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
       'utf8'
@@ -264,44 +264,214 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(welcomeSource.includes('Create Public Room'));
     assert.ok(welcomeSource.includes('data-testid="home-play-online-btn"'));
     assert.ok(welcomeSource.includes('id="public-rooms-section"'));
-    assert.ok(welcomeSource.includes('publicRoomsSectionRef'));
+    assert.ok(welcomeSource.includes('data-testid="public-rooms-modal"'));
+    assert.ok(welcomeSource.includes('setPublicBrowserOpen(true)'));
     assert.ok(welcomeSource.includes("onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')"));
     assert.ok(welcomeSource.includes("onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')"));
   });
 
-  it('stretches left gameplay and right Public Rooms panels equally on desktop with bottom Join by Code and scrollable room list', () => {
+  it('implements the clean floating header, 920px 40/60 desktop split, equal 50/50 Row 2, single-row 6-slot Join by Code, arched gold ribbon, and 3D beveled poker chips', () => {
     const welcomeSource = readFileSync(
       resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
       'utf8'
     );
-    assert.ok(welcomeSource.includes('data-testid="home-main-panels-grid"'));
-    assert.ok(welcomeSource.includes('grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-5 items-start lg:items-stretch'));
-    assert.ok(!welcomeSource.includes('lg:self-start'));
-    assert.ok(welcomeSource.includes('data-testid="home-gameplay-panel"'));
-    assert.ok(welcomeSource.includes('className="px-5 py-5 lg:flex-1 lg:flex lg:flex-col"'));
-    assert.ok(welcomeSource.includes('data-testid="desktop-merged-join-by-code"'));
-    assert.ok(welcomeSource.includes('lg:mt-auto'));
-    assert.ok(welcomeSource.includes('data-testid="public-rooms-panel"'));
+    const artSource = readFileSync(
+      resolve(process.cwd(), 'src/components/HomeLobbyArt.tsx'),
+      'utf8'
+    );
+    const htmlSource = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+    assert.ok(htmlSource.includes('Lora:wght@600;700'));
+    assert.ok(htmlSource.includes('Montserrat:wght@700;800'));
+    assert.ok(htmlSource.includes('Inter:wght@400;500;600;700;800'));
+
+    assert.ok(welcomeSource.includes('data-testid="home-top-navbar"'));
+    assert.ok(welcomeSource.includes('maxInlineItems: 0'));
+    // Strictly omit inline nav pills and Get Android App from the top bar on both Desktop and Mobile
+    assert.ok(!welcomeSource.includes('data-testid="home-header-nav"'));
+    assert.ok(!welcomeSource.includes('data-testid="desktop-install-cta-wrap"'));
+    assert.ok(!welcomeSource.includes('<PWAInstallButton'));
+
+    assert.ok(welcomeSource.includes('<ClassicViewportFrame />'));
+    assert.ok(welcomeSource.includes('data-testid="midnight-ambient-orbs"'));
+    assert.ok(welcomeSource.includes('data-testid="home-lobby-split"'));
+    assert.ok(welcomeSource.includes('className="lobby-split-grid overflow-visible"'));
+    assert.ok(welcomeSource.includes('data-testid="home-hero-section"'));
+    assert.ok(welcomeSource.includes('<ArchedGoldRibbon />'));
+    assert.ok(welcomeSource.includes('data-testid="home-live-status-pill"'));
+    assert.ok(welcomeSource.includes('data-testid="home-action-cards"'));
+    assert.ok(welcomeSource.includes('card-friends'));
+    assert.ok(welcomeSource.includes('card-join-code'));
+    assert.ok(welcomeSource.includes('data-testid="join-by-code-card"'));
+    assert.ok(welcomeSource.includes('data-testid="join-code-single-row"'));
+    assert.ok(welcomeSource.includes('lobby-join-row'));
+    assert.ok(welcomeSource.includes('<SegmentedRoomCodeInput'));
+    assert.ok(welcomeSource.includes('data-testid="join-room-submit"'));
+    // Single horizontal row only: no duplicate desktop "ENTER CODE" text box
+    assert.ok(!welcomeSource.includes('placeholder="ENTER CODE"'));
+    assert.ok(welcomeSource.includes('data-testid="home-practice-bots-btn"'));
+    assert.ok(welcomeSource.includes('data-testid="home-pass-play-btn"'));
     assert.ok(welcomeSource.includes('data-testid="public-rooms-list"'));
     assert.ok(welcomeSource.includes('overflow-y-auto overscroll-contain'));
+    // Never hardcode fake online player stats
+    assert.ok(!welcomeSource.includes('1,240'));
+
+    // Arched 3D gold SVG ribbon, Midnight side edge flares & multi-layered beveled 3D poker chips
+    assert.ok(artSource.includes('export const ArchedGoldRibbon'));
+    assert.ok(artSource.includes('export const MidnightSideEdgeFlares'));
+    assert.ok(artSource.includes('data-testid="home-gold-ribbon"'));
+    assert.ok(artSource.includes('CLASSIC CARD GAME · RANG VAPAS'));
+    assert.ok(artSource.includes('<textPath'));
+    assert.ok(artSource.includes('BeveledPokerChip'));
+    assert.ok(artSource.includes('strokeDasharray'));
+    assert.ok(artSource.includes('chipDropShadow'));
+    assert.ok(artSource.includes('chipMidnightGlow'));
+    assert.ok(welcomeSource.includes('<MidnightSideEdgeFlares tone="emerald" />'));
+    assert.ok(welcomeSource.includes('<MidnightSideEdgeFlares tone="amber" />'));
+    assert.ok(welcomeSource.includes('<MidnightSideEdgeFlares tone="cyan" />'));
   });
 
-  it('preserves Play with Friends button background and high-contrast text/icon/arrow across Classic, Midnight, and Legacy themes', () => {
+  it('sanitizes and renders the 6-character SegmentedRoomCodeInput and ArchedGoldRibbon cleanly', async () => {
+    const { ArchedGoldRibbon, SegmentedRoomCodeInput, sanitizeRoomCode } = await import(
+      '../components/HomeLobbyArt'
+    );
+    assert.equal(sanitizeRoomCode('ab-12!cd99'), 'AB12CD');
+    assert.equal(sanitizeRoomCode('ses8yj'), 'SES8YJ');
+    const html = renderToStaticMarkup(
+      React.createElement(SegmentedRoomCodeInput, {
+        value: 'AB3',
+        onChange: () => {},
+      })
+    );
+    assert.ok(html.includes('data-testid="segmented-room-code-input"'));
+    for (let i = 0; i < 6; i++) {
+      assert.ok(html.includes(`data-testid="room-code-slot-${i}"`));
+    }
+    assert.ok(html.includes('value="A"'));
+    assert.ok(html.includes('value="B"'));
+    assert.ok(html.includes('value="3"'));
+
+    const ribbonHtml = renderToStaticMarkup(React.createElement(ArchedGoldRibbon));
+    assert.ok(ribbonHtml.includes('data-testid="home-gold-ribbon"'));
+    assert.ok(ribbonHtml.includes('CLASSIC CARD GAME · RANG VAPAS'));
+    assert.ok(ribbonHtml.includes('archedRibbonTextPath'));
+  });
+
+  it('defines Classic parchment-gold double frames, Midnight 4-sided luminous glows + flares, equal Row 2 sizing, typography overrides, and Legacy isolation tokens', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
     const welcomeSource = readFileSync(
       resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
       'utf8'
     );
     assert.ok(welcomeSource.includes('data-testid="home-play-with-friends-btn"'));
-    assert.ok(welcomeSource.includes('text-[#1F1914] dark:text-[#F4F7FC]'));
-    assert.ok(welcomeSource.includes('text-[#4E4235] dark:text-[#CBD5E1]'));
-    // Ensure .skeuo-btn-ivory never overrides .midnight-friends-btn in Midnight or Legacy
-    assert.ok(css.includes('[data-theme="midnight"] .skeuo-btn-ivory:not(.midnight-friends-btn)'));
-    assert.ok(css.includes('[data-theme="legacy"] .skeuo-btn-ivory:not(.midnight-friends-btn)'));
+    assert.ok(welcomeSource.includes('text-[#2B2118] dark:text-[#FFFFFF]'));
+    assert.ok(welcomeSource.includes('text-[#4A3720] dark:text-[#FDE8D8]'));
+    assert.ok(welcomeSource.includes('classic-friends-diagonal-strip'));
+    assert.ok(welcomeSource.includes('lobby-play-icon-badge'));
+    assert.ok(welcomeSource.includes('overflow-visible'));
+    assert.ok(welcomeSource.includes('Players Online'));
+
+    const appSource = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    assert.ok(appSource.includes('<GlobalThemeBackdrop'));
+
+    const drawerSource = readFileSync(
+      resolve(process.cwd(), 'src/components/DiscardedCardTracker.tsx'),
+      'utf8'
+    );
+    assert.ok(drawerSource.includes('skeuo-drawer'));
+
+    // Classic, Midnight, and Legacy typography, double-gold frames, 4-sided glows, side flares, and Row 2 sizing tokens
+    for (const token of [
+      '--font-display: "Lora", Georgia, serif;',
+      '--font-ribbon: "Montserrat", system-ui, -apple-system, sans-serif;',
+      '--font-sans: "Inter", system-ui, -apple-system, sans-serif;',
+      '[data-theme="midnight"] {',
+      '@media (min-width: 640px)',
+      '@media (min-width: 920px)',
+      '.lobby-split-grid',
+      '.lobby-mid-row',
+      'grid-template-columns: repeat(2, minmax(0, 1fr));',
+      'align-items: stretch;',
+      '.card-friends,',
+      '.card-join-code {',
+      'min-height: 152px;',
+      '.lobby-join-row',
+      '.lobby-code-grid',
+      'grid-template-columns: repeat(6, minmax(0, 1fr));',
+      'gap: 4px;',
+      '.lobby-code-slot',
+      'height: 40px;',
+      'border-radius: 7px;',
+      '.lobby-join-btn',
+      'padding: 0 12px;',
+      'flex-shrink: 0;',
+      '.classic-viewport-frame',
+      'border: 1.5px solid rgba(184, 139, 58, 0.72);',
+      '.classic-corner-filigree',
+      'color: #c9a45c;',
+      '.classic-hero-sunburst',
+      '.classic-friends-diagonal-strip',
+      'border-radius: 999px;',
+      'border: 2px solid #b88b3a;',
+      'border: 1px solid #dfc07a;',
+      'border-radius: 10px;',
+      '#165e3b',
+      '#0c3c24',
+      '#e8ba62',
+      '#c7872b',
+      '.skeuo-drawer',
+      '.lobby-card-rivet',
+      '.lobby-card-hover',
+      '.lobby-card-online',
+      '.lobby-card-friends',
+      '.lobby-card-code',
+      '.lobby-card-offline',
+      '.lobby-status-pill',
+      '.lobby-popular-badge',
+      '.midnight-ambient-orbs',
+      'linear-gradient(145deg, #070b14 0%, #0d1424 52%, #080d18 100%)',
+      'rgba(232, 119, 34, 0.08)',
+      'rgba(18, 25, 38, 0.86)',
+      'border: 1.5px solid rgba(255, 255, 255, 0.16) !important;',
+      'border-radius: 20px !important;',
+      'border-radius: 14px !important;',
+      '[data-theme="midnight"] .midnight-specular-rim::before',
+      'backdrop-filter: blur(14px)',
+      'overflow: visible !important;',
+      '[data-theme="midnight"] .midnight-side-flare',
+      'width: 2px;',
+      'height: 42%;',
+      '[data-theme="midnight"] .lobby-card-online::before',
+      '[data-theme="midnight"] .lobby-card-online::after',
+      'border: 1.5px solid rgba(52, 211, 153, 0.75) !important;',
+      '0 0 26px rgba(16, 185, 129, 0.42)',
+      'inset 0 0 18px rgba(52, 211, 153, 0.22) !important;',
+      '0 0 22px rgba(34, 197, 94, 0.7) !important;',
+      'border: 1.5px solid rgba(245, 158, 11, 0.75) !important;',
+      '0 0 26px rgba(217, 119, 6, 0.42)',
+      'inset 0 0 18px rgba(251, 191, 36, 0.18) !important;',
+      'border: 1.5px solid rgba(245, 158, 11, 0.42) !important;',
+      '0 0 24px rgba(232, 119, 34, 0.28)',
+      '0 4px 18px rgba(232, 119, 34, 0.55)',
+      'border: 1.5px solid rgba(52, 211, 153, 0.58) !important;',
+      '0 0 20px rgba(16, 185, 129, 0.34)',
+      'border: 1.5px solid rgba(56, 189, 248, 0.58) !important;',
+      '0 0 20px rgba(14, 165, 233, 0.34)',
+      'linear-gradient(90deg, transparent 0%, #34d399 35%, #ffffff 50%, #34d399 65%, transparent 100%)',
+      'linear-gradient(90deg, transparent 0%, #f59e0b 35%, #fffbeb 50%, #f59e0b 65%, transparent 100%)',
+      'linear-gradient(90deg, transparent 0%, #38bdf8 35%, #ffffff 50%, #38bdf8 65%, transparent 100%)',
+      '[data-theme="midnight"] .skeuo-panel::before',
+      '[data-theme="midnight"] .skeuo-drawer',
+      '[data-theme="midnight"] .skeuo-btn-ivory:not(.midnight-friends-btn)',
+      '[data-theme="legacy"] .skeuo-btn-ivory:not(.midnight-friends-btn)',
+      '[data-theme="legacy"] .lobby-card-online',
+      '[data-theme="legacy"] .lobby-card-friends',
+      '[data-theme="legacy"] .midnight-friends-btn div.text-xs',
+      '[data-theme="legacy"] .midnight-play-online div.text-xs',
+    ]) {
+      assert.ok(css.includes(token), `Missing expected CSS token: ${token}`);
+    }
     assert.ok(!css.includes('[data-theme="legacy"] .skeuo-btn-ivory,'));
     assert.ok(!css.includes('[data-theme="midnight"] .skeuo-btn-ivory {'));
-    assert.ok(css.includes('[data-theme="legacy"] .midnight-friends-btn div.text-xs'));
-    assert.ok(css.includes('[data-theme="legacy"] .midnight-play-online div.text-xs'));
   });
 });
 
