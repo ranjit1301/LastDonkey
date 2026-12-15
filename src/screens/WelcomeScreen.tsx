@@ -490,7 +490,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   return (
     <div className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
       {/* Sample 1 Brushed Silver-Linen Top Bar */}
-      <header className="w-full max-w-5xl mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-0.5 relative z-30">
+      {!publicBrowserOpen && <header className="w-full max-w-5xl mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-0.5 relative z-30">
         <div
           ref={menuContainerRef}
           className="skeuo-topbar rounded-[20px] sm:rounded-[22px] px-2.5 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2 relative"
@@ -665,7 +665,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
           )}
         </div>
-      </header>
+      </header>}
 
       {/* Player Name & Avatar Editor Modal (opened from header profile button) */}
       {profileEditorOpen && (
@@ -782,7 +782,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       )}
 
       {/* Standalone Last Donkey Shield Emblem with Fanned Cards & Brushed-Gold Ribbon */}
-      <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-1 sm:pt-1.5 pb-2.5 sm:pb-3 flex flex-col items-center text-center">
+      {!publicBrowserOpen && <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-1 sm:pt-1.5 pb-2.5 sm:pb-3 flex flex-col items-center text-center">
         <h1 className="sr-only">Last Donkey</h1>
 
         {/* Four Decorative Fanned Playing Cards Behind the Logo */}
@@ -882,7 +882,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <path d="M1 2L7 5.5V22H1V2Z" fill="rgba(72,48,10,0.34)" />
           </svg>
         </div>
-      </section>
+      </section>}
 
       {/* Main Responsive Content */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)]">
@@ -1141,7 +1141,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               {isDesktopLayout && (
                 <div
                   data-testid="desktop-merged-join-by-code"
-                  className="mt-4 lg:mt-auto pt-4 border-t border-[#D8CBB5]/85 dark:border-[#2B3548] shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                  className="mt-4 pt-4 border-t border-[#D8CBB5]/85 dark:border-[#2B3548] shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
                 >
                   {joinByCodeForm}
                 </div>
@@ -1159,13 +1159,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         </div>
         </>}
         {publicBrowserOpen && <>
-          <button type="button" data-testid="public-rooms-back" disabled={Boolean(joiningRoomCode)} onClick={() => { setPublicBrowserOpen(false); window.scrollTo(0, 0); }} className="skeuo-btn-ivory rounded-xl px-4 py-2 min-h-[44px] my-3 font-bold">← Back to Home</button>
           {externalError && <p role="alert" className="mb-3 text-sm font-bold text-[#B4281B] dark:text-[#FCA5A5]">{externalError}</p>}
           {/* Dedicated Public Rooms Discovery */}
           <div
             id="public-rooms-section"
             data-testid="public-rooms-section"
-            className="w-full max-w-lg mx-auto lg:max-w-none min-w-0 flex flex-col scroll-mt-4"
+            className="w-full max-w-lg mx-auto lg:max-w-none min-w-0 flex flex-col pt-[calc(env(safe-area-inset-top,0px)+0.75rem)]"
           >
             <SkeuoPanel
               screws
@@ -1173,6 +1172,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               className="px-5 py-[18px] lg:py-5"
             >
               <div className="flex items-center justify-between gap-2.5">
+                <button type="button" data-testid="public-rooms-back" disabled={Boolean(joiningRoomCode)} onClick={() => { setPublicBrowserOpen(false); window.scrollTo(0, 0); }} className="skeuo-btn-ivory rounded-xl px-4 py-2 min-h-[44px] shrink-0 font-bold">← Back</button>
                 <h2 className="font-display text-lg sm:text-xl font-bold text-[#1B4930] dark:text-[#F4F7FC] flex items-center gap-2 flex-wrap leading-tight">
                   <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-[#1E6B42] dark:text-[#F38A35] shrink-0" aria-hidden="true" />
                   <span>Public Rooms</span>
@@ -1199,7 +1199,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   type="button"
                   data-testid="create-public-room-btn"
                   onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')}
-                  className="w-full min-h-[46px] px-4 py-2 rounded-2xl skeuo-btn-emerald midnight-action-orange font-display font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full lg:w-auto min-h-[46px] px-4 py-2 rounded-2xl skeuo-btn-emerald midnight-action-orange font-display font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.75] shrink-0" aria-hidden="true" />
                   <span>Create Public Room</span>
