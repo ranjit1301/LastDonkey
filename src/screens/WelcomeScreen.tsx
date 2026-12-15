@@ -234,17 +234,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
-  const publicRoomsSectionRef = useRef<HTMLDivElement | null>(null);
-  const highlightTimerRef = useRef<number | null>(null);
-  const [highlightPublicRooms, setHighlightPublicRooms] = useState(false);
+  const [publicBrowserOpen, setPublicBrowserOpen] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (highlightTimerRef.current !== null) {
-        window.clearTimeout(highlightTimerRef.current);
-      }
     };
   }, []);
 
@@ -266,16 +261,16 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     }
   }, [incomingInvite]);
 
-  const loadPublic = useCallback(async (options: { force?: boolean } = {}) => {
-    if (inFlightRef.current && !options.force) return;
+  const loadPublic = useCallback(async (_options: { force?: boolean } = {}) => {
+    if (inFlightRef.current) return;
     inFlightRef.current = true;
     setLoadingRooms(true);
-    const result = await fetchPublicRoomsResult();
+    const result = await fetchPublicRoomsResult().catch(() => ({ ok: false as const, error: 'Unable to load public rooms. Please try again.' }));
     inFlightRef.current = false;
     if (!mountedRef.current) return;
     setLoadingRooms(false);
     setHasLoadedRooms(true);
-    if (result.ok) {
+    if (result.ok && 'rooms' in result) {
       setPublicRooms(result.rooms);
       setRoomsError(null);
     } else if (result.error) {
@@ -284,7 +279,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   }, []);
 
   useEffect(() => {
-    loadPublic({ force: true });
+    if (!publicBrowserOpen) return;
+    void loadPublic();
 
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -303,13 +299,13 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [loadPublic]);
+  }, [loadPublic, publicBrowserOpen]);
 
   useEffect(() => {
-    if (externalError) {
+    if (externalError && publicBrowserOpen) {
       loadPublic();
     }
-  }, [externalError, loadPublic]);
+  }, [externalError, loadPublic, publicBrowserOpen]);
 
   const persistName = (value: string) => {
     setName(value);
@@ -890,6 +886,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
       {/* Main Responsive Content */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)]">
+        {!publicBrowserOpen && <>
         {/* Rejoin Previous Room Banner */}
         {rejoinableRoom && onRejoinRoom && (
           <SkeuoPanel
@@ -1053,7 +1050,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
         <div
           data-testid="home-main-panels-grid"
-          className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-5 items-start lg:items-stretch"
+          className="grid grid-cols-1 gap-3 max-w-lg mx-auto"
         >
           {/* Left Column — Four Gameplay Modes (+ Join by Code merged at bottom on desktop, separate panel on mobile) */}
           <div
@@ -1071,18 +1068,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   type="button"
                   data-testid="home-play-online-btn"
                   onClick={() => {
-                    publicRoomsSectionRef.current?.scrollIntoView({
-                      behavior: 'smooth',
-                      block: 'start',
-                    });
-                    setHighlightPublicRooms(true);
-                    if (highlightTimerRef.current !== null) {
-                      window.clearTimeout(highlightTimerRef.current);
-                    }
-                    highlightTimerRef.current = window.setTimeout(() => {
-                      setHighlightPublicRooms(false);
-                    }, 1200);
-                    void loadPublic();
+                    setCapacityFilter('all');
+                    setOpenOnlyFilter(false);
+                    setPublicJoinError(null);
+                    setPublicBrowserOpen(true);
+                    window.scrollTo(0, 0);
                   }}
                   className="w-full min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 py-2.5 rounded-[16px] sm:rounded-[18px] skeuo-btn-emerald midnight-play-online text-left flex items-center justify-between gap-3 cursor-pointer"
                 >
@@ -1166,21 +1156,21 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             )}
           </div>
 
-          {/* Right Column — Public Rooms Discovery */}
+        </div>
+        </>}
+        {publicBrowserOpen && <>
+          <button type="button" data-testid="public-rooms-back" disabled={Boolean(joiningRoomCode)} onClick={() => { setPublicBrowserOpen(false); window.scrollTo(0, 0); }} className="skeuo-btn-ivory rounded-xl px-4 py-2 min-h-[44px] my-3 font-bold">← Back to Home</button>
+          {externalError && <p role="alert" className="mb-3 text-sm font-bold text-[#B4281B] dark:text-[#FCA5A5]">{externalError}</p>}
+          {/* Dedicated Public Rooms Discovery */}
           <div
             id="public-rooms-section"
-            ref={publicRoomsSectionRef}
             data-testid="public-rooms-section"
             className="w-full max-w-lg mx-auto lg:max-w-none min-w-0 flex flex-col scroll-mt-4"
           >
             <SkeuoPanel
               screws
               data-testid="public-rooms-panel"
-              className={`px-5 py-[18px] lg:py-5 lg:flex-1 lg:flex lg:flex-col min-h-0 transition-shadow duration-300 ${
-                highlightPublicRooms
-                  ? 'ring-2 ring-[#1E6B42] dark:ring-[#34D399] shadow-[0_0_0_4px_rgba(30,107,66,0.18)] dark:shadow-[0_0_0_4px_rgba(52,211,153,0.22)]'
-                  : ''
-              }`}
+              className="px-5 py-[18px] lg:py-5"
             >
               <div className="flex items-center justify-between gap-2.5">
                 <h2 className="font-display text-lg sm:text-xl font-bold text-[#1B4930] dark:text-[#F4F7FC] flex items-center gap-2 flex-wrap leading-tight">
@@ -1341,7 +1331,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 ) : (
                   <div
                     data-testid="public-rooms-list"
-                    className="space-y-2 lg:flex-1 lg:min-h-0 max-h-[60dvh] lg:max-h-[clamp(15rem,36dvh,22rem)] overflow-y-auto overscroll-contain pr-1 -mr-1"
+                    className="space-y-2"
                   >
                     {filteredPublicRooms.map((room) => {
                     const isJoiningThis = joiningRoomCode === room.roomCode;
@@ -1457,7 +1447,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </div>
             </SkeuoPanel>
           </div>
-        </div>
+        </>}
       </main>
     </div>
   );
