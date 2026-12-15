@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, Check, ChevronDown, ChevronUp, Globe, Lock, Users } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Globe, Lock } from 'lucide-react';
 import { getDealingCounts, type DifficultyMode } from '../engine';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { PlayerAvatar } from '../components/BotAvatar';
@@ -52,7 +52,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   onCreateOnlineRoom,
   onCreateLocalLobby,
 }) => {
-  const [createMode, setCreateMode] = useState<CreateRoomMode>(initialMode);
+  const createMode = initialMode;
   const [hostName, setHostName] = useState(initialPlayerName || 'Player');
   const [selectedAvatarId, setSelectedAvatarId] = useState(initialAvatarId);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
@@ -144,49 +144,6 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
       <main className="flex-1 w-full max-w-2xl mx-auto px-3.5 sm:px-6 safe-pb-main pt-2">
         <SkeuoPanel screws className="p-5 sm:p-7">
           <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Tactile Mode Switcher */}
-            <div
-              role="group"
-              aria-label="Game mode"
-              className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl skeuo-segment-track"
-            >
-              {(
-                [
-                  {
-                    id: 'online',
-                    label: isPublicRoom ? 'Public Room' : 'Private Room',
-                    icon: isPublicRoom ? Globe : Lock,
-                  },
-                  { id: 'practice', label: 'Practice Bots', icon: Bot },
-                  { id: 'pass-and-play', label: 'Pass & Play', icon: Users },
-                ] as const
-              ).map(({ id, label, icon: Icon }) => {
-                const active = createMode === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setCreateMode(id)}
-                    className={`min-h-[46px] px-1.5 sm:px-2.5 py-2 rounded-xl text-[11px] sm:text-sm font-bold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition-all cursor-pointer ${
-                      active
-                        ? 'skeuo-option-selected'
-                        : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {active ? (
-                        <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
-                      ) : (
-                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      )}
-                      <span>{label}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
             {/* Entry-point room type summary (no redundant visibility toggle) */}
             {createMode === 'online' && (
               <div
