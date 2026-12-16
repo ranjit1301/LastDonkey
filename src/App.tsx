@@ -77,7 +77,11 @@ import {
   EMOJI_DISPLAY_DURATION_MS,
   type TableEmojiId,
 } from './lib/tableEmojis';
-import { isOnlineRoomChatAvailable } from './lib/chatModeration';
+import {
+  CHAT_SPEECH_BUBBLE_DURATION_MS,
+  isOnlineRoomChatAvailable,
+  type ChatSpeechBubble,
+} from './lib/chatModeration';
 import {
   VoiceChatManager,
   type VoiceClientSnapshot,
@@ -365,6 +369,10 @@ export default function App() {
   } | null>(null);
   const [chatDraft, setChatDraft] = useState<string>('');
   const [chatCooldownUntilMs, setChatCooldownUntilMs] = useState<number | null>(null);
+  const [chatBubblesByPlayerId, setChatBubblesByPlayerId] = useState<
+    Record<string, ChatSpeechBubble>
+  >({});
+  const [lastConfirmedSendSeq, setLastConfirmedSendSeq] = useState<number>(0);
 
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
@@ -375,6 +383,7 @@ export default function App() {
   mutedChatIdsRef.current = mutedChatPlayerIds;
   const blockedChatIdsRef = useRef<Set<string>>(blockedChatPlayerIds);
   blockedChatIdsRef.current = blockedChatPlayerIds;
+  const chatBubbleTimersRef = useRef<Map<string, number>>(new Map());
 
   const voiceManagerRef = useRef<VoiceChatManager | null>(null);
   const voiceRosterRef = useRef<VoiceParticipantState[]>([]);
@@ -449,6 +458,57 @@ export default function App() {
     }
     emojiTimersRef.current.clear();
     setTableEmojis([]);
+  }, []);
+
+  const dismissChatBubbleForPlayer = useCallback((playerId: string) => {
+    const existing = chatBubbleTimersRef.current.get(playerId);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      chatBubbleTimersRef.current.delete(playerId);
+    }
+    setChatBubblesByPlayerId((prev) => {
+      if (!(playerId in prev)) return prev;
+      const next = { ...prev };
+      delete next[playerId];
+      return next;
+    });
+  }, []);
+
+  const pushChatBubble = useCallback((message: RoomChatMessage) => {
+    const senderId = message.senderId;
+    const bubble: ChatSpeechBubble = {
+      id: message.id,
+      senderId,
+      senderName: message.senderName,
+      text: message.text,
+      timestamp: message.timestamp,
+    };
+    setChatBubblesByPlayerId((prev) => ({
+      ...prev,
+      [senderId]: bubble,
+    }));
+    const existingTimer = chatBubbleTimersRef.current.get(senderId);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
+    const timer = window.setTimeout(() => {
+      chatBubbleTimersRef.current.delete(senderId);
+      setChatBubblesByPlayerId((prev) => {
+        if (prev[senderId]?.id !== bubble.id) return prev;
+        const next = { ...prev };
+        delete next[senderId];
+        return next;
+      });
+    }, CHAT_SPEECH_BUBBLE_DURATION_MS);
+    chatBubbleTimersRef.current.set(senderId, timer);
+  }, []);
+
+  const clearChatBubbles = useCallback(() => {
+    for (const timer of chatBubbleTimersRef.current.values()) {
+      window.clearTimeout(timer);
+    }
+    chatBubbleTimersRef.current.clear();
+    setChatBubblesByPlayerId({});
   }, []);
 
   // Persistent WebSocket client & cross-tab session coordinator
@@ -644,15 +704,19 @@ export default function App() {
         });
         const myId = curr.yourPlayerId;
         if (message.senderId === myId) {
-          // Confirmed delivered — clear pending draft backup
+          // Confirmed delivered — clear pending draft backup and signal auto-dismiss keyboard
           pendingChatDraftRef.current = null;
           setChatCooldownUntilMs(null);
+          setLastConfirmedSendSeq((seq) => seq + 1);
         }
         const hidden =
           mutedChatIdsRef.current.has(message.senderId) ||
           blockedChatIdsRef.current.has(message.senderId);
-        if (message.senderId !== myId && !hidden && !chatOpenRef.current) {
-          setChatUnreadCount((c) => c + 1);
+        if (message.senderId !== myId && !hidden) {
+          pushChatBubble(message);
+          if (!chatOpenRef.current) {
+            setChatUnreadCount((c) => c + 1);
+          }
         }
       },
       onChatReportAck: ({ messageId }) => {
@@ -862,11 +926,12 @@ export default function App() {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       clearLeaveFallback();
       clearTableEmojis();
+      clearChatBubbles();
       coordinator.dispose();
       // Preserve stored session on unmount/reload and detach foreground lifecycle listeners cleanly
       client.dispose({ preserveStoredSession: true });
     };
-  }, [pushToast, pushTableEmoji, clearTableEmojis]);
+  }, [pushToast, pushTableEmoji, clearTableEmojis, pushChatBubble, clearChatBubbles]);
 
   // Lifecycle-bound WebRTC voice chat manager: strictly active ONLY inside private online rooms
   const privateVoiceRoomKey =
@@ -952,51 +1017,61 @@ export default function App() {
     setChatCooldownUntilMs(null);
     setMutedChatPlayerIds(new Set());
     setReportedChatMessageIds(new Set());
+    setLastConfirmedSendSeq(0);
+    clearChatBubbles();
     pendingChatDraftRef.current = null;
     if (!activeOnlineChatKey) {
       setChatMessages([]);
       setChatDraft('');
     }
-  }, [activeOnlineChatKey]);
+  }, [activeOnlineChatKey, clearChatBubbles]);
 
-  const handleToggleChatMute = useCallback((playerId: string, playerName: string) => {
-    setMutedChatPlayerIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(playerId)) {
-        next.delete(playerId);
-        setChatFeedback({ kind: 'success', text: `Unmuted ${playerName} for this room.` });
-      } else {
-        next.add(playerId);
-        setChatFeedback({ kind: 'success', text: `Muted ${playerName} for this room.` });
-      }
-      return next;
-    });
-  }, []);
+  const handleToggleChatMute = useCallback(
+    (playerId: string, playerName: string) => {
+      setMutedChatPlayerIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(playerId)) {
+          next.delete(playerId);
+          setChatFeedback({ kind: 'success', text: `Unmuted ${playerName} for this room.` });
+        } else {
+          next.add(playerId);
+          dismissChatBubbleForPlayer(playerId);
+          setChatFeedback({ kind: 'success', text: `Muted ${playerName} for this room.` });
+        }
+        return next;
+      });
+    },
+    [dismissChatBubbleForPlayer]
+  );
 
-  const handleToggleChatBlock = useCallback((playerId: string, playerName: string) => {
-    setBlockedChatPlayerIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(playerId)) {
-        next.delete(playerId);
-        setChatFeedback({ kind: 'success', text: `Unblocked ${playerName}.` });
-      } else {
-        next.add(playerId);
-        setChatFeedback({
-          kind: 'success',
-          text: `Blocked ${playerName}. Their chat messages are hidden.`,
-        });
-      }
-      try {
-        window.localStorage.setItem(
-          'last_donkey_blocked_chat_v1',
-          JSON.stringify(Array.from(next).slice(-100))
-        );
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  }, []);
+  const handleToggleChatBlock = useCallback(
+    (playerId: string, playerName: string) => {
+      setBlockedChatPlayerIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(playerId)) {
+          next.delete(playerId);
+          setChatFeedback({ kind: 'success', text: `Unblocked ${playerName}.` });
+        } else {
+          next.add(playerId);
+          dismissChatBubbleForPlayer(playerId);
+          setChatFeedback({
+            kind: 'success',
+            text: `Blocked ${playerName}. Their chat messages are hidden.`,
+          });
+        }
+        try {
+          window.localStorage.setItem(
+            'last_donkey_blocked_chat_v1',
+            JSON.stringify(Array.from(next).slice(-100))
+          );
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    [dismissChatBubbleForPlayer]
+  );
 
   const activeRoomChatProps = useMemo(
     () => ({
@@ -1052,6 +1127,8 @@ export default function App() {
       cooldownUntilMs: chatCooldownUntilMs,
       feedback: chatFeedback,
       onDismissFeedback: () => setChatFeedback(null),
+      incomingBubblesByPlayerId: chatBubblesByPlayerId,
+      lastConfirmedSendSeq,
     }),
     [
       chatMessages,
@@ -1065,6 +1142,8 @@ export default function App() {
       handleToggleChatMute,
       handleToggleChatBlock,
       chatFeedback,
+      chatBubblesByPlayerId,
+      lastConfirmedSendSeq,
     ]
   );
 

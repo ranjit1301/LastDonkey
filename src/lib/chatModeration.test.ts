@@ -7,6 +7,7 @@ import {
   CHAT_MAX_LENGTH,
   CHAT_QUICK_MESSAGES,
   CHAT_REPORT_REASONS,
+  CHAT_SPEECH_BUBBLE_DURATION_MS,
   CHAT_SUSTAINED_MAX_MESSAGES,
   CHAT_SUSTAINED_WINDOW_MS,
   evaluateChatRateLimit,
@@ -125,6 +126,10 @@ describe('Room chat moderation & validation utilities', () => {
     assert.equal(normalizeChatReportReason('Harassment or hate speech'), 'Harassment or hate speech');
     assert.equal(normalizeChatReportReason(''), CHAT_REPORT_REASONS[0]);
     assert.equal(normalizeChatReportReason('x'.repeat(200)).length, 120);
+    assert.ok(
+      CHAT_SPEECH_BUBBLE_DURATION_MS >= 3_000 && CHAT_SPEECH_BUBBLE_DURATION_MS <= 4_000,
+      `Expected speech bubble duration in 3000..4000ms, got ${CHAT_SPEECH_BUBBLE_DURATION_MS}`
+    );
   });
 
   it('enables Room Chat only during active gameplay and finished-player spectating with >= 2 human players', () => {

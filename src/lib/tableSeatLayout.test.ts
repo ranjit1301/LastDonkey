@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   assignOvalOpponentSeats,
   computeMobileTableLayout,
+  computePortraitBottomChatHeightPx,
   estimateFlatMobileViewportBudget,
   estimateOpponentBadgeBounds,
   estimateOvalViewportBudget,
@@ -426,6 +427,48 @@ describe('Flat Mobile Card-Table Shared Viewport Layout (2P–6P)', () => {
       keyboardOpen: true,
     });
     assert.equal(keyboardPortrait.allowsFallbackScroll, true);
+
+    // Compact typing bar reclaims vertical gameplay space (~48px) without shrinking hand cards excessively
+    const typingChatHeight = computePortraitBottomChatHeightPx(490, true, true, true);
+    const fullChatKeyboardHeight = computePortraitBottomChatHeightPx(490, true, true, false);
+    assert.equal(typingChatHeight, 48);
+    assert.ok(typingChatHeight < fullChatKeyboardHeight);
+
+    const portraitTypingBudget = estimateFlatMobileViewportBudget({
+      viewportWidth: 390,
+      viewportHeight: 490,
+      totalPlayers: 6,
+      playedCardsCount: 4,
+      handSize: 9,
+      bottomChatOpen: true,
+      bottomChatTyping: true,
+      keyboardOpen: true,
+    });
+    const portraitFullChatBudget = estimateFlatMobileViewportBudget({
+      viewportWidth: 390,
+      viewportHeight: 490,
+      totalPlayers: 6,
+      playedCardsCount: 4,
+      handSize: 9,
+      bottomChatOpen: true,
+      bottomChatTyping: false,
+      keyboardOpen: true,
+    });
+    assert.equal(portraitTypingBudget.reservedBottomChatHeightPx, 48);
+    assert.equal(portraitTypingBudget.fitsWithoutVerticalScroll, true);
+    assert.equal(portraitFullChatBudget.fitsWithoutVerticalScroll, false);
+
+    const portraitTypingLayout = computeMobileTableLayout({
+      viewportWidth: 390,
+      viewportHeight: 490,
+      totalPlayers: 6,
+      playedCardsCount: 4,
+      handSize: 9,
+      bottomChatOpen: true,
+      bottomChatTyping: true,
+      keyboardOpen: true,
+    });
+    assert.equal(portraitTypingLayout.handCardSizeOverride, 'sm');
   });
 });
 

@@ -3624,6 +3624,14 @@ html.ld-boot-emerald body {
   border-bottom: 0;
 }
 
+[data-testid="room-chat-panel"][data-dock-mode="right"][data-typing-mode="true"],
+[data-theme="legacy"] [data-testid="room-chat-panel"][data-dock-mode="right"][data-typing-mode="true"],
+[data-theme="midnight"] [data-testid="room-chat-panel"][data-dock-mode="right"][data-typing-mode="true"] {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
 [data-testid="room-chat-panel"][data-dock-mode="bottom"],
 [data-theme="legacy"] [data-testid="room-chat-panel"][data-dock-mode="bottom"] {
   border-top-left-radius: 18px;

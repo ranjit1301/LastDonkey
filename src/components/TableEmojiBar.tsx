@@ -116,7 +116,7 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
             role="dialog"
             aria-label="Send emoji reaction"
             data-testid="table-emoji-popover"
-            className="fixed sm:absolute right-2 sm:right-0 top-12 sm:top-11 z-50 w-[min(92vw,310px)] rounded-2xl skeuo-panel p-3 text-[#231D17] dark:text-[#F4F7FC]"
+            className="fixed right-2 top-12 sm:absolute sm:right-0 sm:top-11 z-50 w-[min(92vw,310px)] rounded-2xl skeuo-panel p-3 text-[#231D17] dark:text-[#F4F7FC]"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#1B4930] dark:text-[#F4F7FC]">

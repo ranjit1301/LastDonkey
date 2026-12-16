@@ -356,5 +356,58 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
     assert.ok(cssSrc.includes('width: 44px;'));
     assert.ok(cssSrc.includes('height: 48px;'));
   });
+
+  it('provides gameplay-first chat UX: collapsed default with unread badge, 3.5s seat bubbles, zero-keyboard quick replies/emojis, minimal typing mode, autofill off, and auto-dismiss', () => {
+    const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/App.tsx'), 'utf8');
+    const chatSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/RoomChatPanel.tsx'),
+      'utf8'
+    );
+    const tableSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/screens/CardTableScreen.tsx'),
+      'utf8'
+    );
+    const emojiBarSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/TableEmojiBar.tsx'),
+      'utf8'
+    );
+    const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/index.css'), 'utf8');
+
+    // 1. Chat collapsed by default + unread badge + temporary speech bubbles ONLY for incoming live messages
+    assert.ok(appSrc.includes('setChatOpen(false)'));
+    assert.ok(appSrc.includes('CHAT_SPEECH_BUBBLE_DURATION_MS'));
+    assert.ok(appSrc.includes('pushChatBubble(message)'));
+    assert.ok(appSrc.includes('lastConfirmedSendSeq'));
+    assert.ok(chatSrc.includes('data-testid="room-chat-unread-badge"'));
+    assert.ok(chatSrc.includes('data-testid="chat-speech-bubble"'));
+    assert.ok(tableSrc.includes('<ChatSpeechBubble'));
+    assert.ok(tableSrc.includes('sideOfSeat={opponents.length === 1}'));
+
+    // 2. Quick replies & emojis accessible without opening the keyboard (no focus() hijack; landscape emoji popover never clipped)
+    assert.ok(chatSrc.includes('data-testid="room-chat-quick-bar-collapsed"'));
+    assert.ok(chatSrc.includes('data-testid="collapsed-chat-emoji-btn"'));
+    assert.ok(chatSrc.includes('data-testid="collapsed-chat-emoji-tray"'));
+    assert.equal(
+      chatSrc.includes('inputRef.current?.focus()'),
+      false,
+      'Tapping emojis must not force the software keyboard open'
+    );
+    assert.ok(tableSrc.includes('sm:overflow-visible'));
+    assert.ok(emojiBarSrc.includes('fixed right-2 top-12 sm:absolute sm:right-0 sm:top-11'));
+
+    // 3. Minimal typing mode above keyboard + autofill suppression + auto-dismiss on confirmed send + easy dismissal
+    assert.ok(chatSrc.includes('data-typing-mode={isTypingMode'));
+    assert.ok(chatSrc.includes("'room-chat-typing-bar'"));
+    assert.ok(chatSrc.includes('data-testid="room-chat-dismiss-keyboard-btn"'));
+    assert.ok(chatSrc.includes('autoComplete="off"'));
+    assert.ok(chatSrc.includes('autoCorrect="off"'));
+    assert.ok(chatSrc.includes('spellCheck={false}'));
+    assert.ok(chatSrc.includes('enterKeyHint="send"'));
+    assert.ok(chatSrc.includes('prevConfirmedSendSeqRef'));
+    assert.ok(chatSrc.includes('prevKeyboardOpenRef'));
+    assert.ok(tableSrc.includes('bottomChatTyping: effectiveChatTyping'));
+    assert.ok(tableSrc.includes('centerFeltRef.current?.scrollIntoView'));
+    assert.ok(cssSrc.includes('[data-testid="room-chat-panel"][data-dock-mode="right"][data-typing-mode="true"]'));
+  });
 });
 

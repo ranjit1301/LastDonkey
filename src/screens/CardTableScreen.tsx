@@ -59,6 +59,7 @@ import {
   TableEmojiPickerButton,
 } from '../components/TableEmojiBar';
 import {
+  ChatSpeechBubble,
   RoomChatPanel,
   RoomChatToggleButton,
   type RoomChatStateProps,
@@ -294,6 +295,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   // Lightweight safe-finish / last-card celebration burst
   const [celebrationLabel, setCelebrationLabel] = useState<string | null>(null);
   const lastCelebratedKeyRef = useRef<string | null>(null);
+  const [isChatTyping, setIsChatTyping] = useState(false);
+  const centerFeltRef = useRef<HTMLElement | null>(null);
 
   const difficulty: DifficultyMode = gameState.difficulty ?? 'easy';
   const players = useMemo(() => normalizePlayers(gameState), [gameState]);
@@ -414,11 +417,32 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   );
   const bottomChatOpen = Boolean(isChatBottomDocked && roomChat?.isOpen);
   const bottomChatCollapsed = Boolean(isChatBottomDocked && !roomChat?.isOpen);
+  const effectiveChatTyping = isChatTyping && Boolean(hasOnlineChat && roomChat?.isOpen);
+
+  useEffect(() => {
+    if (!hasOnlineChat || !roomChat?.isOpen) {
+      setIsChatTyping(false);
+    }
+  }, [hasOnlineChat, roomChat?.isOpen]);
+
+  useEffect(() => {
+    if (!effectiveChatTyping) return;
+    const raf = window.requestAnimationFrame(() => {
+      centerFeltRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [effectiveChatTyping]);
+
   const effectiveTableHeight = Math.max(
     240,
     viewport.visualHeight -
       (bottomChatOpen
-        ? computePortraitBottomChatHeightPx(viewport.visualHeight, true, viewport.keyboardOpen)
+        ? computePortraitBottomChatHeightPx(
+            viewport.visualHeight,
+            true,
+            viewport.keyboardOpen,
+            effectiveChatTyping
+          )
         : bottomChatCollapsed
           ? 44
           : 0)
@@ -435,6 +459,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         hasMediumAssist: difficulty === 'medium',
         bottomChatOpen,
         bottomChatCollapsed,
+        bottomChatTyping: effectiveChatTyping,
         keyboardOpen: viewport.keyboardOpen,
       }),
     [
@@ -446,6 +471,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       difficulty,
       bottomChatOpen,
       bottomChatCollapsed,
+      effectiveChatTyping,
       viewport.keyboardOpen,
     ]
   );
@@ -1291,7 +1317,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         </div>
 
         {/* Center/Right: Easy Mobile Discards Toggle + Out Count Pill + Brushed Silver Utility Icons */}
-        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 overflow-x-auto overflow-y-visible py-1 -my-1 no-scrollbar">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 overflow-x-auto sm:overflow-visible overflow-y-visible py-1 -my-1 no-scrollbar">
           {difficulty === 'easy' && (
             <button
               type="button"
@@ -1674,6 +1700,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         />
                       )}
                     </AnimatePresence>
+                    {(() => {
+                      const oppChatBubble = roomChat?.incomingBubblesByPlayerId?.[opp.id] ?? null;
+                      return (
+                        <AnimatePresence>
+                          {oppChatBubble && (
+                            <ChatSpeechBubble
+                              key={oppChatBubble.id}
+                              bubble={oppChatBubble}
+                              align={getOpponentBadgeAlignment(oppIdx, opponents.length)}
+                              sideOfSeat={opponents.length === 1}
+                              compact={mobileLayout.isCompactLandscape}
+                              animated={animationsActive}
+                            />
+                          )}
+                        </AnimatePresence>
+                      );
+                    })()}
 
                     {isLandscapeTwoRowSeat ? (
                       <>
@@ -1720,13 +1763,18 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
           {/* CENTRAL FRAMED EMERALD PLAYING SURFACE — Spacious 3-Zone Parlor Layout */}
           <section
+            ref={centerFeltRef}
             aria-label="Current trick"
             data-testid="original-center-felt"
             className={`flex-1 ${
               mobileLayout.isCompactLandscape
                 ? 'min-h-fit overflow-x-clip rounded-[16px] gap-0 px-2 py-0.5'
-                : mobileLayout.isCompactPortrait
-                  ? 'min-h-[100px] overflow-hidden rounded-[20px] gap-0.5 px-2.5 py-1'
+                : mobileLayout.isCompactPortrait || effectiveChatTyping || viewport.keyboardOpen
+                  ? `${
+                      effectiveChatTyping || viewport.keyboardOpen
+                        ? 'min-h-fit overflow-x-clip'
+                        : 'min-h-[100px] overflow-hidden'
+                    } rounded-[20px] gap-0.5 px-2.5 py-1`
                   : 'min-h-[176px] sm:min-h-[220px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5'
             } w-full max-w-5xl mx-auto skeuo-table-well flex flex-col items-center justify-between relative z-10`}
           >
@@ -2409,10 +2457,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             cooldownUntilMs={roomChat.cooldownUntilMs}
             chatFeedback={roomChat.feedback}
             onDismissFeedback={roomChat.onDismissFeedback}
+            lastConfirmedSendSeq={roomChat.lastConfirmedSendSeq}
             disabled={connectionInfo.status !== 'connected'}
             dockMode="bottom"
             compact={viewport.isCompactLandscape}
             keyboardOpen={viewport.keyboardOpen}
+            isDesktop={viewport.isDesktop}
+            onTypingModeChange={setIsChatTyping}
           />
         )}
         </div>
@@ -2444,11 +2495,14 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             cooldownUntilMs={roomChat.cooldownUntilMs}
             chatFeedback={roomChat.feedback}
             onDismissFeedback={roomChat.onDismissFeedback}
+            lastConfirmedSendSeq={roomChat.lastConfirmedSendSeq}
             disabled={connectionInfo.status !== 'connected'}
             dockMode="right"
             rightWidthPx={viewport.dockedChatWidthPx}
             compact={viewport.isCompactLandscape}
             keyboardOpen={viewport.keyboardOpen}
+            isDesktop={viewport.isDesktop}
+            onTypingModeChange={setIsChatTyping}
           />
         )}
       </div>

@@ -8,6 +8,8 @@
 
 export const CHAT_MAX_LENGTH = 200;
 export const CHAT_MAX_HISTORY = 80;
+/** Temporary speech bubble duration near sender avatar (within 3–4s target window) */
+export const CHAT_SPEECH_BUBBLE_DURATION_MS = 3_500;
 /** Rolling burst limit: 6 messages per 5 seconds */
 export const CHAT_BURST_WINDOW_MS = 5_000;
 export const CHAT_BURST_MAX_MESSAGES = 6;
@@ -16,6 +18,14 @@ export const CHAT_SUSTAINED_WINDOW_MS = 60_000;
 export const CHAT_SUSTAINED_MAX_MESSAGES = 30;
 export const CHAT_REPORT_RETENTION_DAYS = 30;
 export const CHAT_REPORT_RETENTION_MS = CHAT_REPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+export interface ChatSpeechBubble {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  timestamp: number;
+}
 
 export type ChatRateLimitResult =
   | {

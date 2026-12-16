@@ -203,6 +203,8 @@ export interface MobileTableLayoutInput {
   bottomChatOpen?: boolean;
   /** True when portrait bottom-docked chat is collapsed (reserves collapsed bar below hand) */
   bottomChatCollapsed?: boolean;
+  /** True when typing in portrait chat (temporarily collapses chat into a slim 48px composer bar) */
+  bottomChatTyping?: boolean;
   /** True when mobile software keyboard is open */
   keyboardOpen?: boolean;
 }
@@ -239,9 +241,11 @@ export interface MobileTableLayoutSpec {
 export function computePortraitBottomChatHeightPx(
   viewportHeight: number,
   isOpen: boolean,
-  keyboardOpen = false
+  keyboardOpen = false,
+  typingOnly = false
 ): number {
   if (!isOpen) return 44;
+  if (typingOnly) return 48;
   if (keyboardOpen) {
     return Math.max(138, Math.min(200, Math.round(viewportHeight * 0.33)));
   }
@@ -269,6 +273,7 @@ export function computeMobileTableLayout(
     hasMediumAssist = false,
     bottomChatOpen = false,
     bottomChatCollapsed = false,
+    bottomChatTyping = false,
     keyboardOpen = false,
   } = input;
 
@@ -362,7 +367,7 @@ export function computeMobileTableLayout(
   // Mobile (< 640px) density tier tuned for both standard viewports (360x640..430x932),
   // expanded browser bars, and open/collapsed bottom-docked chat.
   const reservedChatH = bottomChatOpen
-    ? computePortraitBottomChatHeightPx(viewportHeight, true, keyboardOpen)
+    ? computePortraitBottomChatHeightPx(viewportHeight, true, keyboardOpen, bottomChatTyping)
     : bottomChatCollapsed
       ? 44
       : 0;
@@ -473,6 +478,7 @@ export function estimateFlatMobileViewportBudget(
     hasMediumAssist = false,
     bottomChatOpen = false,
     bottomChatCollapsed = false,
+    bottomChatTyping = false,
     keyboardOpen = false,
   } = input;
 
@@ -532,7 +538,7 @@ export function estimateFlatMobileViewportBudget(
 
   const reservedBottomChatHeightPx = !layout.isCompactLandscape && layout.isMobile
     ? bottomChatOpen
-      ? computePortraitBottomChatHeightPx(viewportHeight, true, keyboardOpen)
+      ? computePortraitBottomChatHeightPx(viewportHeight, true, keyboardOpen, bottomChatTyping)
       : bottomChatCollapsed
         ? 44
         : 0
