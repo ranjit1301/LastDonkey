@@ -262,6 +262,132 @@ describe('Flat Mobile Card-Table Shared Viewport Layout (2P–6P)', () => {
       }
     }
   });
+
+  it('fits 2P–6P gameplay in mobile portrait with collapsed and expanded bottom-docked chat without vertical page scroll', () => {
+    const portraitCases = [
+      { name: 'Android Compact 360×640', width: 360, height: 640 },
+      { name: 'iPhone SE 375×667', width: 375, height: 667 },
+      { name: 'OnePlus 13R 3.5x 361×794', width: 361, height: 794 },
+      { name: 'iPhone 14 390×844', width: 390, height: 844 },
+      { name: 'Pixel 7 412×915', width: 412, height: 915 },
+      { name: 'OnePlus 13R 3x 421×927', width: 421, height: 927 },
+      { name: 'iPhone Pro Max 430×932', width: 430, height: 932 },
+    ];
+
+    for (const vp of portraitCases) {
+      for (const totalPlayers of [2, 3, 4, 5, 6]) {
+        const handSize = Math.ceil(52 / totalPlayers);
+        for (const chatState of ['collapsed', 'open'] as const) {
+          for (const hasMediumAssist of [false, true]) {
+            const budget = estimateFlatMobileViewportBudget({
+              viewportWidth: vp.width,
+              viewportHeight: vp.height,
+              totalPlayers,
+              playedCardsCount: totalPlayers,
+              handSize,
+              hasMediumAssist,
+              bottomChatCollapsed: chatState === 'collapsed',
+              bottomChatOpen: chatState === 'open',
+            });
+            assert.equal(
+              budget.fitsWithoutVerticalScroll,
+              true,
+              `Portrait ${vp.name} (${totalPlayers}P, chat=${chatState}, medium=${hasMediumAssist}): ${budget.estimatedTotalHeightPx}px > ${vp.height}px`
+            );
+            assert.equal(
+              budget.hasHorizontalOverflow,
+              false,
+              `Portrait ${vp.name} (${totalPlayers}P) had horizontal overflow`
+            );
+            assert.equal(
+              budget.allowsFallbackScroll,
+              false,
+              `Portrait ${vp.name} (${totalPlayers}P, chat=${chatState}) unexpectedly enabled page scroll`
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it('fits 2P–6P gameplay in mobile landscape without vertical or horizontal overflow (chat closed and right-docked chat open)', () => {
+    const landscapeCases = [
+      { name: 'Small Landscape 640×360', width: 640, height: 360, chatOpenWidth: 236 },
+      { name: 'iPhone SE Landscape 667×375', width: 667, height: 375, chatOpenWidth: 236 },
+      { name: 'Android Landscape 740×360', width: 740, height: 360, chatOpenWidth: 252 },
+      { name: 'OnePlus 13R 3.5x Landscape 794×361', width: 794, height: 361, chatOpenWidth: 270 },
+      { name: 'iPhone 14 Landscape 844×390', width: 844, height: 390, chatOpenWidth: 276 },
+      { name: 'Pixel 7 Landscape 915×412', width: 915, height: 412, chatOpenWidth: 276 },
+      { name: 'OnePlus 13R 3x Landscape 927×421', width: 927, height: 421, chatOpenWidth: 300 },
+    ];
+
+    for (const vp of landscapeCases) {
+      for (const totalPlayers of [2, 3, 4, 5, 6]) {
+        const handSize = Math.ceil(52 / totalPlayers);
+        for (const rightChatOpen of [false, true]) {
+          const tableWidth = vp.width - (rightChatOpen ? vp.chatOpenWidth : 0);
+          for (const hasMediumAssist of [false, true]) {
+            const budget = estimateFlatMobileViewportBudget({
+              viewportWidth: tableWidth,
+              viewportHeight: vp.height,
+              totalPlayers,
+              playedCardsCount: totalPlayers,
+              handSize,
+              hasMediumAssist,
+            });
+            assert.equal(
+              budget.fitsWithoutVerticalScroll,
+              true,
+              `Landscape ${vp.name} (${totalPlayers}P, chatOpen=${rightChatOpen}, medium=${hasMediumAssist}): ${budget.estimatedTotalHeightPx}px > ${vp.height}px`
+            );
+            assert.equal(
+              budget.hasHorizontalOverflow,
+              false,
+              `Landscape ${vp.name} (${totalPlayers}P, chatOpen=${rightChatOpen}) overflowed horizontally (seat=${budget.opponentSeatWidthPx}px, played=${budget.playedCardsRowWidthPx}px)`
+            );
+            assert.equal(
+              budget.allowsFallbackScroll,
+              false,
+              `Landscape ${vp.name} (${totalPlayers}P) unexpectedly enabled page scroll`
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it('enables accessible fallback scroll on exceptionally small screens and when mobile portrait keyboard is open', () => {
+    const tinyPortrait = computeMobileTableLayout({
+      viewportWidth: 320,
+      viewportHeight: 568,
+      totalPlayers: 6,
+      playedCardsCount: 6,
+      handSize: 13,
+      bottomChatOpen: true,
+    });
+    assert.equal(tinyPortrait.allowsFallbackScroll, true);
+
+    const tinyLandscape = computeMobileTableLayout({
+      viewportWidth: 568,
+      viewportHeight: 320,
+      totalPlayers: 6,
+      playedCardsCount: 6,
+      handSize: 13,
+    });
+    assert.equal(tinyLandscape.allowsFallbackScroll, true);
+
+    const keyboardPortrait = computeMobileTableLayout({
+      viewportWidth: 390,
+      viewportHeight: 520,
+      totalPlayers: 4,
+      playedCardsCount: 4,
+      handSize: 13,
+      bottomChatOpen: true,
+      keyboardOpen: true,
+    });
+    assert.equal(keyboardPortrait.allowsFallbackScroll, true);
+  });
 });
+
 
 

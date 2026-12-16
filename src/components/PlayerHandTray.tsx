@@ -31,6 +31,10 @@ interface PlayerHandTrayProps {
   mobileCardSizeOverride?: HandCardSize;
   /** Tighten mobile-only vertical chrome when viewport height is constrained (never alters sm+ desktop) */
   compactMobile?: boolean;
+  /** Compact mobile landscape sizing (overrides sm: width inflation when height <= 540px) */
+  compactLandscape?: boolean;
+  /** Compact mobile portrait sizing when viewport is short or bottom chat is expanded */
+  compactPortrait?: boolean;
 }
 
 interface ScrollMetrics {
@@ -58,6 +62,8 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
   onCardTap,
   mobileCardSizeOverride,
   compactMobile = false,
+  compactLandscape = false,
+  compactPortrait = false,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
@@ -324,9 +330,13 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                       group.count === 1 ? 'card' : 'cards'
                     }${highlightPlayableSuit ? ', active suit' : ''})`}
                     className={`${
-                      compactMobile
-                        ? 'min-h-[26px] sm:min-h-[28px] py-0.5'
-                        : 'min-h-[28px] py-0.5'
+                      compactLandscape
+                        ? 'min-h-[22px] py-0'
+                        : compactPortrait
+                          ? 'min-h-[24px] py-0'
+                          : compactMobile
+                            ? 'min-h-[26px] sm:min-h-[28px] py-0.5'
+                            : 'min-h-[28px] py-0.5'
                     } px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums transition-all cursor-pointer ${
                       highlightPlayableSuit
                         ? 'skeuo-btn-brass midnight-suit-pill-active text-[#2B1F06] dark:text-[#ECFDF5] ring-1 ring-[#C79A3F] dark:ring-0'
@@ -418,8 +428,14 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
             onTouchEnd={handleTouchEnd}
             onTouchCancel={handleTouchEnd}
             className={`w-full overflow-x-auto touch-pan-x hand-scrollbar ${
-              compactMobile ? 'pt-4 pb-1 sm:pt-5 sm:pb-1.5' : 'pt-4 sm:pt-5 pb-1 sm:pb-1.5'
-            } [@media(max-height:500px)]:pt-3.5 [@media(max-height:500px)]:pb-1 px-1.5 rounded-lg`}
+              compactLandscape
+                ? 'pt-1.5 pb-0'
+                : compactPortrait
+                  ? 'pt-2.5 pb-0'
+                  : compactMobile
+                    ? 'pt-4 pb-1 sm:pt-5 sm:pb-1.5'
+                    : 'pt-4 sm:pt-5 pb-1 sm:pb-1.5'
+            } px-1.5 rounded-lg`}
           >
             <div
               ref={stripRef}
@@ -457,6 +473,13 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                       waitingMuted={cardState.isWaitingMuted}
                       highlighted={false}
                       onClick={() => handleCardClickSafe(card)}
+                      className={
+                        compactLandscape
+                          ? 'table-hand-card-compact-landscape'
+                          : compactPortrait
+                            ? 'table-hand-card-compact-portrait'
+                            : ''
+                      }
                     />
                   </div>
                 );

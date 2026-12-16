@@ -14,6 +14,7 @@ interface TrickOutcomeNotificationProps {
   resolutionEndsAt?: number | null;
   isServerControlled?: boolean;
   animated?: boolean;
+  compact?: boolean;
   onContinue?: () => void;
 }
 
@@ -34,6 +35,7 @@ export const TrickOutcomeNotification: React.FC<TrickOutcomeNotificationProps> =
   resolutionEndsAt = null,
   isServerControlled = false,
   animated = true,
+  compact = false,
   onContinue,
 }) => {
   const getName = (id: string | null) => {
@@ -86,7 +88,9 @@ export const TrickOutcomeNotification: React.FC<TrickOutcomeNotificationProps> =
       initial={animated ? { opacity: 0, y: 6, scale: 0.98 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: animated ? 0.16 : 0, ease: [0.16, 1, 0.3, 1] }}
-      className={`relative overflow-hidden w-full max-w-lg rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2 shadow-[0_8px_20px_rgba(25,20,12,0.3)] dark:shadow-[0_12px_26px_rgba(0,0,0,0.58)] border shrink-0 ${
+      className={`relative overflow-hidden w-full max-w-lg ${
+        compact ? 'rounded-xl px-2.5 py-1' : 'rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2'
+      } shadow-[0_8px_20px_rgba(25,20,12,0.3)] dark:shadow-[0_12px_26px_rgba(0,0,0,0.58)] border shrink-0 ${
         isInteractive ? 'pointer-events-auto' : 'pointer-events-none'
       } ${
         isSuccess
@@ -94,9 +98,9 @@ export const TrickOutcomeNotification: React.FC<TrickOutcomeNotificationProps> =
           : 'bg-gradient-to-b from-[#FFF9F6] to-[#FCEBE5] border-[#DC2626] dark:from-[#2C1718] dark:to-[#1C1013] dark:border-[#EF4444]/85'
       }`}
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2">
         <div
-          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
+          className={`${compact ? 'w-6 h-6 rounded-lg' : 'w-7 h-7 sm:w-8 sm:h-8 rounded-xl'} flex items-center justify-center shrink-0 shadow-xs ${
             isSuccess
               ? 'bg-gradient-to-b from-[#2A7C4F] to-[#1A5836] text-[#F5FFF8]'
               : 'bg-gradient-to-b from-[#DC2626] to-[#991B1B] text-white'
@@ -143,7 +147,11 @@ export const TrickOutcomeNotification: React.FC<TrickOutcomeNotificationProps> =
           </div>
 
           {copy.isFailed && copy.cuttingCard ? (
-            <div className="mt-0.5 text-[11px] sm:text-xs text-[#3C3126] dark:text-[#D5DFEE] leading-snug space-y-0.5">
+            <div
+              className={`mt-0.5 ${
+                compact ? 'text-[10px] leading-tight flex flex-wrap items-center gap-x-2 gap-y-0.5' : 'text-[11px] sm:text-xs leading-snug space-y-0.5'
+              } text-[#3C3126] dark:text-[#D5DFEE]`}
+            >
               <div className="flex items-center gap-1 flex-wrap" data-testid="trick-cut-summary">
                 <strong className="text-[#B91C1C] dark:text-[#FCA5A5] truncate max-w-[130px] sm:max-w-[165px]">
                   {copy.cutterName}
@@ -151,7 +159,9 @@ export const TrickOutcomeNotification: React.FC<TrickOutcomeNotificationProps> =
                 <span>cut with</span>
                 <span
                   data-testid="trick-cut-card-badge"
-                  className={`inline-flex items-center px-1.5 py-[0.5px] rounded-md bg-white border-2 border-[#DC2626] font-mono font-extrabold text-[11px] leading-tight shadow-2xs ${
+                  className={`inline-flex items-center px-1.5 py-[0.5px] rounded-md bg-white border-2 border-[#DC2626] font-mono font-extrabold ${
+                    compact ? 'text-[10px]' : 'text-[11px]'
+                  } leading-tight shadow-2xs ${
                     isRedSuit(copy.cuttingCard.suit) ? 'text-[#C62828]' : 'text-[#1C1917]'
                   }`}
                 >
@@ -160,7 +170,7 @@ export const TrickOutcomeNotification: React.FC<TrickOutcomeNotificationProps> =
               </div>
               <div
                 data-testid="trick-collector-summary"
-                className="text-[11px] sm:text-xs font-semibold text-[#5A4834] dark:text-[#B4C0D4]"
+                className={`${compact ? 'text-[10px]' : 'text-[11px] sm:text-xs'} font-semibold text-[#5A4834] dark:text-[#B4C0D4]`}
               >
                 <strong className="text-[#99660A] dark:text-[#FBBF24]">{copy.collectorName}</strong>{' '}
                 collects{' '}

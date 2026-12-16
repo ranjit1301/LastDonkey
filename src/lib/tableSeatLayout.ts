@@ -199,12 +199,24 @@ export interface MobileTableLayoutInput {
   playedCardsCount: number;
   handSize: number;
   hasMediumAssist?: boolean;
+  /** True when portrait bottom-docked chat is expanded (reduces vertical table space) */
+  bottomChatOpen?: boolean;
+  /** True when portrait bottom-docked chat is collapsed (reserves collapsed bar below hand) */
+  bottomChatCollapsed?: boolean;
+  /** True when mobile software keyboard is open */
+  keyboardOpen?: boolean;
 }
 
 export interface MobileTableLayoutSpec {
   isMobile: boolean;
   /** True on phones/compact devices held in landscape (width > height && height <= 540) */
   isCompactLandscape: boolean;
+  /** True on mobile portrait when height is tight or bottom chat is expanded */
+  isCompactPortrait: boolean;
+  /** True when opponent seats should render as compact horizontal plaques in mobile/landscape */
+  useHorizontalOpponentPlaque: boolean;
+  /** True only on exceptionally small screens or open portrait keyboard where main needs scroll fallback */
+  allowsFallbackScroll: boolean;
   density: MobileTableDensity;
   opponentCount: number;
   /** True when 4+ opponents are seated on a mobile or compact landscape screen and need compact cards */
@@ -221,13 +233,29 @@ export interface MobileTableLayoutSpec {
 }
 
 /**
+ * Computes the reserved vertical height (px) for portrait bottom-docked Room Chat
+ * so table layout and chat panel never overlap or trigger whole-page scrolling.
+ */
+export function computePortraitBottomChatHeightPx(
+  viewportHeight: number,
+  isOpen: boolean,
+  keyboardOpen = false
+): number {
+  if (!isOpen) return 44;
+  if (keyboardOpen) {
+    return Math.max(138, Math.min(200, Math.round(viewportHeight * 0.33)));
+  }
+  return Math.max(160, Math.min(244, Math.round(viewportHeight * 0.28)));
+}
+
+/**
  * Shared responsive layout model for the flat Card Table across 2–6 players.
  * - Tall Desktop (>= 640px & height > 540px): returns exact original sizing and classes (zero desktop layout change).
  * - Compact Landscape (width > height & height <= 540px): ultra-compact single-row seats, xs avatars,
- *   and sm hand cards so 2–6 players and docked right chat fit cleanly without clipping.
+ *   and compact landscape cards so 2–6 players and docked right chat fit cleanly without vertical scrolling or clipping.
  * - Portrait Mobile (< 640px): keeps all opponent seats on one flat horizontal row, keeps played cards on
  *   one flat horizontal row, and adapts vertical spacing & card heights to available viewport height
- *   so every avatar (including the user's own avatar and Play button) remains visible without scrolling.
+ *   (including collapsed/expanded bottom chat) so every avatar, card, timer, and button fits without scrolling.
  */
 export function computeMobileTableLayout(
   input: MobileTableLayoutInput
@@ -239,6 +267,9 @@ export function computeMobileTableLayout(
     playedCardsCount,
     handSize,
     hasMediumAssist = false,
+    bottomChatOpen = false,
+    bottomChatCollapsed = false,
+    keyboardOpen = false,
   } = input;
 
   const opponentCount = Math.max(1, Math.min(5, totalPlayers - 1));
@@ -268,16 +299,30 @@ export function computeMobileTableLayout(
     const landscapeSeatClass =
       opponentCount === 1 ? 'flex-1 max-w-[210px] min-w-[132px]' : 'min-w-0';
 
+    const oppGap = opponentCount >= 4 ? 4 : 6;
+    const usableWidth = Math.max(240, viewportWidth - 16);
+    const estSeatWidth =
+      opponentCount === 1
+        ? Math.min(210, usableWidth)
+        : Math.floor((usableWidth - (opponentCount - 1) * oppGap) / opponentCount);
+    // Use compact horizontal opponent plaques whenever seats are wide enough (>= 82px)
+    // to keep the opponents row ~36–40px tall across 2P–6P landscape.
+    const useHorizontalOpponentPlaque = opponentCount <= 2 || estSeatWidth >= 82;
+    const minLandscapeFitH = hasMediumAssist ? 344 : 324;
+
     return {
       isMobile,
       isCompactLandscape: true,
+      isCompactPortrait: false,
+      useHorizontalOpponentPlaque,
+      allowsFallbackScroll: viewportHeight < minLandscapeFitH || keyboardOpen,
       density: 'ultra',
       opponentCount,
       isDenseMobileOpponents: opponentCount >= 4,
       opponentAvatarSize: 'xs',
       opponentContainerClass: landscapeGridClass,
       opponentCardClass: landscapeSeatClass,
-      playedCardSize: playedCardsCount >= 5 ? 'xs' : 'sm',
+      playedCardSize: 'xs',
       handCardSizeOverride: 'sm',
       compactMobileHand: true,
     };
@@ -287,6 +332,9 @@ export function computeMobileTableLayout(
     return {
       isMobile: false,
       isCompactLandscape: false,
+      isCompactPortrait: false,
+      useHorizontalOpponentPlaque: true,
+      allowsFallbackScroll: viewportHeight < 500,
       density: 'normal',
       opponentCount,
       isDenseMobileOpponents: false,
@@ -300,18 +348,28 @@ export function computeMobileTableLayout(
     };
   }
 
-  // Mobile (< 640px) density tier tuned for both standard viewports (360x740, 375x812, 390x844)
-  // and shorter visual viewports when mobile browser address/navigation bars are expanded (~620-700px).
-  const effectiveHeight = hasMediumAssist ? viewportHeight - 36 : viewportHeight;
+  // Mobile (< 640px) density tier tuned for both standard viewports (360x640..430x932),
+  // expanded browser bars, and open/collapsed bottom-docked chat.
+  const reservedChatH = bottomChatOpen
+    ? computePortraitBottomChatHeightPx(viewportHeight, true, keyboardOpen)
+    : bottomChatCollapsed
+      ? 44
+      : 0;
+  const effectiveTableHeight = Math.max(
+    240,
+    viewportHeight - reservedChatH - (hasMediumAssist ? 26 : 0)
+  );
+
   let density: MobileTableDensity;
-  if (effectiveHeight >= 790) {
+  if (effectiveTableHeight >= 760) {
     density = 'normal';
-  } else if (effectiveHeight >= 690) {
+  } else if (effectiveTableHeight >= 635) {
     density = 'compact';
   } else {
     density = 'ultra';
   }
 
+  const isCompactPortrait = density === 'ultra' || bottomChatOpen;
   const isDenseMobileOpponents = opponentCount >= 4;
 
   // Single flat horizontal row on mobile for every player count (2P–6P),
@@ -343,20 +401,27 @@ export function computeMobileTableLayout(
 
   // Keep all played cards on one flat row without overflowing 360px screens
   const playedCardSize: TablePlayedCardSize =
-    playedCardsCount >= 5 || (density === 'ultra' && playedCardsCount >= 4) ? 'xs' : 'sm';
+    playedCardsCount >= 5 || isCompactPortrait ? 'xs' : 'sm';
 
   // Adapt hand card height smoothly on tighter mobile viewports while preserving >= 38px exposed tap width
   let handCardSizeOverride: MobileHandCardSize | undefined;
-  if (density === 'ultra') {
+  if (isCompactPortrait) {
     handCardSizeOverride = 'sm';
   } else if (density === 'compact') {
     // Only step down 'lg' (<= 18 cards) to 'compact'; 19-28 is already 'compact' and 29+ is already 'sm'
     handCardSizeOverride = handSize <= 18 ? 'compact' : undefined;
   }
 
+  const minPortraitFitTableH = hasMediumAssist ? 404 : 384;
+  const allowsFallbackScroll =
+    keyboardOpen || viewportWidth < 340 || effectiveTableHeight < minPortraitFitTableH;
+
   return {
     isMobile: true,
     isCompactLandscape: false,
+    isCompactPortrait,
+    useHorizontalOpponentPlaque: opponentCount <= 2,
+    allowsFallbackScroll,
     density,
     opponentCount,
     isDenseMobileOpponents,
@@ -365,7 +430,7 @@ export function computeMobileTableLayout(
     opponentCardClass,
     playedCardSize,
     handCardSizeOverride,
-    compactMobileHand: density !== 'normal',
+    compactMobileHand: density !== 'normal' || bottomChatOpen,
   };
 }
 
@@ -373,22 +438,32 @@ export interface FlatMobileBudgetEstimate {
   density: MobileTableDensity;
   opponentSeatWidthPx: number;
   playedCardsRowWidthPx: number;
+  reservedBottomChatHeightPx: number;
   estimatedTotalHeightPx: number;
   fitsWithoutVerticalScroll: boolean;
   hasHorizontalOverflow: boolean;
+  allowsFallbackScroll: boolean;
 }
 
 /**
  * Estimates exact vertical and horizontal pixel geometry of the flat Card Table on mobile
- * and compact landscape so unit tests can mathematically guard against avatar clipping or
- * overflow across 2–6 players.
+ * and compact landscape (including collapsed/open bottom chat and docked right chat)
+ * so unit tests can mathematically guard against avatar clipping or overflow across 2–6 players.
  */
 export function estimateFlatMobileViewportBudget(
   input: MobileTableLayoutInput
 ): FlatMobileBudgetEstimate {
   const layout = computeMobileTableLayout(input);
-  const { viewportWidth, viewportHeight, playedCardsCount, handSize, hasMediumAssist = false } =
-    input;
+  const {
+    viewportWidth,
+    viewportHeight,
+    playedCardsCount,
+    handSize,
+    hasMediumAssist = false,
+    bottomChatOpen = false,
+    bottomChatCollapsed = false,
+    keyboardOpen = false,
+  } = input;
 
   const mainHorizontalPadding = layout.isMobile || layout.isCompactLandscape ? 16 : 48;
   const usableWidth = viewportWidth - mainHorizontalPadding;
@@ -399,40 +474,67 @@ export function estimateFlatMobileViewportBudget(
       ? Math.min(200, usableWidth)
       : Math.floor((usableWidth - (layout.opponentCount - 1) * oppGap) / layout.opponentCount);
 
-  const playedCardW = layout.playedCardSize === 'xs' ? 44 : 56;
-  const playedGap = playedCardsCount >= 5 ? 4 : 6;
+  const playedCardW = layout.isCompactLandscape ? 42 : layout.playedCardSize === 'xs' ? 44 : 56;
+  const playedGap = layout.isCompactLandscape || playedCardsCount >= 5 ? 4 : 6;
   const playedCardsRowWidthPx =
     playedCardsCount > 0 ? playedCardsCount * playedCardW + (playedCardsCount - 1) * playedGap : 0;
 
-  // Vertical budget (px) matching CardTableScreen + PlayerHandTray classes
-  const headerH = layout.isCompactLandscape ? 38 : layout.density === 'ultra' ? 44 : 48;
-  const mediumBarH = hasMediumAssist ? (layout.isCompactLandscape ? 28 : 34) : 0;
+  // Vertical budget (px) matching CardTableScreen + PlayerHandTray + compact landscape/portrait classes
+  const headerH = layout.isCompactLandscape ? 34 : layout.isCompactPortrait ? 40 : 48;
+  const mediumBarH = hasMediumAssist ? (layout.isCompactLandscape ? 20 : layout.isCompactPortrait ? 24 : 34) : 0;
   const opponentsH = layout.isCompactLandscape
-    ? 44
-    : layout.opponentAvatarSize === 'xs'
-      ? 72
-      : 80;
-  const playedCardH = layout.playedCardSize === 'xs' ? 64 : 80;
+    ? layout.useHorizontalOpponentPlaque
+      ? 34
+      : 48
+    : layout.isCompactPortrait
+      ? layout.useHorizontalOpponentPlaque
+        ? 42
+        : 56
+      : layout.opponentAvatarSize === 'xs'
+        ? 72
+        : 80;
+
+  const playedCardH = layout.isCompactLandscape ? 52 : layout.playedCardSize === 'xs' ? 64 : 80;
   const centerFeltH = layout.isCompactLandscape
-    ? 112
-    : 26 + 6 + (playedCardH + 18) + 6 + (layout.density === 'ultra' ? 40 : 46);
+    ? 18 + (playedCardH + 12) + 34 + 8
+    : layout.isCompactPortrait
+      ? 20 + (playedCardH + 13) + 36 + 10
+      : 22 + 4 + (playedCardH + 18) + 4 + 48 + 22;
 
   const naturalHandCardH = handSize <= 18 ? 100 : handSize <= 28 ? 90 : 80;
-  const effectiveHandCardH =
-    layout.handCardSizeOverride === 'sm'
-      ? 80
-      : layout.handCardSizeOverride === 'compact'
-        ? Math.min(naturalHandCardH, 90)
-        : naturalHandCardH;
-  const suitBarH = handSize >= 13 ? (layout.compactMobileHand ? 32 : 36) : 0;
-  const handTrackPadH = layout.isCompactLandscape ? 14 : layout.compactMobileHand ? 22 : 24;
-  const handContainerPadH = layout.isCompactLandscape ? 8 : 12;
-  const footerH = layout.isCompactLandscape ? 40 : 48;
+  const effectiveHandCardH = layout.isCompactLandscape
+    ? 56
+    : layout.isCompactPortrait
+      ? 70
+      : layout.handCardSizeOverride === 'sm'
+        ? 80
+        : layout.handCardSizeOverride === 'compact'
+          ? Math.min(naturalHandCardH, 90)
+          : naturalHandCardH;
+
+  const suitBarH = handSize >= 13 ? (layout.isCompactLandscape ? 22 : layout.isCompactPortrait ? 24 : layout.compactMobileHand ? 26 : 36) : 0;
+  const handTrackPadH = layout.isCompactLandscape ? 6 : layout.isCompactPortrait ? 10 : layout.compactMobileHand ? 14 : 24;
+  const handContainerPadH = layout.isCompactLandscape ? 4 : layout.isCompactPortrait ? 6 : 12;
+  const footerH = layout.isCompactLandscape ? 32 : layout.isCompactPortrait ? 36 : 48;
   const handZoneH = handContainerPadH + suitBarH + handTrackPadH + effectiveHandCardH + footerH;
-  const mainVerticalPadAndGaps = layout.isCompactLandscape ? 10 : layout.density === 'ultra' ? 14 : 18;
+  const mainVerticalPadAndGaps = layout.isCompactLandscape ? 6 : layout.isCompactPortrait ? 12 : 18;
+
+  const reservedBottomChatHeightPx = !layout.isCompactLandscape && layout.isMobile
+    ? bottomChatOpen
+      ? computePortraitBottomChatHeightPx(viewportHeight, true, keyboardOpen)
+      : bottomChatCollapsed
+        ? 44
+        : 0
+    : 0;
 
   const estimatedTotalHeightPx =
-    headerH + mediumBarH + opponentsH + centerFeltH + handZoneH + mainVerticalPadAndGaps;
+    headerH +
+    mediumBarH +
+    opponentsH +
+    centerFeltH +
+    handZoneH +
+    mainVerticalPadAndGaps +
+    reservedBottomChatHeightPx;
 
   const hasHorizontalOverflow =
     opponentSeatWidthPx < 56 || playedCardsRowWidthPx > usableWidth;
@@ -441,9 +543,11 @@ export function estimateFlatMobileViewportBudget(
     density: layout.density,
     opponentSeatWidthPx,
     playedCardsRowWidthPx,
+    reservedBottomChatHeightPx,
     estimatedTotalHeightPx,
     fitsWithoutVerticalScroll: estimatedTotalHeightPx <= viewportHeight,
     hasHorizontalOverflow,
+    allowsFallbackScroll: layout.allowsFallbackScroll,
   };
 }
 

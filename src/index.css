@@ -3483,10 +3483,10 @@ html.ld-boot-emerald body {
     padding-bottom: 0.375rem !important;
   }
 
-  /* Compact gameplay table header rail in mobile landscape */
+  /* Compact gameplay table header rail in mobile landscape (preserves display cutout inset) */
   [data-testid="card-table-viewport"] > header.walnut-rail {
-    padding-top: 0.25rem !important;
-    padding-bottom: 0.25rem !important;
+    padding-top: max(env(safe-area-inset-top, 0px), 0.125rem) !important;
+    padding-bottom: 0.125rem !important;
   }
 
   /* Ensure safe-area horizontal gutters honor left/right display cutouts in landscape */
@@ -3508,6 +3508,97 @@ html.ld-boot-emerald body {
     padding-top: 0.75rem !important;
     padding-bottom: 0.75rem !important;
   }
+}
+
+/* ============================================================================
+   MOBILE GAMEPLAY TABLE — COMPACT LANDSCAPE, COMPACT PORTRAIT & DOCKED CHAT
+   Exclusively scoped to `[data-testid="card-table-viewport"]` with active
+   compact flags and `[data-testid="room-chat-panel"]`. Desktop remains unchanged.
+   ============================================================================ */
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] > header.walnut-rail button.w-9.h-9 {
+  width: 1.875rem;
+  height: 1.875rem;
+}
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] > header.walnut-rail button.min-h-\[34px\],
+[data-testid="card-table-viewport"][data-compact-landscape="true"] > header.walnut-rail button.min-h-\[36px\] {
+  min-height: 1.875rem;
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+
+[data-testid="card-table-viewport"][data-compact-portrait="true"] > header.walnut-rail button.w-9.h-9 {
+  width: 2rem;
+  height: 2rem;
+}
+
+[data-testid="card-table-viewport"][data-compact-portrait="true"] > header.walnut-rail button.min-h-\[34px\],
+[data-testid="card-table-viewport"][data-compact-portrait="true"] > header.walnut-rail button.min-h-\[36px\] {
+  min-height: 2rem;
+}
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape {
+  width: 42px;
+  height: 52px;
+  border-radius: 6px;
+  padding: 0.1875rem 0.22rem;
+}
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape {
+  width: 46px;
+  height: 56px;
+  border-radius: 7px;
+  padding: 0.2rem 0.25rem;
+}
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape > div.relative > span:first-child,
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape > div.relative > span:first-child {
+  font-size: 0.66rem;
+  line-height: 1;
+}
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape > div.relative > span:last-child,
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape > div.relative > span:last-child {
+  font-size: 0.58rem;
+  line-height: 1;
+}
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape > div.pointer-events-none,
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape > div.pointer-events-none {
+  transform: scale(0.72);
+}
+
+[data-testid="card-table-viewport"][data-compact-portrait="true"] .table-hand-card-compact-portrait {
+  width: 50px;
+  height: 70px;
+  border-radius: 8px;
+  padding: 0.25rem 0.3rem;
+}
+
+[data-testid="room-chat-panel"]::before,
+[data-theme="legacy"] [data-testid="room-chat-panel"]::before,
+[data-theme="midnight"] [data-testid="room-chat-panel"]::before {
+  content: none;
+}
+
+[data-testid="room-chat-panel"][data-dock-mode="right"],
+[data-theme="legacy"] [data-testid="room-chat-panel"][data-dock-mode="right"] {
+  border-radius: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+[data-testid="room-chat-panel"][data-dock-mode="bottom"],
+[data-theme="legacy"] [data-testid="room-chat-panel"][data-dock-mode="bottom"] {
+  border-top-left-radius: 18px;
+  border-top-right-radius: 18px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
 }
 
 /* ============================================================================

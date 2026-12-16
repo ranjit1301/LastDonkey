@@ -260,7 +260,7 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
       <div
         data-testid="room-chat-collapsed-bar"
         data-dock-mode="bottom"
-        className="shrink-0 w-full flex items-center justify-end px-2.5 pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)]"
+        className="shrink-0 w-full flex items-center justify-end px-2.5 pt-0.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.25rem)]"
       >
         <RoomChatToggleButton
           unreadCount={unreadCount}
@@ -305,11 +305,11 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
 
   const isRightDock = dockMode === 'right';
   const dockContainerClass = isRightDock
-    ? 'shrink-0 h-full flex flex-col overflow-hidden skeuo-panel rounded-none border-y-0 border-r-0 border-l border-[#D8CBB5] dark:border-[#2B374C] pb-[env(safe-area-inset-bottom,0px)] pr-[env(safe-area-inset-right,0px)]'
+    ? 'shrink-0 h-full flex flex-col overflow-hidden skeuo-panel rounded-none border-y-0 border-r-0 border-l border-[#D8CBB5] dark:border-[#2B374C] pb-[env(safe-area-inset-bottom,0px)]'
     : `shrink-0 w-full flex flex-col overflow-hidden skeuo-panel rounded-t-[18px] rounded-b-none border-x-0 border-b-0 border-t border-[#D8CBB5] dark:border-[#2B374C] pb-[env(safe-area-inset-bottom,0px)] ${
         keyboardOpen
-          ? 'h-[clamp(146px,35dvh,210px)]'
-          : 'h-[clamp(182px,30dvh,268px)]'
+          ? 'h-[clamp(138px,33dvh,200px)]'
+          : 'h-[clamp(160px,28dvh,244px)]'
       }`;
 
   return (

@@ -269,7 +269,43 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
 
     assert.ok(hookSrc.includes('--home-viewport-w'));
     assert.ok(hookSrc.includes('--home-viewport-h'));
+    assert.ok(hookSrc.includes('--table-viewport-h'));
     assert.ok(hookSrc.includes('lastdonkey:app-resume'));
     assert.ok(htmlSrc.includes('--home-viewport-h'));
   });
+
+  it('wires non-scrolling CardTableScreen viewport sizing, compact landscape/portrait CSS, chat-history-only scroll, and Android v1.5', () => {
+    const tableSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/screens/CardTableScreen.tsx'),
+      'utf8'
+    );
+    const chatSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/RoomChatPanel.tsx'),
+      'utf8'
+    );
+    const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/index.css'), 'utf8');
+    const gradleSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'android/app/build.gradle'),
+      'utf8'
+    );
+
+    assert.ok(tableSrc.includes('--table-viewport-h'));
+    assert.ok(tableSrc.includes('data-compact-landscape='));
+    assert.ok(tableSrc.includes('data-compact-portrait='));
+    assert.ok(tableSrc.includes("mobileLayout.allowsFallbackScroll ? 'overflow-y-auto' : 'overflow-y-hidden'"));
+    assert.ok(tableSrc.includes('computePortraitBottomChatHeightPx'));
+
+    assert.ok(chatSrc.includes('data-testid="room-chat-messages"'));
+    assert.ok(chatSrc.includes('overflow-y-auto overscroll-contain'));
+
+    assert.ok(cssSrc.includes('.table-played-card-compact-landscape'));
+    assert.ok(cssSrc.includes('.table-hand-card-compact-landscape'));
+    assert.ok(cssSrc.includes('.table-hand-card-compact-portrait'));
+    assert.ok(cssSrc.includes('[data-testid="room-chat-panel"][data-dock-mode="right"]'));
+    assert.ok(cssSrc.includes('[data-testid="room-chat-panel"][data-dock-mode="bottom"]'));
+
+    assert.ok(gradleSrc.includes('versionCode 6'));
+    assert.ok(gradleSrc.includes('versionName "1.5"'));
+  });
 });
+

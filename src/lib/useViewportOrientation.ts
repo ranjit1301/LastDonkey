@@ -82,9 +82,10 @@ function readBrowserViewport(): ViewportOrientationState {
 function syncViewportCssVariables(state: ViewportOrientationState): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const effectiveHeight = state.keyboardOpen ? state.height : state.visualHeight;
+  const effectiveHomeHeight = state.keyboardOpen ? state.height : state.visualHeight;
   root.style.setProperty('--home-viewport-w', `${state.width}px`);
-  root.style.setProperty('--home-viewport-h', `${effectiveHeight}px`);
+  root.style.setProperty('--home-viewport-h', `${effectiveHomeHeight}px`);
+  root.style.setProperty('--table-viewport-h', `${state.visualHeight}px`);
 }
 
 /**

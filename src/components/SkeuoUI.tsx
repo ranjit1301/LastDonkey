@@ -114,7 +114,7 @@ export const MechanicalCounter: React.FC<MechanicalCounterProps> = ({
 interface AnalogCountdownTimerProps {
   secondsLeft: number;
   totalSeconds?: number;
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
   className?: string;
   testId?: string;
 }
@@ -134,7 +134,7 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
     secondsLeft,
     totalSeconds
   );
-  const dim = size === 'sm' ? 42 : 52;
+  const dim = size === 'xs' ? 32 : size === 'sm' ? 42 : 52;
   const r = 17;
   const circumference = 2 * Math.PI * r;
   const dashOffset = circumference * (1 - ratio);
