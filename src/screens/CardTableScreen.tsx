@@ -61,8 +61,10 @@ import {
 import {
   RoomChatPanel,
   RoomChatToggleButton,
+  type RoomChatStateProps,
 } from '../components/RoomChatPanel';
 import { VoiceChatControls } from '../components/VoiceChatControls';
+import { useViewportOrientation } from '../lib/useViewportOrientation';
 import type { TableEmojiId } from '../lib/tableEmojis';
 import type { VoiceClientSnapshot, VoiceInputMode } from '../lib/voiceChatClient';
 import {
@@ -107,7 +109,6 @@ import type {
   ClientGameStateView,
   ClientPlayerView,
   ClientRoomState,
-  RoomChatMessage,
   TableEmojiEvent,
   VoiceParticipantState,
 } from '../server/roomTypes';
@@ -183,22 +184,7 @@ interface CardTableScreenProps {
   onVoicePttChange?: (pressed: boolean) => void;
   onToggleVoicePeerMuted?: (peerId: string) => void;
   onDismissVoiceError?: () => void;
-  roomChat?: {
-    messages: RoomChatMessage[];
-    unreadCount: number;
-    isOpen: boolean;
-    onToggleOpen: () => void;
-    onClose: () => void;
-    onSendMessage: (text: string, quickMessage?: boolean) => void;
-    onReportMessage: (messageId: string, reason: string) => void;
-    mutedPlayerIds: ReadonlySet<string>;
-    blockedPlayerIds: ReadonlySet<string>;
-    reportedMessageIds: ReadonlySet<string>;
-    onToggleMutePlayer: (playerId: string, playerName: string) => void;
-    onToggleBlockPlayer: (playerId: string, playerName: string) => void;
-    feedback?: { kind: 'error' | 'success'; text: string } | null;
-    onDismissFeedback?: () => void;
-  };
+  roomChat?: RoomChatStateProps;
 }
 
 export const CardTableScreen: React.FC<CardTableScreenProps> = ({
@@ -399,50 +385,40 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     return ordered;
   }, [players, perspectivePlayer.id]);
 
-  // Live viewport size (respects mobile browser visualViewport height when address/nav bars change)
-  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => {
-    if (typeof window === 'undefined') {
-      return { width: 1280, height: 800 };
-    }
-    return {
-      width: window.innerWidth,
-      height: Math.round(window.visualViewport?.height ?? window.innerHeight),
-    };
-  });
+  // Reactive orientation & viewport tracker (tracks resize, orientationchange, and visualViewport without remounting)
+  const viewport = useViewportOrientation();
+  const hasOnlineChat = Boolean(isOnline && onlineRoom && roomChat);
+  const isChatRightDocked = hasOnlineChat && viewport.chatDockMode === 'right';
+  const isChatBottomDocked = hasOnlineChat && viewport.chatDockMode === 'bottom';
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const syncViewport = () => {
-      const nextWidth = window.innerWidth;
-      const nextHeight = Math.round(window.visualViewport?.height ?? window.innerHeight);
-      setViewportSize((prev) =>
-        prev.width === nextWidth && prev.height === nextHeight
-          ? prev
-          : { width: nextWidth, height: nextHeight }
-      );
-    };
-    syncViewport();
-    window.addEventListener('resize', syncViewport, { passive: true });
-    window.visualViewport?.addEventListener('resize', syncViewport);
-    return () => {
-      window.removeEventListener('resize', syncViewport);
-      window.visualViewport?.removeEventListener('resize', syncViewport);
-    };
-  }, []);
+  // Auto-resize effective game table area whenever docked chat opens/closes or device rotates
+  const effectiveTableWidth = Math.max(
+    320,
+    viewport.width - (isChatRightDocked && roomChat?.isOpen ? viewport.dockedChatWidthPx : 0)
+  );
+  const effectiveTableHeight = Math.max(
+    240,
+    viewport.visualHeight -
+      (isChatBottomDocked && roomChat?.isOpen
+        ? Math.min(268, Math.round(viewport.visualHeight * 0.3))
+        : isChatBottomDocked
+          ? 48
+          : 0)
+  );
 
   const mobileLayout = useMemo(
     () =>
       computeMobileTableLayout({
-        viewportWidth: viewportSize.width,
-        viewportHeight: viewportSize.height,
+        viewportWidth: effectiveTableWidth,
+        viewportHeight: effectiveTableHeight,
         totalPlayers: players.length,
         playedCardsCount: gameState.currentTrick.plays.length,
         handSize: perspectivePlayer.hand.length,
         hasMediumAssist: difficulty === 'medium',
       }),
     [
-      viewportSize.width,
-      viewportSize.height,
+      effectiveTableWidth,
+      effectiveTableHeight,
       players.length,
       gameState.currentTrick.plays.length,
       perspectivePlayer.hand.length,
@@ -1336,7 +1312,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             />
           )}
 
-          {isOnline && onlineRoom && roomChat && (
+          {isChatRightDocked && onlineRoom && roomChat && (
             <RoomChatToggleButton
               unreadCount={roomChat.unreadCount}
               isOpen={roomChat.isOpen}
@@ -1442,10 +1418,21 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           </div>
         )}
 
-      {/* Body Wrapper: Ivory Surround + Framed Emerald Table Well + Desktop Easy Sidebar */}
+      {/* Body Wrapper: Game Column (with Portrait Bottom-Docked Chat) + Desktop Easy Sidebar + Landscape/Desktop Right-Docked Chat */}
       <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
         {/* Main Table Body */}
-        <main className="flex-1 min-w-0 min-h-0 relative flex flex-col justify-between gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.4rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] overflow-x-hidden overflow-y-auto">
+        <main
+          className={`flex-1 min-w-0 min-h-0 relative flex flex-col justify-between overflow-x-hidden overflow-y-auto ${
+            mobileLayout.isCompactLandscape
+              ? 'gap-1 px-2 pt-1 pb-1'
+              : `gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 ${
+                  isChatBottomDocked
+                    ? 'pb-1'
+                    : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.4rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]'
+                }`
+          }`}
+        >
           {/* MEDIUM MODE ONLY: Exact Remaining Suit Counts + Occasional Unobtrusive Hint */}
           {difficulty === 'medium' && (
             <MediumAssistBar removedCards={gameState.removedCards} hint={mediumHint} />
@@ -1643,7 +1630,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           <section
             aria-label="Current trick"
             data-testid="original-center-felt"
-            className="flex-1 min-h-[176px] sm:min-h-[220px] w-full max-w-5xl mx-auto rounded-[22px] sm:rounded-[28px] skeuo-table-well flex flex-col items-center justify-between gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5 relative z-10 overflow-hidden"
+            className={`flex-1 ${
+              mobileLayout.isCompactLandscape
+                ? 'min-h-[108px]'
+                : isChatBottomDocked && roomChat?.isOpen
+                  ? 'min-h-[128px]'
+                  : 'min-h-[176px] sm:min-h-[220px]'
+            } w-full max-w-5xl mx-auto rounded-[22px] sm:rounded-[28px] skeuo-table-well flex flex-col items-center justify-between gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 ${
+              mobileLayout.isCompactLandscape ? 'py-1.5' : 'py-2 sm:py-3.5'
+            } relative z-10 overflow-hidden`}
           >
             {/* Subtle inlaid champagne/gold parlor court hairline for realistic table depth */}
             <div
@@ -2150,9 +2145,69 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           </section>
         </main>
 
+        {/* Portrait Mobile Online Chat: docked in-flow below player's cards (collapsed button at bottom right) */}
+        {isChatBottomDocked && onlineRoom && roomChat && (
+          <RoomChatPanel
+            roomCode={onlineRoom.roomCode}
+            currentPlayerId={onlineRoom.yourPlayerId}
+            messages={roomChat.messages}
+            unreadCount={roomChat.unreadCount}
+            isOpen={roomChat.isOpen}
+            onToggleOpen={roomChat.onToggleOpen}
+            onClose={roomChat.onClose}
+            draft={roomChat.draft}
+            onDraftChange={roomChat.onDraftChange}
+            onSendMessage={roomChat.onSendMessage}
+            onReportMessage={roomChat.onReportMessage}
+            mutedPlayerIds={roomChat.mutedPlayerIds}
+            blockedPlayerIds={roomChat.blockedPlayerIds}
+            reportedMessageIds={roomChat.reportedMessageIds}
+            onToggleMutePlayer={roomChat.onToggleMutePlayer}
+            onToggleBlockPlayer={roomChat.onToggleBlockPlayer}
+            cooldownUntilMs={roomChat.cooldownUntilMs}
+            chatFeedback={roomChat.feedback}
+            onDismissFeedback={roomChat.onDismissFeedback}
+            disabled={connectionInfo.status !== 'connected'}
+            dockMode="bottom"
+            compact={viewport.isCompactLandscape}
+            keyboardOpen={viewport.keyboardOpen}
+          />
+        )}
+        </div>
+
         {/* EASY MODE ONLY: Desktop Permanent Discarded-Card Sidebar */}
         {difficulty === 'easy' && (
           <DiscardedCardTracker removedCards={gameState.removedCards} variant="sidebar" />
+        )}
+
+        {/* Landscape & Desktop Online Chat: reserves dedicated in-flow space on the right */}
+        {isChatRightDocked && onlineRoom && roomChat && (
+          <RoomChatPanel
+            roomCode={onlineRoom.roomCode}
+            currentPlayerId={onlineRoom.yourPlayerId}
+            messages={roomChat.messages}
+            unreadCount={roomChat.unreadCount}
+            isOpen={roomChat.isOpen}
+            onToggleOpen={roomChat.onToggleOpen}
+            onClose={roomChat.onClose}
+            draft={roomChat.draft}
+            onDraftChange={roomChat.onDraftChange}
+            onSendMessage={roomChat.onSendMessage}
+            onReportMessage={roomChat.onReportMessage}
+            mutedPlayerIds={roomChat.mutedPlayerIds}
+            blockedPlayerIds={roomChat.blockedPlayerIds}
+            reportedMessageIds={roomChat.reportedMessageIds}
+            onToggleMutePlayer={roomChat.onToggleMutePlayer}
+            onToggleBlockPlayer={roomChat.onToggleBlockPlayer}
+            cooldownUntilMs={roomChat.cooldownUntilMs}
+            chatFeedback={roomChat.feedback}
+            onDismissFeedback={roomChat.onDismissFeedback}
+            disabled={connectionInfo.status !== 'connected'}
+            dockMode="right"
+            rightWidthPx={viewport.dockedChatWidthPx}
+            compact={viewport.isCompactLandscape}
+            keyboardOpen={viewport.keyboardOpen}
+          />
         )}
       </div>
 
@@ -2324,27 +2379,6 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
       {/* Lightweight Safe-Finish Celebration Confetti */}
       <ConfettiBurst active={Boolean(animationsActive && celebrationLabel)} label={celebrationLabel} />
-
-      {/* Online Multiplayer Collapsible Room Text Chat (strictly disabled offline) */}
-      {isOnline && onlineRoom && roomChat && (
-        <RoomChatPanel
-          roomCode={onlineRoom.roomCode}
-          currentPlayerId={onlineRoom.yourPlayerId}
-          messages={roomChat.messages}
-          isOpen={roomChat.isOpen}
-          onClose={roomChat.onClose}
-          onSendMessage={roomChat.onSendMessage}
-          onReportMessage={roomChat.onReportMessage}
-          mutedPlayerIds={roomChat.mutedPlayerIds}
-          blockedPlayerIds={roomChat.blockedPlayerIds}
-          reportedMessageIds={roomChat.reportedMessageIds}
-          onToggleMutePlayer={roomChat.onToggleMutePlayer}
-          onToggleBlockPlayer={roomChat.onToggleBlockPlayer}
-          chatFeedback={roomChat.feedback}
-          onDismissFeedback={roomChat.onDismissFeedback}
-          disabled={connectionInfo.status !== 'connected'}
-        />
-      )}
     </div>
   );
 };

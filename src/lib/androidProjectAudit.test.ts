@@ -49,16 +49,16 @@ describe('Android APK project readiness', () => {
     assert.ok(versionCodeMatch, 'versionCode must be defined in android/app/build.gradle');
     assert.equal(
       Number(versionCodeMatch[1]),
-      4,
-      `Expected versionCode 4 for Play closed testing release v1.3, got ${versionCodeMatch[1]}`,
+      5,
+      `Expected versionCode 5 for Play closed testing release v1.4, got ${versionCodeMatch[1]}`,
     );
 
     const versionNameMatch = appGradle.match(/versionName\s+"([^"]+)"/);
     assert.ok(versionNameMatch, 'versionName must be defined in android/app/build.gradle');
     assert.equal(
       versionNameMatch[1],
-      '1.3',
-      `Expected versionName "1.3" for Play closed testing release, got ${versionNameMatch[1]}`,
+      '1.4',
+      `Expected versionName "1.4" for Play closed testing release, got ${versionNameMatch[1]}`,
     );
 
     const capJson = JSON.parse(
@@ -77,11 +77,16 @@ describe('Android APK project readiness', () => {
     assert.equal(capJson.plugins?.SystemBars?.style, 'DARK');
   });
 
-  it('declares voice chat microphone permissions, adjustResize keyboard mode, and secure manifest attributes', () => {
+  it('declares voice chat microphone permissions, adjustResize keyboard mode, orientation support, and secure manifest attributes', () => {
     const manifest = readFileSync(resolve(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
     assert.match(manifest, /android:allowBackup="false"/);
     assert.match(manifest, /android:usesCleartextTraffic="false"/);
     assert.match(manifest, /android:windowSoftInputMode="adjustResize"/);
+    assert.match(
+      manifest,
+      /android:configChanges="orientation\|keyboardHidden\|keyboard\|screenSize\|locale\|smallestScreenSize\|screenLayout\|uiMode\|navigation\|density"/,
+    );
+    assert.doesNotMatch(manifest, /android:screenOrientation/);
     assert.match(manifest, /<uses-permission android:name="android\.permission\.INTERNET"\s*\/>/);
     assert.match(manifest, /<uses-permission android:name="android\.permission\.RECORD_AUDIO"\s*\/>/);
     assert.match(manifest, /<uses-permission android:name="android\.permission\.MODIFY_AUDIO_SETTINGS"\s*\/>/);

@@ -362,9 +362,14 @@ export default function App() {
     kind: 'error' | 'success';
     text: string;
   } | null>(null);
+  const [chatDraft, setChatDraft] = useState<string>('');
+  const [chatCooldownUntilMs, setChatCooldownUntilMs] = useState<number | null>(null);
 
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
+  const chatDraftRef = useRef(chatDraft);
+  chatDraftRef.current = chatDraft;
+  const pendingChatDraftRef = useRef<string | null>(null);
   const mutedChatIdsRef = useRef<Set<string>>(mutedChatPlayerIds);
   mutedChatIdsRef.current = mutedChatPlayerIds;
   const blockedChatIdsRef = useRef<Set<string>>(blockedChatPlayerIds);
@@ -613,6 +618,11 @@ export default function App() {
           return [...prev, message].slice(-80);
         });
         const myId = onlineRoomRef.current?.yourPlayerId;
+        if (message.senderId === myId) {
+          // Confirmed delivered — clear pending draft backup
+          pendingChatDraftRef.current = null;
+          setChatCooldownUntilMs(null);
+        }
         const hidden =
           mutedChatIdsRef.current.has(message.senderId) ||
           blockedChatIdsRef.current.has(message.senderId);
@@ -634,8 +644,19 @@ export default function App() {
       onNotification: (note) => {
         pushToast(note.kind, note.message);
       },
-      onError: (msg, code) => {
+      onError: (msg, code, retryAfterMs) => {
         if (code && code.startsWith('CHAT_')) {
+          // Preserve unsent message text when server rejects (rate-limit, too long, etc.)
+          if (pendingChatDraftRef.current) {
+            const rejectedDraft = pendingChatDraftRef.current;
+            pendingChatDraftRef.current = null;
+            if (!chatDraftRef.current.trim()) {
+              setChatDraft(rejectedDraft);
+            }
+          }
+          if (code === 'CHAT_RATE_LIMITED' && typeof retryAfterMs === 'number' && retryAfterMs > 0) {
+            setChatCooldownUntilMs(Date.now() + retryAfterMs);
+          }
           setChatFeedback({ kind: 'error', text: msg });
           return;
         }
@@ -884,10 +905,13 @@ export default function App() {
     setChatOpen(false);
     setChatUnreadCount(0);
     setChatFeedback(null);
+    setChatCooldownUntilMs(null);
     setMutedChatPlayerIds(new Set());
     setReportedChatMessageIds(new Set());
+    pendingChatDraftRef.current = null;
     if (!activeOnlineChatRoomCode) {
       setChatMessages([]);
+      setChatDraft('');
     }
   }, [activeOnlineChatRoomCode]);
 
@@ -945,8 +969,23 @@ export default function App() {
         });
       },
       onClose: () => setChatOpen(false),
+      draft: chatDraft,
+      onDraftChange: setChatDraft,
       onSendMessage: (text: string, quickMessage?: boolean) => {
         setChatFeedback(null);
+        const now = Date.now();
+        if (chatCooldownUntilMs && chatCooldownUntilMs > now) {
+          const waitSec = Math.max(1, Math.ceil((chatCooldownUntilMs - now) / 1000));
+          setChatFeedback({
+            kind: 'error',
+            text: `You're sending messages too fast. Try again in ${waitSec}s.`,
+          });
+          return;
+        }
+        if (!quickMessage) {
+          pendingChatDraftRef.current = text;
+          setChatDraft('');
+        }
         mpClientRef.current?.send({
           type: 'send_chat',
           text,
@@ -966,6 +1005,7 @@ export default function App() {
       reportedMessageIds: reportedChatMessageIds,
       onToggleMutePlayer: handleToggleChatMute,
       onToggleBlockPlayer: handleToggleChatBlock,
+      cooldownUntilMs: chatCooldownUntilMs,
       feedback: chatFeedback,
       onDismissFeedback: () => setChatFeedback(null),
     }),
@@ -973,6 +1013,8 @@ export default function App() {
       chatMessages,
       chatUnreadCount,
       chatOpen,
+      chatDraft,
+      chatCooldownUntilMs,
       mutedChatPlayerIds,
       blockedChatPlayerIds,
       reportedChatMessageIds,

@@ -361,8 +361,13 @@ export function createMultiplayerRuntime(
           return;
         }
 
-        const fail = (error: string, code?: string) =>
-          sendMsg(ws, { type: 'error', message: error, code });
+        const fail = (error: string, code?: string, retryAfterMs?: number) =>
+          sendMsg(ws, {
+            type: 'error',
+            message: error,
+            code,
+            ...(typeof retryAfterMs === 'number' && retryAfterMs > 0 ? { retryAfterMs } : {}),
+          });
 
         // Per-socket sliding-window message flood protection (exclude lightweight heartbeat pings)
         if (msg.type !== 'ping' && maxMessagesPer10Seconds > 0) {
@@ -914,7 +919,7 @@ export function createMultiplayerRuntime(
             const res = roomManager.sendChatMessage(meta.roomCode, meta.playerId, msg.text, {
               quickMessage: Boolean(msg.quickMessage),
             });
-            if (!res.ok) return fail(res.error, res.code);
+            if (!res.ok) return fail(res.error, res.code, res.retryAfterMs);
             break;
           }
 

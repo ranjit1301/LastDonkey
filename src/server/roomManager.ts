@@ -29,10 +29,8 @@ import { derivePlayerExpressionStates } from '../lib/facialExpressions.ts';
 import { EMOJI_COOLDOWN_MS, isValidTableEmojiId } from '../lib/tableEmojis.ts';
 import {
   CHAT_MAX_HISTORY,
-  CHAT_MIN_INTERVAL_MS,
-  CHAT_RATE_LIMIT_MAX_MESSAGES,
-  CHAT_RATE_LIMIT_WINDOW_MS,
   CHAT_REPORT_RETENTION_MS,
+  evaluateChatRateLimit,
   normalizeChatReportReason,
   sanitizeAndFilterChatMessage,
 } from '../lib/chatModeration.ts';
@@ -3143,7 +3141,9 @@ export class RoomManager {
     senderId: string,
     rawText: unknown,
     options: { quickMessage?: boolean; now?: number } = {}
-  ): { ok: true; message: RoomChatMessage } | { ok: false; error: string; code?: string } {
+  ):
+    | { ok: true; message: RoomChatMessage }
+    | { ok: false; error: string; code?: string; retryAfterMs?: number } {
     const now = options.now ?? Date.now();
     const room = this.rooms.get(roomCode);
     if (!room || room.status === 'closed') {
@@ -3167,30 +3167,22 @@ export class RoomManager {
       return sanitized;
     }
 
-    // Server-side burst + sliding window rate limit
-    const prevTimestamps = (room.chatTimestampsByPlayer.get(senderId) ?? []).filter(
-      (ts) => now - ts < CHAT_RATE_LIMIT_WINDOW_MS
+    // Dual rolling-window spam protection (6 / 5s burst, 30 / 60s sustained)
+    const rateCheck = evaluateChatRateLimit(
+      room.chatTimestampsByPlayer.get(senderId) ?? [],
+      now
     );
-    const lastTs = prevTimestamps[prevTimestamps.length - 1] ?? 0;
-    if (lastTs > 0 && now - lastTs < CHAT_MIN_INTERVAL_MS) {
+    if (!rateCheck.allowed) {
       return {
         ok: false,
-        error: 'Slow down a moment before sending another message.',
+        error: rateCheck.error,
         code: 'CHAT_RATE_LIMITED',
-      };
-    }
-    if (prevTimestamps.length >= CHAT_RATE_LIMIT_MAX_MESSAGES) {
-      const oldest = prevTimestamps[0] ?? now;
-      const waitSec = Math.max(1, Math.ceil((CHAT_RATE_LIMIT_WINDOW_MS - (now - oldest)) / 1000));
-      return {
-        ok: false,
-        error: `You are sending messages too quickly. Please wait ${waitSec}s.`,
-        code: 'CHAT_RATE_LIMITED',
+        retryAfterMs: rateCheck.retryAfterMs,
       };
     }
 
-    prevTimestamps.push(now);
-    room.chatTimestampsByPlayer.set(senderId, prevTimestamps);
+    const updatedTimestamps = [...rateCheck.prunedTimestamps, now];
+    room.chatTimestampsByPlayer.set(senderId, updatedTimestamps);
     room.lastActivityAt = now;
 
     const message: RoomChatMessage = {

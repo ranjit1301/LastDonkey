@@ -29,11 +29,12 @@ import { MakeHostConfirmModal } from '../components/MakeHostConfirmModal';
 import {
   RoomChatPanel,
   RoomChatToggleButton,
+  type RoomChatStateProps,
 } from '../components/RoomChatPanel';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import { getBotAvatarById } from '../lib/botAvatars';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
-import type { RoomChatMessage } from '../server/roomTypes';
+import { useViewportOrientation } from '../lib/useViewportOrientation';
 import {
   buildInviteMessage,
   buildSmsShareUrl,
@@ -78,22 +79,7 @@ interface GameLobbyScreenProps {
   connectionInfo?: ConnectionStatusInfo;
   onRetryReconnect?: () => void;
   onReturnHome?: () => void;
-  roomChat?: {
-    messages: RoomChatMessage[];
-    unreadCount: number;
-    isOpen: boolean;
-    onToggleOpen: () => void;
-    onClose: () => void;
-    onSendMessage: (text: string, quickMessage?: boolean) => void;
-    onReportMessage: (messageId: string, reason: string) => void;
-    mutedPlayerIds: ReadonlySet<string>;
-    blockedPlayerIds: ReadonlySet<string>;
-    reportedMessageIds: ReadonlySet<string>;
-    onToggleMutePlayer: (playerId: string, playerName: string) => void;
-    onToggleBlockPlayer: (playerId: string, playerName: string) => void;
-    feedback?: { kind: 'error' | 'success'; text: string } | null;
-    onDismissFeedback?: () => void;
-  };
+  roomChat?: RoomChatStateProps;
 }
 
 export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
@@ -124,6 +110,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   const [confirmHostTargetId, setConfirmHostTargetId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const avatarPickerSectionRef = useRef<HTMLElement | null>(null);
+  const viewport = useViewportOrientation();
 
   useEffect(() => {
     if (!editingAvatarSeatKey) return;
@@ -276,10 +263,14 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     <Bot className="w-4 h-4" />
   );
 
+  const hasOnlineChat = Boolean(isOnline && onlineRoom && roomChat);
+  const isChatRightDocked = hasOnlineChat && viewport.chatDockMode === 'right';
+  const isChatBottomDocked = hasOnlineChat && viewport.chatDockMode === 'bottom';
+
   return (
     <div
       data-testid="game-lobby-screen"
-      className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col safe-px-screen"
+      className="h-dvh skeuo-canvas overflow-hidden flex flex-col safe-px-screen"
     >
       <SkeuoTopBar
         title={lobbyHeading}
@@ -289,7 +280,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
         backLabel="Back"
         rightSlot={
           <div className="flex items-center gap-1.5 shrink-0">
-            {isOnline && onlineRoom && roomChat && (
+            {isChatRightDocked && onlineRoom && roomChat && (
               <RoomChatToggleButton
                 unreadCount={roomChat.unreadCount}
                 isOpen={roomChat.isOpen}
@@ -313,7 +304,10 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
         }
       />
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-36 pt-2 space-y-5">
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+            <div className="w-full max-w-3xl mx-auto px-3 sm:px-6 pb-6 pt-2 space-y-5">
         {isOnline && connectionInfo && connectionInfo.status !== 'connected' && (
           <ConnectionBanner
             connectionInfo={connectionInfo}
@@ -1077,56 +1071,122 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
             </button>
           ))}
         </div>
-      </main>
+            </div>
+          </main>
 
-      {/* Bottom Sticky Brushed Action Footer */}
-      <div className="fixed inset-x-0 bottom-0 z-20 skeuo-topbar border-x-0 border-b-0 rounded-none px-4 pt-3.5 safe-pb-sticky safe-px-screen">
-        <div className="w-full max-w-3xl mx-auto flex items-center gap-2.5 sm:gap-3">
-          {isOnline && isHumanHost && (
-            <button
-              type="button"
+          {/* Bottom In-Flow Action Footer (auto-resizes with right-docked chat and stays above portrait bottom-docked chat) */}
+          <div
+            className={`shrink-0 skeuo-topbar border-x-0 border-b-0 rounded-none px-4 pt-3 ${
+              isChatBottomDocked ? 'pb-2' : 'safe-pb-sticky'
+            }`}
+          >
+            <div className="w-full max-w-3xl mx-auto flex items-center gap-2.5 sm:gap-3">
+              {isOnline && isHumanHost && (
+                <button
+                  type="button"
+                  disabled={isOnlineDisconnected}
+                  onClick={onOnlineCancelRoom}
+                  className="min-h-[48px] px-4 rounded-2xl skeuo-btn-ivory text-[#8D2418] dark:text-[#FCA5A5] font-bold text-sm cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              )}
+
+              {isOnline ? (
+                <button
+                  type="button"
+                  disabled={!canStartOnline}
+                  onClick={onOnlineStartGame}
+                  className="flex-1 min-h-[50px] px-5 sm:px-6 rounded-[18px] skeuo-btn-emerald font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+                >
+                  <Play className="w-5 h-5 fill-current shrink-0" />
+                  {isOnlineDisconnected
+                    ? 'Reconnecting...'
+                    : onlineRoom!.seats.length < onlineRoom!.capacity
+                      ? `Waiting (${onlineRoom!.seats.length}/${onlineRoom!.capacity})`
+                      : isHumanHost
+                        ? 'Start Game'
+                        : onlineRoom!.aiHostActive
+                          ? 'AI Host Starting...'
+                          : 'Waiting for Host...'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!localValidation?.ok}
+                  onClick={() => {
+                    if (localValidation?.ok) {
+                      onStartLocalGame?.(localValidation.config);
+                    }
+                  }}
+                  className="flex-1 min-h-[50px] px-6 rounded-[18px] skeuo-btn-emerald font-display font-bold text-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+                >
+                  <Play className="w-5 h-5 fill-current" />
+                  Start Game
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Portrait Mobile Online Chat: docked in-flow below footer (collapsed icon at bottom right) */}
+          {isChatBottomDocked && onlineRoom && roomChat && (
+            <RoomChatPanel
+              roomCode={onlineRoom.roomCode}
+              currentPlayerId={onlineRoom.yourPlayerId}
+              messages={roomChat.messages}
+              unreadCount={roomChat.unreadCount}
+              isOpen={roomChat.isOpen}
+              onToggleOpen={roomChat.onToggleOpen}
+              onClose={roomChat.onClose}
+              draft={roomChat.draft}
+              onDraftChange={roomChat.onDraftChange}
+              onSendMessage={roomChat.onSendMessage}
+              onReportMessage={roomChat.onReportMessage}
+              mutedPlayerIds={roomChat.mutedPlayerIds}
+              blockedPlayerIds={roomChat.blockedPlayerIds}
+              reportedMessageIds={roomChat.reportedMessageIds}
+              onToggleMutePlayer={roomChat.onToggleMutePlayer}
+              onToggleBlockPlayer={roomChat.onToggleBlockPlayer}
+              cooldownUntilMs={roomChat.cooldownUntilMs}
+              chatFeedback={roomChat.feedback}
+              onDismissFeedback={roomChat.onDismissFeedback}
               disabled={isOnlineDisconnected}
-              onClick={onOnlineCancelRoom}
-              className="min-h-[52px] px-4 rounded-2xl skeuo-btn-ivory text-[#8D2418] dark:text-[#FCA5A5] font-bold text-sm cursor-pointer shrink-0 disabled:opacity-50"
-            >
-              Cancel
-            </button>
-          )}
-
-          {isOnline ? (
-            <button
-              type="button"
-              disabled={!canStartOnline}
-              onClick={onOnlineStartGame}
-              className="flex-1 min-h-[54px] px-5 sm:px-6 rounded-[18px] skeuo-btn-emerald font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
-            >
-              <Play className="w-5 h-5 fill-current shrink-0" />
-              {isOnlineDisconnected
-                ? 'Reconnecting...'
-                : onlineRoom!.seats.length < onlineRoom!.capacity
-                  ? `Waiting (${onlineRoom!.seats.length}/${onlineRoom!.capacity})`
-                  : isHumanHost
-                    ? 'Start Game'
-                    : onlineRoom!.aiHostActive
-                      ? 'AI Host Starting...'
-                      : 'Waiting for Host...'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={!localValidation?.ok}
-              onClick={() => {
-                if (localValidation?.ok) {
-                  onStartLocalGame?.(localValidation.config);
-                }
-              }}
-              className="flex-1 min-h-[54px] px-6 rounded-[18px] skeuo-btn-emerald font-display font-bold text-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
-            >
-              <Play className="w-5 h-5 fill-current" />
-              Start Game
-            </button>
+              dockMode="bottom"
+              compact={viewport.isCompactLandscape}
+              keyboardOpen={viewport.keyboardOpen}
+            />
           )}
         </div>
+
+        {/* Landscape & Desktop Online Chat: reserves dedicated in-flow space on the right */}
+        {isChatRightDocked && onlineRoom && roomChat && (
+          <RoomChatPanel
+            roomCode={onlineRoom.roomCode}
+            currentPlayerId={onlineRoom.yourPlayerId}
+            messages={roomChat.messages}
+            unreadCount={roomChat.unreadCount}
+            isOpen={roomChat.isOpen}
+            onToggleOpen={roomChat.onToggleOpen}
+            onClose={roomChat.onClose}
+            draft={roomChat.draft}
+            onDraftChange={roomChat.onDraftChange}
+            onSendMessage={roomChat.onSendMessage}
+            onReportMessage={roomChat.onReportMessage}
+            mutedPlayerIds={roomChat.mutedPlayerIds}
+            blockedPlayerIds={roomChat.blockedPlayerIds}
+            reportedMessageIds={roomChat.reportedMessageIds}
+            onToggleMutePlayer={roomChat.onToggleMutePlayer}
+            onToggleBlockPlayer={roomChat.onToggleBlockPlayer}
+            cooldownUntilMs={roomChat.cooldownUntilMs}
+            chatFeedback={roomChat.feedback}
+            onDismissFeedback={roomChat.onDismissFeedback}
+            disabled={isOnlineDisconnected}
+            dockMode="right"
+            rightWidthPx={viewport.dockedChatWidthPx}
+            compact={viewport.isCompactLandscape}
+            keyboardOpen={viewport.keyboardOpen}
+          />
+        )}
       </div>
 
       <MakeHostConfirmModal
@@ -1141,26 +1201,6 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
           }
         }}
       />
-
-      {isOnline && onlineRoom && roomChat && (
-        <RoomChatPanel
-          roomCode={onlineRoom.roomCode}
-          currentPlayerId={onlineRoom.yourPlayerId}
-          messages={roomChat.messages}
-          isOpen={roomChat.isOpen}
-          onClose={roomChat.onClose}
-          onSendMessage={roomChat.onSendMessage}
-          onReportMessage={roomChat.onReportMessage}
-          mutedPlayerIds={roomChat.mutedPlayerIds}
-          blockedPlayerIds={roomChat.blockedPlayerIds}
-          reportedMessageIds={roomChat.reportedMessageIds}
-          onToggleMutePlayer={roomChat.onToggleMutePlayer}
-          onToggleBlockPlayer={roomChat.onToggleBlockPlayer}
-          chatFeedback={roomChat.feedback}
-          onDismissFeedback={roomChat.onDismissFeedback}
-          disabled={isOnlineDisconnected}
-        />
-      )}
     </div>
   );
 };

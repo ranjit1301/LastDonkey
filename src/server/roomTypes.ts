@@ -307,6 +307,7 @@ export type ServerMessage =
       type: 'error';
       message: string;
       code?: string;
+      retryAfterMs?: number;
     }
   | {
       type: 'left_room';

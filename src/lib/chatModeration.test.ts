@@ -1,10 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CHAT_BURST_MAX_MESSAGES,
+  CHAT_BURST_WINDOW_MS,
   CHAT_EMOJI_CHOICES,
   CHAT_MAX_LENGTH,
   CHAT_QUICK_MESSAGES,
   CHAT_REPORT_REASONS,
+  CHAT_SUSTAINED_MAX_MESSAGES,
+  CHAT_SUSTAINED_WINDOW_MS,
+  evaluateChatRateLimit,
   filterChatProfanity,
   normalizeChatReportReason,
   sanitizeAndFilterChatMessage,
@@ -50,6 +55,62 @@ describe('Room chat moderation & validation utilities', () => {
     if (cleaned.ok) {
       assert.equal(cleaned.text, 'Hello table friend!');
     }
+  });
+
+  it('allows 6 messages per rolling 5 seconds and reports exact burst cooldown on the 7th', () => {
+    assert.equal(CHAT_BURST_MAX_MESSAGES, 6);
+    assert.equal(CHAT_BURST_WINDOW_MS, 5_000);
+
+    let history: number[] = [];
+    const base = 1_700_000_000_000;
+
+    // 6 rapid messages inside 1.5s all succeed (natural fast conversation)
+    for (let i = 0; i < 6; i++) {
+      const t = base + i * 250;
+      const res = evaluateChatRateLimit(history, t);
+      assert.equal(res.allowed, true, `Message ${i + 1} should be allowed`);
+      history = [...res.prunedTimestamps, t];
+    }
+
+    // 7th message at base + 1750ms is burst-limited with exact remaining ms (5000 - 1750 = 3250ms -> 4s)
+    const blocked = evaluateChatRateLimit(history, base + 1_750);
+    assert.equal(blocked.allowed, false);
+    if (!blocked.allowed) {
+      assert.equal(blocked.limitKind, 'burst');
+      assert.equal(blocked.retryAfterMs, 3_250);
+      assert.equal(blocked.retryAfterSeconds, 4);
+    }
+
+    // Once oldest message ages past 5,000ms, sending succeeds again
+    const recovered = evaluateChatRateLimit(history, base + 5_001);
+    assert.equal(recovered.allowed, true);
+  });
+
+  it('allows 30 messages per rolling minute and reports exact sustained cooldown on the 31st', () => {
+    assert.equal(CHAT_SUSTAINED_MAX_MESSAGES, 30);
+    assert.equal(CHAT_SUSTAINED_WINDOW_MS, 60_000);
+
+    let history: number[] = [];
+    const base = 1_700_000_100_000;
+
+    // Send 30 messages spaced 1,500ms apart (never hits 6/5s burst since at most 4 in 5s)
+    for (let i = 0; i < 30; i++) {
+      const t = base + i * 1_500;
+      const res = evaluateChatRateLimit(history, t);
+      assert.equal(res.allowed, true, `Sustained message ${i + 1} should be allowed`);
+      history = [...res.prunedTimestamps, t];
+    }
+
+    // 31st message at base + 45_000ms (15_000ms left before oldest drops out of 60s window)
+    const blocked = evaluateChatRateLimit(history, base + 45_000);
+    assert.equal(blocked.allowed, false);
+    assert.equal(blocked.limitKind, 'sustained');
+    assert.equal(blocked.retryAfterMs, 15_000);
+    assert.equal(blocked.retryAfterSeconds, 15);
+
+    // After rolling 60s window expires for oldest entry, sending succeeds again
+    const recovered = evaluateChatRateLimit(history, base + 60_001);
+    assert.equal(recovered.allowed, true);
   });
 
   it('provides required quick messages, safe Unicode emojis, and normalized report reasons', () => {

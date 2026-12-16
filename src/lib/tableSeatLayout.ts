@@ -203,25 +203,29 @@ export interface MobileTableLayoutInput {
 
 export interface MobileTableLayoutSpec {
   isMobile: boolean;
+  /** True on phones/compact devices held in landscape (width > height && height <= 540) */
+  isCompactLandscape: boolean;
   density: MobileTableDensity;
   opponentCount: number;
-  /** True when 4+ opponents are seated on a mobile screen and need compact single-line cards */
+  /** True when 4+ opponents are seated on a mobile or compact landscape screen and need compact cards */
   isDenseMobileOpponents: boolean;
   opponentAvatarSize: TableAvatarSize;
-  /** Responsive container layout: single flat row on mobile for 2-6p; unchanged flex row on sm+ desktop */
+  /** Responsive container layout: single flat row on mobile/landscape for 2-6p; unchanged flex row on sm+ desktop */
   opponentContainerClass: string;
   /** Responsive per-seat sizing class: fills mobile grid columns cleanly; unchanged flex sizing on sm+ desktop */
   opponentCardClass: string;
   playedCardSize: TablePlayedCardSize;
-  /** Optional mobile-only card size cap for PlayerHandTray (undefined on desktop so desktop is 100% unchanged) */
+  /** Optional mobile/landscape card size cap for PlayerHandTray (undefined on tall desktop so desktop is 100% unchanged) */
   handCardSizeOverride?: MobileHandCardSize;
   compactMobileHand: boolean;
 }
 
 /**
  * Shared responsive layout model for the flat Card Table across 2–6 players.
- * - Desktop (>= 640px): returns exact original sizing and classes (zero desktop layout change).
- * - Mobile (< 640px): keeps all opponent seats on one flat horizontal row, keeps played cards on
+ * - Tall Desktop (>= 640px & height > 540px): returns exact original sizing and classes (zero desktop layout change).
+ * - Compact Landscape (width > height & height <= 540px): ultra-compact single-row seats, xs avatars,
+ *   and sm hand cards so 2–6 players and docked right chat fit cleanly without clipping.
+ * - Portrait Mobile (< 640px): keeps all opponent seats on one flat horizontal row, keeps played cards on
  *   one flat horizontal row, and adapts vertical spacing & card heights to available viewport height
  *   so every avatar (including the user's own avatar and Play button) remains visible without scrolling.
  */
@@ -238,6 +242,7 @@ export function computeMobileTableLayout(
   } = input;
 
   const opponentCount = Math.max(1, Math.min(5, totalPlayers - 1));
+  const isCompactLandscape = viewportWidth > viewportHeight && viewportHeight <= 540;
   const isMobile = viewportWidth < 640;
 
   // Desktop (>= 640px): exact legacy layout rules, zero changes
@@ -248,9 +253,40 @@ export function computeMobileTableLayout(
         ? 'sm:flex-1 sm:max-w-[180px] sm:min-w-[98px]'
         : 'sm:flex-1 sm:max-w-[168px] sm:min-w-[116px]';
 
+  if (isCompactLandscape) {
+    const landscapeGridClass =
+      opponentCount === 1
+        ? 'flex items-stretch justify-center gap-2'
+        : opponentCount === 2
+          ? 'grid grid-cols-2 gap-1.5 max-w-[420px] mx-auto'
+          : opponentCount === 3
+            ? 'grid grid-cols-3 gap-1.5'
+            : opponentCount === 4
+              ? 'grid grid-cols-4 gap-1'
+              : 'grid grid-cols-5 gap-1';
+
+    const landscapeSeatClass =
+      opponentCount === 1 ? 'flex-1 max-w-[210px] min-w-[132px]' : 'min-w-0';
+
+    return {
+      isMobile,
+      isCompactLandscape: true,
+      density: 'ultra',
+      opponentCount,
+      isDenseMobileOpponents: opponentCount >= 4,
+      opponentAvatarSize: 'xs',
+      opponentContainerClass: landscapeGridClass,
+      opponentCardClass: landscapeSeatClass,
+      playedCardSize: playedCardsCount >= 5 ? 'xs' : 'sm',
+      handCardSizeOverride: 'sm',
+      compactMobileHand: true,
+    };
+  }
+
   if (!isMobile) {
     return {
       isMobile: false,
+      isCompactLandscape: false,
       density: 'normal',
       opponentCount,
       isDenseMobileOpponents: false,
@@ -320,6 +356,7 @@ export function computeMobileTableLayout(
 
   return {
     isMobile: true,
+    isCompactLandscape: false,
     density,
     opponentCount,
     isDenseMobileOpponents,
@@ -343,8 +380,8 @@ export interface FlatMobileBudgetEstimate {
 
 /**
  * Estimates exact vertical and horizontal pixel geometry of the flat Card Table on mobile
- * so unit tests can mathematically guard against avatar clipping or page scrolling across
- * 2–6 players and 360×640 through 390×844 viewports.
+ * and compact landscape so unit tests can mathematically guard against avatar clipping or
+ * overflow across 2–6 players.
  */
 export function estimateFlatMobileViewportBudget(
   input: MobileTableLayoutInput
@@ -353,7 +390,7 @@ export function estimateFlatMobileViewportBudget(
   const { viewportWidth, viewportHeight, playedCardsCount, handSize, hasMediumAssist = false } =
     input;
 
-  const mainHorizontalPadding = layout.isMobile ? 16 : 48;
+  const mainHorizontalPadding = layout.isMobile || layout.isCompactLandscape ? 16 : 48;
   const usableWidth = viewportWidth - mainHorizontalPadding;
 
   const oppGap = layout.opponentCount >= 4 ? 4 : 6;
@@ -368,11 +405,17 @@ export function estimateFlatMobileViewportBudget(
     playedCardsCount > 0 ? playedCardsCount * playedCardW + (playedCardsCount - 1) * playedGap : 0;
 
   // Vertical budget (px) matching CardTableScreen + PlayerHandTray classes
-  const headerH = layout.density === 'ultra' ? 44 : 48;
-  const mediumBarH = hasMediumAssist ? 34 : 0;
-  const opponentsH = layout.opponentAvatarSize === 'xs' ? 72 : 80;
+  const headerH = layout.isCompactLandscape ? 38 : layout.density === 'ultra' ? 44 : 48;
+  const mediumBarH = hasMediumAssist ? (layout.isCompactLandscape ? 28 : 34) : 0;
+  const opponentsH = layout.isCompactLandscape
+    ? 44
+    : layout.opponentAvatarSize === 'xs'
+      ? 72
+      : 80;
   const playedCardH = layout.playedCardSize === 'xs' ? 64 : 80;
-  const centerFeltH = 26 + 6 + (playedCardH + 18) + 6 + (layout.density === 'ultra' ? 40 : 46);
+  const centerFeltH = layout.isCompactLandscape
+    ? 112
+    : 26 + 6 + (playedCardH + 18) + 6 + (layout.density === 'ultra' ? 40 : 46);
 
   const naturalHandCardH = handSize <= 18 ? 100 : handSize <= 28 ? 90 : 80;
   const effectiveHandCardH =
@@ -382,11 +425,11 @@ export function estimateFlatMobileViewportBudget(
         ? Math.min(naturalHandCardH, 90)
         : naturalHandCardH;
   const suitBarH = handSize >= 13 ? (layout.compactMobileHand ? 32 : 36) : 0;
-  const handTrackPadH = layout.compactMobileHand ? 22 : 24;
-  const handContainerPadH = 12;
-  const footerH = 48; // mt-1 (4px) + 44px min-height Play button & local player avatar
+  const handTrackPadH = layout.isCompactLandscape ? 14 : layout.compactMobileHand ? 22 : 24;
+  const handContainerPadH = layout.isCompactLandscape ? 8 : 12;
+  const footerH = layout.isCompactLandscape ? 40 : 48;
   const handZoneH = handContainerPadH + suitBarH + handTrackPadH + effectiveHandCardH + footerH;
-  const mainVerticalPadAndGaps = layout.density === 'ultra' ? 14 : 18;
+  const mainVerticalPadAndGaps = layout.isCompactLandscape ? 10 : layout.density === 'ultra' ? 14 : 18;
 
   const estimatedTotalHeightPx =
     headerH + mediumBarH + opponentsH + centerFeltH + handZoneH + mainVerticalPadAndGaps;

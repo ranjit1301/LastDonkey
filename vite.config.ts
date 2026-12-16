@@ -69,7 +69,7 @@ export default defineConfig(() => {
           theme_color: '#0C3724',
           background_color: '#0C3724',
           display: 'standalone',
-          orientation: 'portrait',
+          orientation: 'any',
           start_url: '/',
           scope: '/',
           categories: ['games', 'card'],

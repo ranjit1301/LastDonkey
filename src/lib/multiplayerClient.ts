@@ -99,7 +99,7 @@ export interface RoomStateUpdateMeta {
 export interface MultiplayerCallbacks {
   onRoomState: (room: ClientRoomState, meta?: RoomStateUpdateMeta) => void;
   onNotification: (notification: RoomNotification) => void;
-  onError: (message: string, code?: string) => void;
+  onError: (message: string, code?: string, retryAfterMs?: number) => void;
   onLeftRoom: (reason: LeaveRoomReason, message?: string) => void;
   onRoomClosed: (reason: string) => void;
   onSessionExpired: (reason: string) => void;
@@ -869,7 +869,7 @@ export class MultiplayerClient {
             this.callbacks.onSessionExpired(friendly);
             break;
           }
-          this.callbacks.onError(msg.message, msg.code);
+          this.callbacks.onError(msg.message, msg.code, msg.retryAfterMs);
           break;
         case 'room_closed':
           this.clearReconnectAckTimer();

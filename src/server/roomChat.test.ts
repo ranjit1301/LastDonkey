@@ -2,7 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomManager, type RoomEventSink } from './roomManager';
 import { createLastDonkeyDb } from './db';
-import { CHAT_MAX_LENGTH, CHAT_RATE_LIMIT_MAX_MESSAGES } from '../lib/chatModeration';
+import {
+  CHAT_BURST_MAX_MESSAGES,
+  CHAT_MAX_LENGTH,
+  CHAT_SUSTAINED_MAX_MESSAGES,
+} from '../lib/chatModeration';
 
 function createNoopSink(): RoomEventSink {
   return {
@@ -109,13 +113,13 @@ describe('Server-authoritative online room chat & moderation', () => {
     }
   });
 
-  it('enforces server-side rate limiting against chat flooding', () => {
+  it('enforces relaxed 6/5s burst and 30/60s sustained rate limits with exact cooldowns', () => {
     const mgr = new RoomManager(createNoopSink());
     let now = 1_700_000_000_000;
 
     try {
       const room = mgr.createRoom({
-        playerName: 'Spammer',
+        playerName: 'Chatter',
         capacity: 2,
         difficulty: 'medium',
         visibility: 'public',
@@ -123,35 +127,74 @@ describe('Server-authoritative online room chat & moderation', () => {
       assert.equal(room.ok, true);
       if (!room.ok) return;
 
-      // Immediate back-to-back burst within 750ms is blocked
-      const m1 = mgr.sendChatMessage(room.room.roomCode, room.playerId, 'msg 1', { now });
-      assert.equal(m1.ok, true);
-      now += 100;
-      const burst = mgr.sendChatMessage(room.room.roomCode, room.playerId, 'msg 2 too fast', {
-        now,
-      });
-      assert.equal(burst.ok, false);
-      if (!burst.ok) assert.equal(burst.code, 'CHAT_RATE_LIMITED');
-
-      // Send up to window max spaced 900ms apart
-      for (let i = 2; i <= CHAT_RATE_LIMIT_MAX_MESSAGES; i++) {
-        now += 900;
-        const res = mgr.sendChatMessage(room.room.roomCode, room.playerId, `msg ${i}`, { now });
-        assert.equal(res.ok, true, `Expected message ${i} to succeed`);
+      // 1. Burst window: 6 rapid messages within 5s must ALL succeed
+      for (let i = 1; i <= CHAT_BURST_MAX_MESSAGES; i++) {
+        const res = mgr.sendChatMessage(room.room.roomCode, room.playerId, `burst ${i}`, { now });
+        assert.equal(res.ok, true, `Expected burst message ${i} to succeed`);
+        now += 200;
       }
 
-      // Next message within the 10s rolling window is rate-limited
-      now += 900;
-      const overflow = mgr.sendChatMessage(room.room.roomCode, room.playerId, 'overflow', { now });
-      assert.equal(overflow.ok, false);
-      if (!overflow.ok) assert.equal(overflow.code, 'CHAT_RATE_LIMITED');
-
-      // After rolling window expires, sending succeeds again
-      now += 10_500;
-      const recovered = mgr.sendChatMessage(room.room.roomCode, room.playerId, 'recovered', {
+      // 7th message inside the rolling 5s window is rejected with exact retryAfterMs
+      const burstBlocked = mgr.sendChatMessage(room.room.roomCode, room.playerId, 'burst 7', {
         now,
       });
-      assert.equal(recovered.ok, true);
+      assert.equal(burstBlocked.ok, false);
+      if (!burstBlocked.ok) {
+        assert.equal(burstBlocked.code, 'CHAT_RATE_LIMITED');
+        assert.ok(
+          typeof burstBlocked.retryAfterMs === 'number' && burstBlocked.retryAfterMs > 0,
+          'Expected positive retryAfterMs on burst limit'
+        );
+        assert.ok(burstBlocked.error.includes('s'), 'Expected cooldown seconds in error message');
+      }
+
+      // Advance past the 5s burst window and verify sending resumes
+      now += 5_200;
+      const resumed = mgr.sendChatMessage(room.room.roomCode, room.playerId, 'resumed', { now });
+      assert.equal(resumed.ok, true);
+
+      // 2. Sustained window: create fresh room and send 30 messages spaced 1.5s apart (45s total)
+      const room2 = mgr.createRoom({
+        playerName: 'SustainedUser',
+        capacity: 2,
+        difficulty: 'medium',
+        visibility: 'public',
+      });
+      assert.equal(room2.ok, true);
+      if (!room2.ok) return;
+
+      let sustainedNow = 1_700_000_500_000;
+      for (let i = 1; i <= CHAT_SUSTAINED_MAX_MESSAGES; i++) {
+        const res = mgr.sendChatMessage(room2.room.roomCode, room2.playerId, `steady ${i}`, {
+          now: sustainedNow,
+        });
+        assert.equal(res.ok, true, `Expected sustained message ${i} to succeed`);
+        sustainedNow += 1_500;
+      }
+
+      // 31st message within the rolling 60s window is rejected with exact remaining cooldown
+      const sustainedBlocked = mgr.sendChatMessage(
+        room2.room.roomCode,
+        room2.playerId,
+        'steady 31',
+        { now: sustainedNow }
+      );
+      assert.equal(sustainedBlocked.ok, false);
+      if (!sustainedBlocked.ok) {
+        assert.equal(sustainedBlocked.code, 'CHAT_RATE_LIMITED');
+        assert.equal(sustainedBlocked.retryAfterMs, 15_000);
+        assert.ok(sustainedBlocked.error.includes('15s'));
+      }
+
+      // After remaining 15s passes, sending succeeds again
+      sustainedNow += 15_050;
+      const sustainedRecovered = mgr.sendChatMessage(
+        room2.room.roomCode,
+        room2.playerId,
+        'recovered after minute',
+        { now: sustainedNow }
+      );
+      assert.equal(sustainedRecovered.ok, true);
     } finally {
       mgr.disposeAll();
     }

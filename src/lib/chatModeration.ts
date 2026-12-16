@@ -8,11 +8,74 @@
 
 export const CHAT_MAX_LENGTH = 200;
 export const CHAT_MAX_HISTORY = 80;
-export const CHAT_RATE_LIMIT_WINDOW_MS = 10_000;
-export const CHAT_RATE_LIMIT_MAX_MESSAGES = 5;
-export const CHAT_MIN_INTERVAL_MS = 750;
+/** Rolling burst limit: 6 messages per 5 seconds */
+export const CHAT_BURST_WINDOW_MS = 5_000;
+export const CHAT_BURST_MAX_MESSAGES = 6;
+/** Rolling sustained limit: 30 messages per 60 seconds */
+export const CHAT_SUSTAINED_WINDOW_MS = 60_000;
+export const CHAT_SUSTAINED_MAX_MESSAGES = 30;
 export const CHAT_REPORT_RETENTION_DAYS = 30;
 export const CHAT_REPORT_RETENTION_MS = CHAT_REPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+export type ChatRateLimitResult =
+  | {
+      allowed: true;
+      prunedTimestamps: number[];
+    }
+  | {
+      allowed: false;
+      retryAfterMs: number;
+      retryAfterSeconds: number;
+      limitKind: 'burst' | 'sustained';
+      error: string;
+    };
+
+/**
+ * Evaluates dual rolling-window chat spam protection:
+ * - Up to 6 messages per rolling 5 seconds (burst)
+ * - Up to 30 messages per rolling 60 seconds (sustained)
+ * Returns the exact remaining cooldown in milliseconds when restricted.
+ */
+export function evaluateChatRateLimit(
+  previousTimestamps: readonly number[],
+  now: number
+): ChatRateLimitResult {
+  const recentMinute = previousTimestamps
+    .filter((ts) => Number.isFinite(ts) && now - ts < CHAT_SUSTAINED_WINDOW_MS && ts <= now)
+    .sort((a, b) => a - b);
+
+  const recentBurst = recentMinute.filter((ts) => now - ts < CHAT_BURST_WINDOW_MS);
+
+  const burstExceeded = recentBurst.length >= CHAT_BURST_MAX_MESSAGES;
+  const sustainedExceeded = recentMinute.length >= CHAT_SUSTAINED_MAX_MESSAGES;
+
+  if (!burstExceeded && !sustainedExceeded) {
+    return {
+      allowed: true,
+      prunedTimestamps: recentMinute,
+    };
+  }
+
+  const burstWaitMs = burstExceeded
+    ? Math.max(100, CHAT_BURST_WINDOW_MS - (now - recentBurst[0]))
+    : 0;
+  const sustainedWaitMs = sustainedExceeded
+    ? Math.max(100, CHAT_SUSTAINED_WINDOW_MS - (now - recentMinute[0]))
+    : 0;
+
+  const limitKind: 'burst' | 'sustained' =
+    sustainedWaitMs >= burstWaitMs && sustainedExceeded ? 'sustained' : 'burst';
+  const retryAfterMs = Math.max(burstWaitMs, sustainedWaitMs, 100);
+  const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+
+  return {
+    allowed: false,
+    retryAfterMs,
+    retryAfterSeconds,
+    limitKind,
+    error: `You're sending messages too fast. Try again in ${retryAfterSeconds}s.`,
+  };
+}
 
 export const CHAT_QUICK_MESSAGES = [
   'Good Game',

@@ -3407,6 +3407,61 @@ html.ld-boot-emerald body {
   animation: countdownRedUrgentPulse 0.9s ease-in-out infinite;
 }
 
+/* ============================================================================
+   PORTRAIT & LANDSCAPE RESPONSIVE ADAPTATIONS (ALL SCREENS)
+   Adapts compact landscape viewports (rotated phones/tablets, max-height: 560px)
+   without altering the approved portrait mobile or desktop layouts.
+   ============================================================================ */
+
+@media (orientation: landscape) and (max-height: 560px) {
+  /* Uniform top bars stay crisp and preserve theme accents in short landscape height */
+  .skeuo-topbar-active {
+    min-height: 48px !important;
+    padding-top: 0.375rem !important;
+    padding-bottom: 0.375rem !important;
+  }
+
+  /* Compact gameplay table header rail in mobile landscape */
+  [data-testid="card-table-viewport"] > header.walnut-rail {
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
+  }
+
+  /* Ensure safe-area horizontal gutters honor left/right display cutouts in landscape */
+  .safe-px-screen {
+    padding-left: max(env(safe-area-inset-left, 0px), 0.35rem);
+    padding-right: max(env(safe-area-inset-right, 0px), 0.35rem);
+  }
+
+  /* Modals fit comfortably without clipping on short landscape viewports */
+  .safe-modal-backdrop {
+    padding-top: max(env(safe-area-inset-top, 0px), 0.5rem);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.5rem);
+    align-items: center;
+  }
+
+  /* Foxy tutorial felt table compresses gracefully in landscape */
+  [data-testid="foxy-tutorial-screen"] .skeuo-table-well {
+    min-height: 150px !important;
+    padding-top: 0.75rem !important;
+    padding-bottom: 0.75rem !important;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 600px) {
+  /* Home screen transitions cleanly into a side-by-side 2-column split on rotated phones */
+  .lobby-split-grid {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 2.45fr);
+    gap: 1.25rem;
+    align-items: center;
+  }
+
+  .card-friends,
+  .card-join-code {
+    min-height: 128px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -3416,4 +3471,5 @@ html.ld-boot-emerald body {
     transition-duration: 0.01ms !important;
   }
 }
+
 
