@@ -1,0 +1,22 @@
+name: Last Donkey Server Health Check
+
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check Last Donkey availability
+        run: |
+          curl --fail --silent --show-error \
+            --max-time 120 \
+            --output /dev/null \
+            --write-out 'HTTP %{http_code} | Response: %{time_total}s\n' \
+            https://lastdonkey.onrender.com
