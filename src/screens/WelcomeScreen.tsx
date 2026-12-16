@@ -1,12 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
   BarChart3,
   BookOpen,
   Bot,
-  Check,
   ChevronRight,
-  Clock,
   Crown,
   ExternalLink,
   Gift,
@@ -17,13 +14,10 @@ import {
   Menu,
   Palette,
   Play,
-  Plus,
-  RefreshCw,
   RotateCcw,
   Settings,
   ShoppingBag,
   Trophy,
-  User,
   Users,
   X,
 } from 'lucide-react';
@@ -43,7 +37,6 @@ import {
   sanitizeRoomCode,
 } from '../components/HomeLobbyArt';
 import { SkeuoPanel } from '../components/SkeuoUI';
-import { DIFFICULTY_META } from '../engine';
 import { getBotAvatarById } from '../lib/botAvatars';
 import {
   partitionHomeNavItems,
@@ -62,6 +55,7 @@ interface WelcomeScreenProps {
   onSavePlayerName: (name: string) => void;
   onCommitPlayerName?: (name: string) => void;
   onSaveAvatarId: (avatarId: string) => void;
+  onOpenPublicRooms: (playerName: string, avatarId?: string) => void;
   onOpenCreateRoom: (playerName: string, avatarId?: string, visibility?: RoomVisibility) => void;
   onOpenPractice: (playerName: string, avatarId?: string) => void;
   onOpenPassAndPlay: (playerName: string, avatarId?: string) => void;
@@ -115,6 +109,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onSavePlayerName,
   onCommitPlayerName,
   onSaveAvatarId,
+  onOpenPublicRooms,
   onOpenCreateRoom,
   onOpenPractice,
   onOpenPassAndPlay,
@@ -141,18 +136,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const [selectedAvatarId, setSelectedAvatarId] = useState(initialAvatarId);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
-  const [publicBrowserOpen, setPublicBrowserOpen] = useState(false);
   const [roomCode, setRoomCode] = useState(incomingInvite?.roomCode ?? '');
   const [joinError, setJoinError] = useState<string | null>(null);
   const [inviteInfo, setInviteInfo] = useState<string | null>(null);
   const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
-  const [loadingRooms, setLoadingRooms] = useState(true);
   const [hasLoadedRooms, setHasLoadedRooms] = useState(false);
   const [roomsError, setRoomsError] = useState<string | null>(null);
-  const [publicJoinError, setPublicJoinError] = useState<string | null>(null);
-  const [joiningRoomCode, setJoiningRoomCode] = useState<string | null>(null);
-  const [capacityFilter, setCapacityFilter] = useState<number | 'all'>('all');
-  const [openOnlyFilter, setOpenOnlyFilter] = useState(false);
   const [confirmLeaveRejoin, setConfirmLeaveRejoin] = useState(false);
 
   const selectedAvatarProfile = getBotAvatarById(selectedAvatarId);
@@ -176,12 +165,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   }, [name, onCommitPlayerName]);
 
   useEffect(() => {
-    if (!menuOpen && !profileEditorOpen && !publicBrowserOpen) return;
+    if (!menuOpen && !profileEditorOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (menuOpen) setMenuOpen(false);
         if (profileEditorOpen) closeProfileEditor();
-        if (publicBrowserOpen) setPublicBrowserOpen(false);
       }
     };
     const onPointerDown = (e: MouseEvent) => {
@@ -199,7 +187,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onPointerDown);
     };
-  }, [menuOpen, profileEditorOpen, publicBrowserOpen, closeProfileEditor]);
+  }, [menuOpen, profileEditorOpen, closeProfileEditor]);
 
   const handleSelectAvatar = (nextAvatarId: string) => {
     setSelectedAvatarId(nextAvatarId);
@@ -237,11 +225,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const loadPublic = useCallback(async (options: { force?: boolean } = {}) => {
     if (inFlightRef.current && !options.force) return;
     inFlightRef.current = true;
-    setLoadingRooms(true);
     const result = await fetchPublicRoomsResult();
     inFlightRef.current = false;
     if (!mountedRef.current) return;
-    setLoadingRooms(false);
     setHasLoadedRooms(true);
     if (result.ok) {
       setPublicRooms(result.rooms);
@@ -300,7 +286,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       return;
     }
     setJoinError(null);
-    setPublicJoinError(null);
     onDismissError?.();
 
     const tokenToUse =
@@ -323,40 +308,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     });
   };
 
-  const handleJoinPublicRoom = async (room: PublicRoomSummary) => {
-    if (!room.joinable || joiningRoomCode) return;
-    setPublicJoinError(null);
-    onDismissError?.();
-    setJoiningRoomCode(room.roomCode);
-
-    const check = await validateRoomInvite(room.roomCode);
-    if (!mountedRef.current) return;
-    setJoiningRoomCode(null);
-
-    if (!check.ok) {
-      setPublicJoinError(
-        `${room.tableName} (${room.roomCode}) is no longer available: ${check.error}`
-      );
-      loadPublic({ force: true });
-      return;
-    }
-
-    setPublicBrowserOpen(false);
-    onClearIncomingInvite();
-    onJoinOnlineRoom({
-      roomCode: room.roomCode,
-      playerName: safeName(),
-      avatarId: chosenAvatarOrUndefined,
-    });
-  };
-
   const openJoinableCount = publicRooms.filter((r) => r.joinable).length;
   const liveSeatedPlayers = publicRooms.reduce((sum, room) => sum + (room.playerCount || 0), 0);
-  const filteredPublicRooms = publicRooms.filter((r) => {
-    if (capacityFilter !== 'all' && r.capacity !== capacityFilter) return false;
-    if (openOnlyFilter && !r.joinable) return false;
-    return true;
-  });
 
   const liveLobbyStatusText =
     liveSeatedPlayers > 0
@@ -814,14 +767,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             data-testid="home-action-cards"
             className="w-full max-w-xl mx-auto min-[920px]:max-w-none flex flex-col gap-3.5 sm:gap-4 overflow-visible"
           >
-            {/* Card 1: Play Online (Full-Width Primary Hero Card — Opens Public Tables Browser) */}
+            {/* Card 1: Play Online (Full-Width Primary Hero Card — Opens Standalone Public Rooms Screen) */}
             <button
               type="button"
               data-testid="home-play-online-btn"
-              onClick={() => {
-                setPublicBrowserOpen(true);
-                void loadPublic({ force: true });
-              }}
+              onClick={() => onOpenPublicRooms(safeName(), chosenAvatarOrUndefined)}
               className="group relative overflow-visible w-full min-h-[120px] sm:min-h-[144px] px-4 sm:px-6 py-4 sm:py-5 lobby-card-online midnight-play-online lobby-card-hover text-left flex items-center justify-between gap-3 cursor-pointer"
             >
               <CardCornerRivets />
@@ -1033,319 +983,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </section>
         </div>
       </main>
-
-      {/* Public Tables Browser Modal (Opened by clicking "Play Online") */}
-      {publicBrowserOpen && (
-        <div
-          id="public-rooms-section"
-          data-testid="public-rooms-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="public-rooms-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1610]/55 dark:bg-[#050811]/78 backdrop-blur-[3px] safe-modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setPublicBrowserOpen(false);
-          }}
-        >
-          <SkeuoPanel
-            screws
-            data-testid="public-rooms-panel"
-            className="w-full max-w-2xl max-h-[88dvh] flex flex-col px-5 sm:px-6 py-5 shadow-[0_22px_50px_rgba(30,22,14,0.34)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.82)]"
-          >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between gap-2.5 shrink-0">
-              <h2
-                id="public-rooms-modal-title"
-                className="font-display text-lg sm:text-xl font-bold text-[#145A38] dark:text-[#FFFFFF] flex items-center gap-2 flex-wrap leading-tight"
-              >
-                <Globe className="w-5 h-5 text-[#145A38] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
-                <span>Public Rooms</span>
-                {hasLoadedRooms && !roomsError && (
-                  <span className="text-xs font-sans font-bold text-[#145A38] dark:text-[#4ADE80] tabular-nums">
-                    ({openJoinableCount} open)
-                  </span>
-                )}
-              </h2>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => loadPublic({ force: true })}
-                  disabled={loadingRooms}
-                  aria-label="Refresh public rooms"
-                  className="skeuo-btn-silver min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer disabled:opacity-60 shrink-0"
-                >
-                  <RefreshCw className={`w-4 h-4 ${loadingRooms ? 'animate-spin' : ''}`} />
-                </button>
-                <button
-                  type="button"
-                  data-testid="close-public-rooms-btn"
-                  onClick={() => setPublicBrowserOpen(false)}
-                  aria-label="Close public rooms browser"
-                  className="skeuo-btn-silver min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            {/* Prominent + Create Public Room CTA */}
-            <div className="mt-3.5 shrink-0">
-              <button
-                type="button"
-                data-testid="create-public-room-btn"
-                onClick={() => {
-                  setPublicBrowserOpen(false);
-                  onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public');
-                }}
-                className="w-full min-h-[46px] px-4 py-2 rounded-2xl skeuo-btn-emerald midnight-action-orange font-display font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.75] shrink-0" aria-hidden="true" />
-                <span>Create Public Room</span>
-              </button>
-            </div>
-
-            {/* Capacity & Status Filters */}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div
-                role="group"
-                aria-label="Filter public rooms by player count"
-                className="skeuo-segment-track p-1 rounded-xl inline-flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar max-w-full"
-              >
-                {(['all', 2, 3, 4, 5, 6] as const).map((cap) => {
-                  const active = capacityFilter === cap;
-                  return (
-                    <button
-                      key={cap}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setCapacityFilter(cap)}
-                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
-                        active
-                          ? 'skeuo-option-selected'
-                          : 'text-[#5C4D3E] dark:text-[#94A3B8] hover:text-[#2B2118] dark:hover:text-[#FFFFFF]'
-                      }`}
-                    >
-                      {active && <Check className="w-3 h-3 stroke-[3] shrink-0" aria-hidden="true" />}
-                      <span>{cap === 'all' ? 'All' : `${cap}P`}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setOpenOnlyFilter((prev) => !prev)}
-                aria-pressed={openOnlyFilter}
-                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-                  openOnlyFilter
-                    ? 'skeuo-option-selected'
-                    : 'skeuo-btn-ivory text-[#3C3126] dark:text-[#CBD5E1]'
-                }`}
-              >
-                {openOnlyFilter && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
-                <span>{openOnlyFilter ? 'Open Seats Only' : 'All Status'}</span>
-              </button>
-            </div>
-
-            {publicJoinError && (
-              <div
-                role="alert"
-                className="mt-2.5 rounded-2xl bg-[#FFF0EC] dark:bg-[#3A1916] border border-[#DC8F80] dark:border-[#993B32] px-3.5 py-2.5 text-xs text-[#8E2014] dark:text-[#FCA5A5] flex items-center justify-between gap-2 shrink-0"
-              >
-                <span>{publicJoinError}</span>
-                <button
-                  type="button"
-                  onClick={() => setPublicJoinError(null)}
-                  className="font-bold underline shrink-0 cursor-pointer"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            {/* Scrollable Public Room List */}
-            <div className="mt-3 flex-1 min-h-0 flex flex-col">
-              {!hasLoadedRooms && loadingRooms ? (
-                <div className="rounded-2xl skeuo-card-inset px-4 py-8 text-center flex-1 flex flex-col items-center justify-center">
-                  <RefreshCw className="w-5 h-5 text-[#145A38] dark:text-[#4ADE80] animate-spin mx-auto" />
-                  <p className="mt-2 text-sm font-semibold text-[#3C3126] dark:text-[#CBD5E1]">
-                    Loading public rooms...
-                  </p>
-                </div>
-              ) : roomsError ? (
-                <div
-                  role="alert"
-                  className="rounded-2xl bg-[#FFF0EC] dark:bg-[#3A1916] border border-[#DC8F80] dark:border-[#993B32] px-4 py-6 text-center space-y-2 flex-1 flex flex-col items-center justify-center"
-                >
-                  <AlertCircle className="w-5 h-5 text-[#B4281B] dark:text-[#FCA5A5] mx-auto" />
-                  <p className="text-sm font-semibold text-[#8E2014] dark:text-[#FCA5A5]">{roomsError}</p>
-                  <button
-                    type="button"
-                    onClick={() => loadPublic({ force: true })}
-                    className="min-h-[38px] px-4 py-1.5 rounded-xl skeuo-btn-emerald text-xs font-bold cursor-pointer"
-                  >
-                    Try Again
-                  </button>
-                </div>
-              ) : filteredPublicRooms.length === 0 ? (
-                <div className="rounded-2xl skeuo-card-inset border-dashed px-4 py-6 text-center space-y-1.5 flex-1 flex flex-col items-center justify-center">
-                  {publicRooms.length === 0 && !loadingRooms && !roomsError && (
-                    <img
-                      src="/assets/mascot-public-rooms-donkey.png"
-                      alt="Cheerful Last Donkey mascot enjoying coffee with playing cards"
-                      data-testid="public-rooms-empty-mascot"
-                      className="h-[96px] sm:h-[118px] w-auto mx-auto mb-1 object-contain select-none drop-shadow-[0_6px_12px_rgba(48,34,18,0.16)] dark:drop-shadow-[0_8px_18px_rgba(0,0,0,0.62)]"
-                      draggable={false}
-                    />
-                  )}
-                  <p className="text-sm font-bold text-[#2B2118] dark:text-[#FFFFFF]">
-                    {publicRooms.length === 0
-                      ? 'No public rooms right now'
-                      : 'No public rooms match this filter'}
-                  </p>
-                  <p className="text-xs text-[#5C4D3E] dark:text-[#94A3B8] leading-relaxed">
-                    {publicRooms.length === 0 ? (
-                      <>
-                        Tap <strong className="dark:text-[#FFFFFF]">+ Create Public Room</strong>{' '}
-                        above to host a public table.
-                      </>
-                    ) : (
-                      'Reset your filters to view other public rooms.'
-                    )}
-                  </p>
-                  {publicRooms.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCapacityFilter('all');
-                        setOpenOnlyFilter(false);
-                      }}
-                      className="mt-1 min-h-[36px] px-3.5 py-1 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#2B2118] dark:text-[#EDF2F9] cursor-pointer"
-                    >
-                      Show All Public Rooms
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div
-                  data-testid="public-rooms-list"
-                  className="space-y-2.5 flex-1 min-h-0 max-h-[54dvh] overflow-y-auto overscroll-contain pr-1 -mr-1 hand-scrollbar"
-                >
-                  {filteredPublicRooms.map((room) => {
-                    const isJoiningThis = joiningRoomCode === room.roomCode;
-                    const statusLabel =
-                      room.status === 'playing'
-                        ? 'In Progress'
-                        : room.isFull
-                          ? 'Full'
-                          : 'Waiting';
-                    const statusColorClass =
-                      room.status === 'playing'
-                        ? 'text-[#7C4E07] bg-[#FFF4DC] border-[#DFC075] dark:text-[#FCD34D] dark:bg-[#342812] dark:border-[#7B5D1F]'
-                        : room.isFull
-                          ? 'text-[#6E6051] bg-[#EAE0CE] border-[#CFC3AE] dark:text-[#9AA7BD] dark:bg-[#1E2534] dark:border-[#344056]'
-                          : 'text-[#154A2C] bg-[#ECF8F0] border-[#8EC8A3] dark:text-[#86EFAC] dark:bg-[#133322] dark:border-[#2A7C4F]';
-                    const timerLabel =
-                      room.turnTimerSeconds === 0 ? 'Timer Off' : `${room.turnTimerSeconds}s timer`;
-
-                    return (
-                      <div
-                        key={room.roomCode}
-                        className="rounded-2xl skeuo-card-inset p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-sm sm:text-base text-[#2B2118] dark:text-[#FFFFFF] truncate max-w-full">
-                              {room.tableName}
-                            </span>
-                            <span className="font-mono text-xs text-[#145A38] dark:text-[#4ADE80] font-bold shrink-0">
-                              {room.roomCode}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-md border text-[11px] font-bold shrink-0 ${statusColorClass}`}
-                            >
-                              {statusLabel}
-                            </span>
-                            {room.isRankedEligible ? (
-                              <span
-                                data-testid="public-room-ranked-badge"
-                                title={room.rankedStatusReason || 'Eligible for competitive leaderboard points'}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold shrink-0 text-[#7A5106] bg-[#FFF5D6] border-[#DFB958] dark:text-[#FCD34D] dark:bg-[#33240C] dark:border-[#A1741E]"
-                              >
-                                <Trophy className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                Ranked
-                              </span>
-                            ) : (
-                              <span
-                                data-testid="public-room-unranked-badge"
-                                title={
-                                  room.rankedStatusReason ||
-                                  'Unranked table — requires 2+ verified players and no bots'
-                                }
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 text-[#6A5D4F] bg-[#EFE8DA] border-[#D3C6B2] dark:text-[#94A3B8] dark:bg-[#1B2230] dark:border-[#303B50]"
-                              >
-                                Unranked
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5C4D3E] dark:text-[#94A3B8] tabular-nums">
-                            <span className="inline-flex items-center gap-1">
-                              {room.aiHostActive ? (
-                                <Bot className="w-3.5 h-3.5 text-[#145A38] dark:text-[#4ADE80] shrink-0" />
-                              ) : (
-                                <User className="w-3.5 h-3.5 text-[#6E6051] dark:text-[#8E9CB4] shrink-0" />
-                              )}
-                              <span className="truncate max-w-[140px]">Host: {room.hostName}</span>
-                            </span>
-                            <span aria-hidden="true" className="text-[#B8AA95] dark:text-[#475569]">
-                              ·
-                            </span>
-                            <span>
-                              {room.playerCount}/{room.capacity} seated
-                              {room.joinable
-                                ? ` (${room.availableSeats} ${room.availableSeats === 1 ? 'seat' : 'seats'} open)`
-                                : ''}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#6E6051] dark:text-[#8A98B0] tabular-nums">
-                            <span className="inline-flex items-center gap-1 font-semibold">
-                              <Clock className="w-3 h-3 text-[#145A38] dark:text-[#4ADE80]" />
-                              {timerLabel}
-                            </span>
-                            <span aria-hidden="true" className="text-[#B8AA95] dark:text-[#475569]">
-                              ·
-                            </span>
-                            <span className="font-semibold">
-                              {DIFFICULTY_META[room.difficulty ?? 'easy'].shortTag}
-                            </span>
-                          </div>
-                        </div>
-
-                        {room.joinable ? (
-                          <button
-                            type="button"
-                            disabled={Boolean(joiningRoomCode)}
-                            onClick={() => handleJoinPublicRoom(room)}
-                            className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-xl skeuo-btn-emerald text-xs font-bold cursor-pointer disabled:opacity-60 disabled:cursor-wait whitespace-nowrap shrink-0"
-                          >
-                            {isJoiningThis ? 'Joining...' : 'Join'}
-                          </button>
-                        ) : (
-                          <span className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl skeuo-recessed text-[#6E6051] dark:text-[#8E9CB4] text-xs font-semibold whitespace-nowrap shrink-0">
-                            {room.status === 'playing' ? 'In Progress' : 'Room Full'}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </SkeuoPanel>
-        </div>
-      )}
 
       {/* Player Name & Avatar Editor Modal (fallback if onOpenProfile not supplied) */}
       {profileEditorOpen && (

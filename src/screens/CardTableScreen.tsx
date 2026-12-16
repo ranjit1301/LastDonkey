@@ -28,6 +28,7 @@ import {
   type DifficultyMode,
   type GameState,
 } from '../engine';
+import { ActivePlayerCountdownBorder } from '../components/ActivePlayerCountdownBorder';
 import { PlayerAvatar } from '../components/BotAvatar';
 import { ConfettiBurst } from '../components/CelebrationEffects';
 import { ConnectionBanner } from '../components/ConnectionBanner';
@@ -41,6 +42,11 @@ import { PlayerHandTray } from '../components/PlayerHandTray';
 import { PlayingCard } from '../components/PlayingCard';
 import { AnalogCountdownTimer } from '../components/SkeuoUI';
 import { TrickOutcomeNotification } from '../components/TrickOutcomeNotification';
+import { playCountdownRedTickSound } from '../lib/audio';
+import {
+  computeCountdownSnapshot,
+  shouldPlayRedCountdownTick,
+} from '../lib/turnCountdown';
 import {
   CALM_FACIAL_STATE,
   derivePlayerExpressionStates,
@@ -52,6 +58,10 @@ import {
   EmojiReactionBubble,
   TableEmojiPickerButton,
 } from '../components/TableEmojiBar';
+import {
+  RoomChatPanel,
+  RoomChatToggleButton,
+} from '../components/RoomChatPanel';
 import { VoiceChatControls } from '../components/VoiceChatControls';
 import type { TableEmojiId } from '../lib/tableEmojis';
 import type { VoiceClientSnapshot, VoiceInputMode } from '../lib/voiceChatClient';
@@ -97,6 +107,7 @@ import type {
   ClientGameStateView,
   ClientPlayerView,
   ClientRoomState,
+  RoomChatMessage,
   TableEmojiEvent,
   VoiceParticipantState,
 } from '../server/roomTypes';
@@ -172,6 +183,22 @@ interface CardTableScreenProps {
   onVoicePttChange?: (pressed: boolean) => void;
   onToggleVoicePeerMuted?: (peerId: string) => void;
   onDismissVoiceError?: () => void;
+  roomChat?: {
+    messages: RoomChatMessage[];
+    unreadCount: number;
+    isOpen: boolean;
+    onToggleOpen: () => void;
+    onClose: () => void;
+    onSendMessage: (text: string, quickMessage?: boolean) => void;
+    onReportMessage: (messageId: string, reason: string) => void;
+    mutedPlayerIds: ReadonlySet<string>;
+    blockedPlayerIds: ReadonlySet<string>;
+    reportedMessageIds: ReadonlySet<string>;
+    onToggleMutePlayer: (playerId: string, playerName: string) => void;
+    onToggleBlockPlayer: (playerId: string, playerName: string) => void;
+    feedback?: { kind: 'error' | 'success'; text: string } | null;
+    onDismissFeedback?: () => void;
+  };
 }
 
 export const CardTableScreen: React.FC<CardTableScreenProps> = ({
@@ -214,6 +241,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   onVoicePttChange,
   onToggleVoicePeerMuted,
   onDismissVoiceError,
+  roomChat,
 }) => {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [revealedPlayerId, setRevealedPlayerId] = useState<string | null>(null);
@@ -1127,6 +1155,82 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     ? onlineRoom?.turnTimerSeconds || DEFAULT_TURN_TIMER_SECONDS
     : settings.turnTimerSeconds || DEFAULT_TURN_TIMER_SECONDS;
 
+  const configuredTurnTimerSeconds = isOnline
+    ? onlineRoom?.turnTimerSeconds ?? DEFAULT_TURN_TIMER_SECONDS
+    : settings.turnTimerSeconds;
+
+  const activeTurnDeadlineAt = isOnline
+    ? onlineRoom?.turnDeadlineAt ?? null
+    : localTimerState.deadlineAt;
+
+  const isCountdownPaused =
+    gameState.phase !== 'playing' ||
+    needsPrivacyCurtain ||
+    (activeFailedSnapshot !== null && failedVisualStage !== 'idle') ||
+    (isOnline && connectionInfo.status !== 'connected');
+
+  const redTickTurnKey = `${gameState.currentTrick.trickNumber}:${gameState.currentTurnPlayerId ?? 'none'}:${activeTurnDeadlineAt ?? 'untimed'}`;
+  const lastRedTickRef = useRef<{ turnKey: string; second: number | null }>({
+    turnKey: '',
+    second: null,
+  });
+
+  // Reset red-tick dedupe tracker whenever the turn changes or stops being actionable
+  useEffect(() => {
+    lastRedTickRef.current = { turnKey: redTickTurnKey, second: null };
+  }, [redTickTurnKey, turnState.canActNow, settings.soundEnabled, isCountdownPaused]);
+
+  // Subtle 1Hz ticking cue ONLY during the local player's own actionable turn in the final 20% red phase
+  useEffect(() => {
+    if (
+      !turnState.canActNow ||
+      !settings.soundEnabled ||
+      configuredTurnTimerSeconds <= 0 ||
+      activeTurnDeadlineAt === null ||
+      isCountdownPaused
+    ) {
+      return;
+    }
+
+    const evaluateRedTick = () => {
+      const snap = computeCountdownSnapshot({
+        totalSeconds: configuredTurnTimerSeconds,
+        deadlineAt: activeTurnDeadlineAt,
+        nowMs: Date.now(),
+        isTimerEnabled: configuredTurnTimerSeconds > 0,
+      });
+
+      const lastSecond =
+        lastRedTickRef.current.turnKey === redTickTurnKey ? lastRedTickRef.current.second : null;
+
+      if (
+        shouldPlayRedCountdownTick({
+          isLocalActionableTurn: turnState.canActNow,
+          soundEnabled: settings.soundEnabled,
+          isTimed: snap.isTimed,
+          isPaused: isCountdownPaused,
+          phase: snap.phase,
+          remainingSeconds: snap.remainingSeconds,
+          lastTickedSecond: lastSecond,
+        })
+      ) {
+        lastRedTickRef.current = { turnKey: redTickTurnKey, second: snap.remainingSeconds };
+        playCountdownRedTickSound(true);
+      }
+    };
+
+    evaluateRedTick();
+    const intervalId = window.setInterval(evaluateRedTick, 120);
+    return () => window.clearInterval(intervalId);
+  }, [
+    turnState.canActNow,
+    settings.soundEnabled,
+    configuredTurnTimerSeconds,
+    activeTurnDeadlineAt,
+    isCountdownPaused,
+    redTickTurnKey,
+  ]);
+
   return (
     <div
       data-testid="card-table-viewport"
@@ -1229,6 +1333,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               onSendEmoji={onSendEmoji}
               cooldownUntilMs={emojiCooldownUntilMs}
               disabled={isOnline && connectionInfo.status !== 'connected'}
+            />
+          )}
+
+          {isOnline && onlineRoom && roomChat && (
+            <RoomChatToggleButton
+              unreadCount={roomChat.unreadCount}
+              isOpen={roomChat.isOpen}
+              onToggle={roomChat.onToggleOpen}
+              compact
             />
           )}
 
@@ -1392,6 +1505,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                   : 'skeuo-panel'
                     }`}
                   >
+                    <ActivePlayerCountdownBorder
+                      active={isTurn}
+                      totalSeconds={configuredTurnTimerSeconds}
+                      deadlineAt={opp.type === 'human' ? activeTurnDeadlineAt : null}
+                      paused={isCountdownPaused || isCutterHighlight || isCollectorHighlight}
+                      borderRadius={16}
+                      strokeWidth={3.5}
+                      testId={`opponent-countdown-border-${opp.id}`}
+                    />
                     <AnimatePresence>
                       {oppEmojiReaction && (
                         <EmojiReactionBubble
@@ -1848,7 +1970,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   <div
                     data-active-turn={turnState.canActNow ? 'true' : 'false'}
                     data-trick-role={localTrickRole ?? 'none'}
-                    className={`rounded-[20px] sm:rounded-[24px] border px-2 sm:px-3 pt-1 pb-1.5 sm:pt-1.5 sm:pb-2 transition-all ${
+                    className={`relative rounded-[20px] sm:rounded-[24px] border px-2 sm:px-3 pt-1 pb-1.5 sm:pt-1.5 sm:pb-2 transition-all ${
                       isLocalCutterHighlight
                         ? 'cutter-tile-glow'
                         : isLocalCollectorHighlight
@@ -1858,6 +1980,22 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                             : 'skeuo-panel'
                     }`}
                   >
+                    <ActivePlayerCountdownBorder
+                      active={
+                        gameState.phase === 'playing' &&
+                        gameState.currentTurnPlayerId === perspectivePlayer.id
+                      }
+                      totalSeconds={configuredTurnTimerSeconds}
+                      deadlineAt={activeTurnDeadlineAt}
+                      paused={
+                        isCountdownPaused ||
+                        isLocalCutterHighlight ||
+                        isLocalCollectorHighlight
+                      }
+                      borderRadius={22}
+                      strokeWidth={3.5}
+                      testId="local-player-countdown-border"
+                    />
                     {ruleNotice && (
                       <p
                         role="alert"
@@ -2186,6 +2324,27 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
       {/* Lightweight Safe-Finish Celebration Confetti */}
       <ConfettiBurst active={Boolean(animationsActive && celebrationLabel)} label={celebrationLabel} />
+
+      {/* Online Multiplayer Collapsible Room Text Chat (strictly disabled offline) */}
+      {isOnline && onlineRoom && roomChat && (
+        <RoomChatPanel
+          roomCode={onlineRoom.roomCode}
+          currentPlayerId={onlineRoom.yourPlayerId}
+          messages={roomChat.messages}
+          isOpen={roomChat.isOpen}
+          onClose={roomChat.onClose}
+          onSendMessage={roomChat.onSendMessage}
+          onReportMessage={roomChat.onReportMessage}
+          mutedPlayerIds={roomChat.mutedPlayerIds}
+          blockedPlayerIds={roomChat.blockedPlayerIds}
+          reportedMessageIds={roomChat.reportedMessageIds}
+          onToggleMutePlayer={roomChat.onToggleMutePlayer}
+          onToggleBlockPlayer={roomChat.onToggleBlockPlayer}
+          chatFeedback={roomChat.feedback}
+          onDismissFeedback={roomChat.onDismissFeedback}
+          disabled={connectionInfo.status !== 'connected'}
+        />
+      )}
     </div>
   );
 };

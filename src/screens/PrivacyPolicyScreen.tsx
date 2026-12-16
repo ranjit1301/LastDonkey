@@ -25,7 +25,7 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
       data-testid="public-privacy-policy-page"
     >
       <div className="relative z-10 max-w-3xl mx-auto space-y-6">
-        <header className="skeuo-topbar midnight-specular-rim rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <header className="skeuo-topbar skeuo-topbar-active midnight-specular-rim rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
               src="/logo.png"
@@ -33,10 +33,10 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
               className="w-12 h-12 rounded-xl object-contain bg-[#0C3724] p-1 shadow-sm border border-[#C9A45C]/50"
             />
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#17613D] dark:text-[#4ADE80]">
+              <p className="text-xs font-bold uppercase tracking-wider skeuo-topbar-subtitle">
                 Last Donkey — Rang Vapas
               </p>
-              <h1 className="font-display text-xl sm:text-2xl font-bold leading-tight text-[#2B2118] dark:text-[#FFFFFF]">
+              <h1 className="skeuo-topbar-title font-display text-xl sm:text-2xl font-bold leading-tight">
                 Privacy Policy
               </h1>
             </div>
@@ -119,14 +119,25 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
 
           <section className="space-y-1.5">
             <h2 className="font-display text-base font-bold text-[#231D17] dark:text-[#F2F5FA]">
-              3. Infrastructure &amp; Data Sharing
+              3. Infrastructure, Online Room Chat &amp; Data Sharing
             </h2>
             <p>
               Last Donkey runs on Render web hosting and stores persistent account, match, and
               leaderboard data in Turso (libSQL). If you choose Google Sign-In, authentication is
               performed with Google OAuth 2.0. Other players in rooms and public leaderboards can
-              see your chosen display name, avatar, in-game emoji reactions, and public ranked
-              statistics—never your email address, mobile number, or password.
+              see your chosen display name, avatar, in-game emoji reactions, live room chat
+              messages, and public ranked statistics—never your email address, mobile number, or
+              password.
+            </p>
+            <p>
+              <strong>Online Room Text Chat &amp; Safety Moderation:</strong> Real-time text chat
+              is isolated to active online multiplayer rooms and cleared from server memory when a
+              room closes. Messages are filtered for profanity, rate-limited, and never available in
+              offline Practice or Pass &amp; Play modes. Players can mute or block any sender or
+              report abusive messages directly in the chat panel. Reported messages (including
+              sender name, room code, message text, reason, and timestamp) are stored in our
+              moderation log for up to <strong>30 days</strong> solely for safety review and abuse
+              prevention.
             </p>
           </section>
 

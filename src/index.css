@@ -3277,6 +3277,136 @@ html.ld-boot-emerald body {
   outline-offset: 2px;
 }
 
+/* ============================================================================
+   THEME-BASED ACTIVE WINDOW HIGHLIGHTING (Classic / Midnight / Legacy)
+   Highlights the active screen header bar with the active theme's signature
+   accent while keeping content panels clean and readable.
+   ============================================================================ */
+
+/* Classic Theme (Default): Warm parchment glass with emerald & gold active header accent */
+.skeuo-topbar-active {
+  position: relative;
+  border-color: rgba(22, 94, 59, 0.34);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -2px 0 rgba(22, 94, 59, 0.12),
+    0 6px 18px rgba(22, 94, 59, 0.12),
+    0 0 0 1px rgba(184, 139, 58, 0.34);
+}
+
+.skeuo-topbar-active::after {
+  content: '';
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(22, 94, 59, 0.08) 0%, #165e3b 28%, #b88b3a 68%, rgba(184, 139, 58, 0.08) 100%);
+  pointer-events: none;
+}
+
+.skeuo-topbar-title {
+  color: #145a38;
+}
+
+.skeuo-topbar-subtitle {
+  color: #5c4d3e;
+}
+
+.skeuo-topbar-accent-icon {
+  background: linear-gradient(180deg, #e7f6ee 0%, #d3ecde 100%);
+  border: 1.5px solid rgba(22, 94, 59, 0.34);
+  color: #145a38;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.skeuo-topbar-back-btn:hover {
+  border-color: rgba(22, 94, 59, 0.55);
+}
+
+/* Midnight Theme: Dark slate glass with signature warm orange-gold active header accent */
+[data-theme="midnight"] .skeuo-topbar-active {
+  border-color: rgba(245, 158, 11, 0.52);
+  background:
+    radial-gradient(circle at 12% 0%, rgba(245, 148, 66, 0.18), transparent 46%),
+    linear-gradient(180deg, rgba(24, 33, 49, 0.96) 0%, rgba(15, 22, 35, 0.94) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(253, 212, 135, 0.28),
+    0 8px 24px rgba(0, 0, 0, 0.48),
+    0 0 18px rgba(245, 148, 66, 0.18);
+}
+
+[data-theme="midnight"] .skeuo-topbar-active::after {
+  background: linear-gradient(90deg, transparent 0%, #f59442 28%, #fbbf24 55%, #f59442 78%, transparent 100%);
+  box-shadow: 0 0 10px rgba(245, 148, 66, 0.55);
+}
+
+[data-theme="midnight"] .skeuo-topbar-title {
+  color: #fef3c7;
+  text-shadow: 0 1px 10px rgba(245, 158, 11, 0.26);
+}
+
+[data-theme="midnight"] .skeuo-topbar-subtitle {
+  color: #cbd5e1;
+}
+
+[data-theme="midnight"] .skeuo-topbar-accent-icon {
+  background: linear-gradient(180deg, rgba(245, 148, 66, 0.26) 0%, rgba(180, 83, 9, 0.24) 100%);
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+  color: #fcd34d;
+  box-shadow: 0 0 12px rgba(245, 148, 66, 0.28);
+}
+
+[data-theme="midnight"] .skeuo-topbar-back-btn:hover {
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+/* Legacy Theme: Warm cream paper with terracotta & heritage forest active header accent */
+[data-theme="legacy"] .skeuo-topbar-active {
+  border-color: rgba(200, 75, 49, 0.42);
+  box-shadow:
+    0 3px 10px rgba(34, 24, 15, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-theme="legacy"] .skeuo-topbar-active::after {
+  background: linear-gradient(90deg, rgba(200, 75, 49, 0.1) 0%, #c84b31 35%, #d99b14 75%, rgba(217, 155, 20, 0.08) 100%);
+}
+
+[data-theme="legacy"] .skeuo-topbar-title {
+  color: #9e341e;
+}
+
+[data-theme="legacy"] .skeuo-topbar-subtitle {
+  color: #5e4b38;
+}
+
+[data-theme="legacy"] .skeuo-topbar-accent-icon {
+  background: #fdede8;
+  border: 1.5px solid rgba(200, 75, 49, 0.4);
+  color: #b43c24;
+  box-shadow: none;
+}
+
+[data-theme="legacy"] .skeuo-topbar-back-btn:hover {
+  border-color: rgba(200, 75, 49, 0.6);
+}
+
+/* Active Player Clockwise Countdown Border — Subtle Urgent Pulse in Red Phase */
+@keyframes countdownRedUrgentPulse {
+  0%, 100% {
+    opacity: 0.96;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.countdown-border-red-pulse {
+  animation: countdownRedUrgentPulse 0.9s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -3286,3 +3416,4 @@ html.ld-boot-emerald body {
     transition-duration: 0.01ms !important;
   }
 }
+

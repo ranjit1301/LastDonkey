@@ -17,13 +17,17 @@ import {
   buildOAuthCookieHeader,
   consumeGoogleExchangeTicket,
   consumeGoogleOAuthState,
+  consumeGoogleStartTicket,
   createGoogleAuthorizationRequest,
   exchangeGoogleCodeForProfile,
+  getAppUrl,
   isAllowedRequestOrigin,
   isHttpsAppUrl,
   issueGoogleExchangeTicket,
-  parseCookies,
+  issueGoogleStartTicket,
+  parseAllCookies,
   renderOAuthCallbackHtml,
+  resolveOAuthCookieSameSite,
 } from './src/server/googleOAuth.ts';
 import { LeaderboardService } from './src/server/leaderboardService.ts';
 import {
@@ -70,7 +74,7 @@ const db = createLastDonkeyDb();
 const profileStore = new ProfileStore(db, serverOwnership);
 const authService = new AuthService(db, profileStore);
 const leaderboardService = new LeaderboardService(db);
-const runtime = createMultiplayerRuntime({ profileStore, authService, leaderboardService });
+const runtime = createMultiplayerRuntime({ db, profileStore, authService, leaderboardService });
 const { roomManager } = runtime;
 const startedAtMs = Date.now();
 let isShuttingDown = false;
@@ -443,39 +447,119 @@ async function startServer() {
         return;
       }
 
+      const startTicket = issueGoogleStartTicket(guestPlayerId);
+      const startUrl = `${getAppUrl()}/auth/google/start?ticket=${encodeURIComponent(startTicket)}`;
+
       const secureCookie = req.secure || isHttpsAppUrl();
+      const sameSite = resolveOAuthCookieSameSite({
+        secure: secureCookie,
+        secFetchSite: req.header('sec-fetch-site'),
+        secFetchDest: req.header('sec-fetch-dest'),
+      });
       res.setHeader(
         'Set-Cookie',
         buildOAuthCookieHeader({
           name: OAUTH_NONCE_COOKIE,
           value: authReq.nonce,
-          path: '/auth/callback',
+          path: '/',
           maxAgeSeconds: 600,
           secure: secureCookie,
+          sameSite,
         })
       );
-      res.json({ ok: true, url: authReq.url });
+      res.json({ ok: true, url: authReq.url, startUrl });
     } catch (err) {
       next(err);
     }
+  });
+
+  // First-party top-level OAuth launch route: sets HttpOnly SameSite=Lax nonce cookie
+  // directly on the popup/tab navigation response before redirecting to Google.
+  // Eliminates Brave Shields / Safari ITP cookie drops caused by XHR-to-popup isolation.
+  app.get('/auth/google/start', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ticket = typeof req.query.ticket === 'string' ? req.query.ticket : '';
+    const consumed = consumeGoogleStartTicket(ticket);
+    if (!consumed) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.status(400).send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: 'Sign-in launch link expired. Please click Sign in with Google again.',
+        })
+      );
+      return;
+    }
+
+    const authReq = createGoogleAuthorizationRequest({
+      guestPlayerId: consumed.guestPlayerId,
+    });
+    if (!authReq.ok) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.status(503).send(renderOAuthCallbackHtml({ ok: false, error: authReq.message }));
+      return;
+    }
+
+    const secureCookie = req.secure || isHttpsAppUrl();
+    const sameSite = resolveOAuthCookieSameSite({
+      secure: secureCookie,
+      secFetchSite: req.header('sec-fetch-site'),
+      secFetchDest: req.header('sec-fetch-dest'),
+    });
+    res.setHeader('Set-Cookie', [
+      // Clear any stale legacy narrow-path cookie from older deploys so it cannot shadow Path=/
+      buildOAuthCookieHeader({
+        name: OAUTH_NONCE_COOKIE,
+        value: '',
+        path: '/auth/callback',
+        maxAgeSeconds: 0,
+        secure: secureCookie,
+        sameSite,
+      }),
+      buildOAuthCookieHeader({
+        name: OAUTH_NONCE_COOKIE,
+        value: authReq.nonce,
+        path: '/',
+        maxAgeSeconds: 600,
+        secure: secureCookie,
+        sameSite,
+      }),
+    ]);
+    res.redirect(302, authReq.url);
   });
 
   const handleGoogleOAuthCallback: express.RequestHandler = async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     const secureCookie = req.secure || isHttpsAppUrl();
-    const clearNonceCookie = buildOAuthCookieHeader({
-      name: OAUTH_NONCE_COOKIE,
-      value: '',
-      path: '/auth/callback',
-      maxAgeSeconds: 0,
+    const sameSite = resolveOAuthCookieSameSite({
       secure: secureCookie,
+      secFetchSite: req.header('sec-fetch-site'),
+      secFetchDest: req.header('sec-fetch-dest'),
     });
+    const clearNonceCookies = [
+      buildOAuthCookieHeader({
+        name: OAUTH_NONCE_COOKIE,
+        value: '',
+        path: '/',
+        maxAgeSeconds: 0,
+        secure: secureCookie,
+        sameSite,
+      }),
+      buildOAuthCookieHeader({
+        name: OAUTH_NONCE_COOKIE,
+        value: '',
+        path: '/auth/callback',
+        maxAgeSeconds: 0,
+        secure: secureCookie,
+        sameSite,
+      }),
+    ];
 
     try {
       const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
       if (oauthError) {
-        res.setHeader('Set-Cookie', clearNonceCookie);
+        res.setHeader('Set-Cookie', clearNonceCookies);
         res.status(400).send(
           renderOAuthCallbackHtml({
             ok: false,
@@ -490,11 +574,11 @@ async function startServer() {
 
       const code = typeof req.query.code === 'string' ? req.query.code : '';
       const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const cookies = parseCookies(req.header('cookie'));
-      const stateResult = consumeGoogleOAuthState(state, cookies[OAUTH_NONCE_COOKIE]);
+      const allCookies = parseAllCookies(req.header('cookie'));
+      const stateResult = consumeGoogleOAuthState(state, allCookies[OAUTH_NONCE_COOKIE]);
 
       if (!code || !stateResult.ok) {
-        res.setHeader('Set-Cookie', clearNonceCookie);
+        res.setHeader('Set-Cookie', clearNonceCookies);
         res.status(400).send(
           renderOAuthCallbackHtml({
             ok: false,
@@ -511,7 +595,7 @@ async function startServer() {
         codeVerifier: stateResult.codeVerifier,
       });
       if (!profileResult.ok) {
-        res.setHeader('Set-Cookie', clearNonceCookie);
+        res.setHeader('Set-Cookie', clearNonceCookies);
         res.status(400).send(renderOAuthCallbackHtml({ ok: false, error: profileResult.message }));
         return;
       }
@@ -524,7 +608,7 @@ async function startServer() {
         userAgent: req.header('user-agent') ?? null,
       });
       if (!signInResult.ok) {
-        res.setHeader('Set-Cookie', clearNonceCookie);
+        res.setHeader('Set-Cookie', clearNonceCookies);
         res.status(400).send(renderOAuthCallbackHtml({ ok: false, error: signInResult.message }));
         return;
       }
@@ -536,15 +620,16 @@ async function startServer() {
       const setExchangeCookie = buildOAuthCookieHeader({
         name: OAUTH_EXCHANGE_COOKIE,
         value: ticket,
-        path: '/api/auth/google/exchange',
+        path: '/',
         maxAgeSeconds: 120,
         secure: secureCookie,
+        sameSite,
       });
 
-      res.setHeader('Set-Cookie', [clearNonceCookie, setExchangeCookie]);
+      res.setHeader('Set-Cookie', [...clearNonceCookies, setExchangeCookie]);
       res.status(200).send(renderOAuthCallbackHtml({ ok: true }));
     } catch {
-      res.setHeader('Set-Cookie', clearNonceCookie);
+      res.setHeader('Set-Cookie', clearNonceCookies);
       res.status(500).send(
         renderOAuthCallbackHtml({
           ok: false,
@@ -560,25 +645,41 @@ async function startServer() {
   app.post('/api/auth/google/exchange', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     const secureCookie = req.secure || isHttpsAppUrl();
-    const clearExchangeCookie = buildOAuthCookieHeader({
-      name: OAUTH_EXCHANGE_COOKIE,
-      value: '',
-      path: '/api/auth/google/exchange',
-      maxAgeSeconds: 0,
+    const sameSite = resolveOAuthCookieSameSite({
       secure: secureCookie,
+      secFetchSite: req.header('sec-fetch-site'),
+      secFetchDest: req.header('sec-fetch-dest'),
     });
+    const clearExchangeCookies = [
+      buildOAuthCookieHeader({
+        name: OAUTH_EXCHANGE_COOKIE,
+        value: '',
+        path: '/',
+        maxAgeSeconds: 0,
+        secure: secureCookie,
+        sameSite,
+      }),
+      buildOAuthCookieHeader({
+        name: OAUTH_EXCHANGE_COOKIE,
+        value: '',
+        path: '/api/auth/google/exchange',
+        maxAgeSeconds: 0,
+        secure: secureCookie,
+        sameSite,
+      }),
+    ];
 
     try {
       const origin = req.header('origin');
       if (origin && !isAllowedRequestOrigin(origin)) {
-        res.setHeader('Set-Cookie', clearExchangeCookie);
+        res.setHeader('Set-Cookie', clearExchangeCookies);
         res.status(403).json({ ok: false, code: 'FORBIDDEN_ORIGIN', error: 'Invalid request origin.' });
         return;
       }
 
-      const cookies = parseCookies(req.header('cookie'));
-      const ticket = consumeGoogleExchangeTicket(cookies[OAUTH_EXCHANGE_COOKIE]);
-      res.setHeader('Set-Cookie', clearExchangeCookie);
+      const allCookies = parseAllCookies(req.header('cookie'));
+      const ticket = consumeGoogleExchangeTicket(allCookies[OAUTH_EXCHANGE_COOKIE]);
+      res.setHeader('Set-Cookie', clearExchangeCookies);
 
       if (!ticket) {
         res.status(401).json({

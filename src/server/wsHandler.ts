@@ -1,5 +1,6 @@
 import { WebSocket, type WebSocketServer } from 'ws';
 import { RoomManager, type InternalRoom, type RoomManagerOptions } from './roomManager.ts';
+import type { LastDonkeyDb } from './db.ts';
 import type { ProfileStore } from './profileStore.ts';
 import type { AuthService } from './authService.ts';
 import type { LeaderboardService } from './leaderboardService.ts';
@@ -17,6 +18,7 @@ export interface SocketMeta {
 
 export interface MultiplayerRuntimeOptions {
   roomManagerOptions?: RoomManagerOptions;
+  db?: LastDonkeyDb;
   profileStore?: ProfileStore;
   authService?: AuthService;
   leaderboardService?: LeaderboardService;
@@ -239,6 +241,14 @@ export function createMultiplayerRuntime(
           }
         }
       },
+      onChatMessage(room, message) {
+        for (const seat of room.seats) {
+          const meta = socketsByPlayer.get(seat.playerId);
+          if (meta && meta.roomCode === room.roomCode) {
+            sendMsg(meta.ws, { type: 'chat_message', message });
+          }
+        }
+      },
       onVoiceRosterUpdated(room, participants) {
         if (room.visibility !== 'private') return;
         for (const seat of room.seats) {
@@ -457,6 +467,11 @@ export function createMultiplayerRuntime(
               type: 'room_state',
               room: roomManager.buildClientView(res.room, res.playerId),
             });
+            sendMsg(ws, {
+              type: 'chat_history',
+              roomCode: res.room.roomCode,
+              messages: roomManager.getChatHistory(res.room.roomCode),
+            });
             break;
           }
 
@@ -525,6 +540,11 @@ export function createMultiplayerRuntime(
               type: 'room_state',
               room: roomManager.buildClientView(res.room, res.playerId),
             });
+            sendMsg(ws, {
+              type: 'chat_history',
+              roomCode: res.room.roomCode,
+              messages: roomManager.getChatHistory(res.room.roomCode),
+            });
             if (res.room.visibility === 'private') {
               sendMsg(ws, {
                 type: 'voice_roster',
@@ -589,6 +609,11 @@ export function createMultiplayerRuntime(
             sendMsg(ws, {
               type: 'room_state',
               room: roomManager.buildClientView(res.room, res.playerId),
+            });
+            sendMsg(ws, {
+              type: 'chat_history',
+              roomCode: res.room.roomCode,
+              messages: roomManager.getChatHistory(res.room.roomCode),
             });
             if (res.room.visibility === 'private') {
               sendMsg(ws, {
@@ -881,6 +906,67 @@ export function createMultiplayerRuntime(
               String(msg.targetPlayerId ?? 'all')
             );
             if (!res.ok) return fail(res.error, res.code);
+            break;
+          }
+
+          case 'send_chat': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.sendChatMessage(meta.roomCode, meta.playerId, msg.text, {
+              quickMessage: Boolean(msg.quickMessage),
+            });
+            if (!res.ok) return fail(res.error, res.code);
+            break;
+          }
+
+          case 'report_chat_message': {
+            if (!meta.roomCode || !meta.playerId) return fail('Not in a room.');
+            const res = roomManager.prepareChatReport(
+              meta.roomCode,
+              meta.playerId,
+              String(msg.messageId ?? ''),
+              msg.reason
+            );
+            if (!res.ok) return fail(res.error, res.code);
+            const report = res.report;
+            if (options.db) {
+              try {
+                await options.db.execute(
+                  `INSERT INTO chat_reports (
+                    id, room_code, match_id, message_id,
+                    reporter_player_id, reporter_profile_id,
+                    reported_player_id, reported_profile_id,
+                    reported_sender_name, message_text, reason,
+                    created_at, retain_until
+                  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  [
+                    report.id,
+                    report.roomCode,
+                    report.matchId,
+                    report.messageId,
+                    report.reporterPlayerId,
+                    report.reporterProfileId,
+                    report.reportedPlayerId,
+                    report.reportedProfileId,
+                    report.reportedSenderName,
+                    report.messageText,
+                    report.reason,
+                    report.createdAt,
+                    report.retainUntil,
+                  ]
+                );
+              } catch (err) {
+                console.error(
+                  '[ChatReport] Failed to persist chat report:',
+                  err instanceof Error ? err.message : err
+                );
+              }
+            }
+            sendMsg(ws, {
+              type: 'chat_report_ack',
+              messageId: report.messageId,
+              reportId: report.id,
+              ok: true,
+            });
             break;
           }
 

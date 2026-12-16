@@ -167,3 +167,31 @@ export function playGameOverSound(enabled: boolean): void {
     osc.stop(t + 0.38);
   });
 }
+
+/**
+ * Subtle, crisp single-second countdown tick played ONLY during the final 20%
+ * red phase of the local player's own actionable turn. Low volume so it stays
+ * unobtrusive and never interferes with voice chat or other table cues.
+ */
+export function playCountdownRedTickSound(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = getContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(980, now);
+  osc.frequency.exponentialRampToValueAtTime(640, now + 0.032);
+
+  gain.gain.setValueAtTime(0.0008, now);
+  gain.gain.linearRampToValueAtTime(0.045, now + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.046);
+}
+

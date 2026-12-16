@@ -219,7 +219,7 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
     >
       <div className="relative z-10 max-w-3xl mx-auto space-y-6">
         {/* Top brand bar */}
-        <header className="skeuo-topbar midnight-specular-rim rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <header className="skeuo-topbar skeuo-topbar-active midnight-specular-rim rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
               src="/logo.png"
@@ -227,10 +227,10 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
               className="w-12 h-12 rounded-xl object-contain bg-[#0C3724] p-1 shadow-sm border border-[#C9A45C]/50"
             />
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#17613D] dark:text-[#4ADE80]">
+              <p className="text-xs font-bold uppercase tracking-wider skeuo-topbar-subtitle">
                 Last Donkey — Rang Vapas
               </p>
-              <h1 className="font-display text-xl sm:text-2xl font-bold leading-tight text-[#2B2118] dark:text-[#FFFFFF]">
+              <h1 className="skeuo-topbar-title font-display text-xl sm:text-2xl font-bold leading-tight">
                 Delete Account &amp; Personal Data
               </h1>
             </div>

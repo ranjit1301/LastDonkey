@@ -156,7 +156,11 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(welcomeSource.includes('/logo-home.png'));
     assert.ok(welcomeSource.includes('<ArchedGoldRibbon />'));
     assert.ok(welcomeSource.includes('data-testid="home-brand-logo"'));
-    assert.ok(welcomeSource.includes('/assets/mascot-public-rooms-donkey.png'));
+    const publicRoomsSource = readFileSync(
+      resolve(process.cwd(), 'src/screens/PublicRoomsScreen.tsx'),
+      'utf8'
+    );
+    assert.ok(publicRoomsSource.includes('/assets/mascot-public-rooms-donkey.png'));
     assert.ok(!welcomeSource.includes('skeuo-emblem-plaque'));
     assert.ok(!welcomeSource.includes('Open tables anyone can join'));
     assert.ok(!welcomeSource.includes('Private or 6-char code'));
@@ -217,7 +221,7 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
   it('uses checkmark + high-contrast selected states consistently across selectable controls', () => {
     const filesUsingSelectedControls = [
       'src/screens/CreateGameScreen.tsx',
-      'src/screens/WelcomeScreen.tsx',
+      'src/screens/PublicRoomsScreen.tsx',
       'src/screens/SettingsScreen.tsx',
       'src/screens/GameLobbyScreen.tsx',
       'src/screens/LeaderboardScreen.tsx',
@@ -255,19 +259,51 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(!createSource.includes('Room Visibility'));
   });
 
-  it('provides + Create Public Room inside the Public Tables Browser modal opened by Play Online', () => {
+  it('routes Play Online to the standalone PublicRoomsScreen with + Create Public Room and clean Home layout', () => {
     const welcomeSource = readFileSync(
       resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
       'utf8'
     );
-    assert.ok(welcomeSource.includes('data-testid="create-public-room-btn"'));
-    assert.ok(welcomeSource.includes('Create Public Room'));
+    const publicRoomsSource = readFileSync(
+      resolve(process.cwd(), 'src/screens/PublicRoomsScreen.tsx'),
+      'utf8'
+    );
+    const lobbySource = readFileSync(
+      resolve(process.cwd(), 'src/screens/GameLobbyScreen.tsx'),
+      'utf8'
+    );
+    const skeuoUiSource = readFileSync(
+      resolve(process.cwd(), 'src/components/SkeuoUI.tsx'),
+      'utf8'
+    );
+    const cssSource = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+
     assert.ok(welcomeSource.includes('data-testid="home-play-online-btn"'));
-    assert.ok(welcomeSource.includes('id="public-rooms-section"'));
-    assert.ok(welcomeSource.includes('data-testid="public-rooms-modal"'));
-    assert.ok(welcomeSource.includes('setPublicBrowserOpen(true)'));
+    assert.ok(welcomeSource.includes('onOpenPublicRooms(safeName(), chosenAvatarOrUndefined)'));
+    assert.ok(!welcomeSource.includes('data-testid="public-rooms-modal"'));
     assert.ok(welcomeSource.includes("onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')"));
-    assert.ok(welcomeSource.includes("onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'public')"));
+
+    // Standalone Public Rooms screen uses uniform SkeuoTopBar + SkeuoPanel and exposes Create Public Room CTA
+    assert.ok(publicRoomsSource.includes('data-testid="public-rooms-screen"'));
+    assert.ok(publicRoomsSource.includes('data-testid="create-public-room-btn"'));
+    assert.ok(publicRoomsSource.includes('Create Public Room'));
+    assert.ok(publicRoomsSource.includes('id="public-rooms-section"'));
+    assert.ok(publicRoomsSource.includes('data-testid="public-rooms-list"'));
+    assert.ok(publicRoomsSource.includes('overflow-y-auto overscroll-contain'));
+    assert.ok(publicRoomsSource.includes('<SkeuoTopBar'));
+
+    // Exact mode-specific lobby headings
+    assert.ok(lobbySource.includes("'Public Room Lobby'"));
+    assert.ok(lobbySource.includes("'Private Room Lobby'"));
+    assert.ok(lobbySource.includes("'Practice vs Bots Lobby'"));
+    assert.ok(lobbySource.includes("'Pass & Play Lobby'"));
+
+    // Uniform active-window header highlighting across Classic, Midnight, and Legacy themes
+    assert.ok(skeuoUiSource.includes('skeuo-topbar-active'));
+    assert.ok(skeuoUiSource.includes('skeuo-topbar-back-btn'));
+    assert.ok(cssSource.includes('.skeuo-topbar-active'));
+    assert.ok(cssSource.includes('[data-theme="midnight"] .skeuo-topbar-active'));
+    assert.ok(cssSource.includes('[data-theme="legacy"] .skeuo-topbar-active'));
   });
 
   it('implements the clean floating header, 920px 40/60 desktop split, equal 50/50 Row 2, single-row 6-slot Join by Code, arched gold ribbon, and 3D beveled poker chips', () => {
@@ -310,8 +346,6 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(!welcomeSource.includes('placeholder="ENTER CODE"'));
     assert.ok(welcomeSource.includes('data-testid="home-practice-bots-btn"'));
     assert.ok(welcomeSource.includes('data-testid="home-pass-play-btn"'));
-    assert.ok(welcomeSource.includes('data-testid="public-rooms-list"'));
-    assert.ok(welcomeSource.includes('overflow-y-auto overscroll-contain'));
     // Never hardcode fake online player stats
     assert.ok(!welcomeSource.includes('1,240'));
 

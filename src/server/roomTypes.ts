@@ -210,6 +210,19 @@ export interface FinishedGameSnapshot {
   gameState?: ClientGameStateView | null;
 }
 
+export interface RoomChatMessage {
+  id: string;
+  roomCode: string;
+  senderId: string;
+  senderName: string;
+  senderAvatarId?: string;
+  senderAvatarColor: string;
+  text: string;
+  timestamp: number;
+  filtered?: boolean;
+  quickMessage?: boolean;
+}
+
 // Client -> Server WebSocket Messages
 export type ClientMessage =
   | {
@@ -266,6 +279,8 @@ export type ClientMessage =
   | { type: 'rematch_respond'; accept: boolean }
   | { type: 'rematch_start' }
   | { type: 'send_emoji'; emojiId: string; targetPlayerId: string | 'all' }
+  | { type: 'send_chat'; text: string; quickMessage?: boolean }
+  | { type: 'report_chat_message'; messageId: string; reason: string }
   | { type: 'voice_state'; enabled: boolean; micMuted: boolean; speaking: boolean }
   | { type: 'voice_signal'; targetPlayerId: string; signal: VoiceSignalPayload }
   | { type: 'ping' };
@@ -326,6 +341,21 @@ export type ServerMessage =
   | {
       type: 'emoji_reaction';
       reaction: TableEmojiEvent;
+    }
+  | {
+      type: 'chat_history';
+      roomCode: string;
+      messages: RoomChatMessage[];
+    }
+  | {
+      type: 'chat_message';
+      message: RoomChatMessage;
+    }
+  | {
+      type: 'chat_report_ack';
+      messageId: string;
+      reportId: string;
+      ok: true;
     }
   | {
       type: 'voice_roster';

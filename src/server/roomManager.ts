@@ -27,6 +27,15 @@ import { cloneTrickOutcome } from '../lib/trickHistory.ts';
 import { ONLINE_GAME_TIMINGS } from '../lib/gameTimings.ts';
 import { derivePlayerExpressionStates } from '../lib/facialExpressions.ts';
 import { EMOJI_COOLDOWN_MS, isValidTableEmojiId } from '../lib/tableEmojis.ts';
+import {
+  CHAT_MAX_HISTORY,
+  CHAT_MIN_INTERVAL_MS,
+  CHAT_RATE_LIMIT_MAX_MESSAGES,
+  CHAT_RATE_LIMIT_WINDOW_MS,
+  CHAT_REPORT_RETENTION_MS,
+  normalizeChatReportReason,
+  sanitizeAndFilterChatMessage,
+} from '../lib/chatModeration.ts';
 import type {
   ClientGameStateView,
   ClientRoomState,
@@ -36,6 +45,7 @@ import type {
   PublicRoomSummary,
   RejoinableRoomSummary,
   RematchState,
+  RoomChatMessage,
   RoomNotification,
   RoomSeat,
   RoomStatus,
@@ -105,6 +115,9 @@ export interface InternalRoom {
   gameState: GameState | null;
   rematch: RematchState | null;
   emojiCooldownByPlayer: Map<string, number>;
+  chatMessages: RoomChatMessage[];
+  chatTimestampsByPlayer: Map<string, number[]>;
+  chatReportedKeys: Set<string>;
   voiceStates: Map<string, { enabled: boolean; micMuted: boolean; speaking: boolean }>;
   closeReason: string | null;
   createdAt: number;
@@ -134,6 +147,7 @@ export interface RoomEventSink {
   onMatchCompleted?: (room: InternalRoom) => void;
   onMatchAbandoned?: (room: InternalRoom, reason: string) => void;
   onEmojiReaction?: (room: InternalRoom, reaction: TableEmojiEvent) => void;
+  onChatMessage?: (room: InternalRoom, message: RoomChatMessage) => void;
   onVoiceRosterUpdated?: (room: InternalRoom, participants: VoiceParticipantState[]) => void;
   onVoiceSignal?: (
     room: InternalRoom,
@@ -768,6 +782,9 @@ export class RoomManager {
       gameState: null,
       rematch: null,
       emojiCooldownByPlayer: new Map(),
+      chatMessages: [],
+      chatTimestampsByPlayer: new Map(),
+      chatReportedKeys: new Set(),
       voiceStates: new Map(),
       closeReason: null,
       createdAt: now,
@@ -2020,6 +2037,9 @@ export class RoomManager {
     const memberIds = room.seats.map((s) => s.playerId);
     room.voiceStates.clear();
     room.emojiCooldownByPlayer.clear();
+    room.chatMessages = [];
+    room.chatTimestampsByPlayer.clear();
+    room.chatReportedKeys.clear();
     this.rooms.delete(room.roomCode);
     this.recordExpiredCode(room.roomCode);
     this.sink.onRoomClosed(room.roomCode, reason, memberIds);
@@ -3106,6 +3126,165 @@ export class RoomManager {
 
     this.sink.onEmojiReaction?.(room, reaction);
     return { ok: true, reaction };
+  }
+
+  // =========================================================================
+  // REAL-TIME ROOM TEXT CHAT & SAFETY MODERATION (Online Public & Private Rooms)
+  // =========================================================================
+
+  public getChatHistory(roomCode: string): RoomChatMessage[] {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed') return [];
+    return [...room.chatMessages];
+  }
+
+  public sendChatMessage(
+    roomCode: string,
+    senderId: string,
+    rawText: unknown,
+    options: { quickMessage?: boolean; now?: number } = {}
+  ): { ok: true; message: RoomChatMessage } | { ok: false; error: string; code?: string } {
+    const now = options.now ?? Date.now();
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed') {
+      return { ok: false, error: 'Room not found.', code: 'ROOM_NOT_FOUND' };
+    }
+
+    // Strict server-side membership & human-only check (prevents impersonation & bot chat)
+    const senderSeat = room.seats.find(
+      (s) => s.playerId === senderId && s.type === 'human' && s.connected
+    );
+    if (!senderSeat) {
+      return {
+        ok: false,
+        error: 'You must be connected in this room to send chat messages.',
+        code: 'NOT_IN_ROOM',
+      };
+    }
+
+    const sanitized = sanitizeAndFilterChatMessage(rawText);
+    if (!sanitized.ok) {
+      return sanitized;
+    }
+
+    // Server-side burst + sliding window rate limit
+    const prevTimestamps = (room.chatTimestampsByPlayer.get(senderId) ?? []).filter(
+      (ts) => now - ts < CHAT_RATE_LIMIT_WINDOW_MS
+    );
+    const lastTs = prevTimestamps[prevTimestamps.length - 1] ?? 0;
+    if (lastTs > 0 && now - lastTs < CHAT_MIN_INTERVAL_MS) {
+      return {
+        ok: false,
+        error: 'Slow down a moment before sending another message.',
+        code: 'CHAT_RATE_LIMITED',
+      };
+    }
+    if (prevTimestamps.length >= CHAT_RATE_LIMIT_MAX_MESSAGES) {
+      const oldest = prevTimestamps[0] ?? now;
+      const waitSec = Math.max(1, Math.ceil((CHAT_RATE_LIMIT_WINDOW_MS - (now - oldest)) / 1000));
+      return {
+        ok: false,
+        error: `You are sending messages too quickly. Please wait ${waitSec}s.`,
+        code: 'CHAT_RATE_LIMITED',
+      };
+    }
+
+    prevTimestamps.push(now);
+    room.chatTimestampsByPlayer.set(senderId, prevTimestamps);
+    room.lastActivityAt = now;
+
+    const message: RoomChatMessage = {
+      id: `chat_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      roomCode: room.roomCode,
+      senderId: senderSeat.playerId,
+      senderName: senderSeat.name,
+      senderAvatarId: senderSeat.avatarId,
+      senderAvatarColor: senderSeat.avatarColor,
+      text: sanitized.text,
+      timestamp: now,
+      filtered: sanitized.filtered || undefined,
+      quickMessage: options.quickMessage ? true : undefined,
+    };
+
+    room.chatMessages.push(message);
+    if (room.chatMessages.length > CHAT_MAX_HISTORY) {
+      room.chatMessages.splice(0, room.chatMessages.length - CHAT_MAX_HISTORY);
+    }
+
+    this.sink.onChatMessage?.(room, message);
+    return { ok: true, message };
+  }
+
+  public prepareChatReport(
+    roomCode: string,
+    reporterId: string,
+    messageId: string,
+    rawReason: unknown,
+    now = Date.now()
+  ):
+    | {
+        ok: true;
+        report: {
+          id: string;
+          roomCode: string;
+          matchId: string | null;
+          messageId: string;
+          reporterPlayerId: string;
+          reporterProfileId: string | null;
+          reportedPlayerId: string;
+          reportedProfileId: string | null;
+          reportedSenderName: string;
+          messageText: string;
+          reason: string;
+          createdAt: number;
+          retainUntil: number;
+        };
+      }
+    | { ok: false; error: string; code?: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.status === 'closed') {
+      return { ok: false, error: 'Room not found.', code: 'ROOM_NOT_FOUND' };
+    }
+    const reporterSeat = room.seats.find(
+      (s) => s.playerId === reporterId && s.type === 'human' && s.connected
+    );
+    if (!reporterSeat) {
+      return { ok: false, error: 'You must be connected in this room to report messages.' };
+    }
+
+    const cleanMessageId = String(messageId ?? '').trim();
+    const targetMsg = room.chatMessages.find((m) => m.id === cleanMessageId);
+    if (!targetMsg) {
+      return { ok: false, error: 'That chat message is no longer available to report.', code: 'CHAT_MESSAGE_NOT_FOUND' };
+    }
+    if (targetMsg.senderId === reporterId) {
+      return { ok: false, error: 'You cannot report your own message.', code: 'CHAT_SELF_REPORT' };
+    }
+
+    const dedupeKey = `${reporterId}:${targetMsg.id}`;
+    if (room.chatReportedKeys.has(dedupeKey)) {
+      return { ok: false, error: 'You have already reported this message.', code: 'CHAT_ALREADY_REPORTED' };
+    }
+    room.chatReportedKeys.add(dedupeKey);
+
+    return {
+      ok: true,
+      report: {
+        id: `crep_${now}_${crypto.randomBytes(5).toString('hex')}`,
+        roomCode: room.roomCode,
+        matchId: room.matchId,
+        messageId: targetMsg.id,
+        reporterPlayerId: reporterSeat.playerId,
+        reporterProfileId: room.seatProfileIds.get(reporterSeat.playerId) ?? null,
+        reportedPlayerId: targetMsg.senderId,
+        reportedProfileId: room.seatProfileIds.get(targetMsg.senderId) ?? null,
+        reportedSenderName: targetMsg.senderName,
+        messageText: targetMsg.text,
+        reason: normalizeChatReportReason(rawReason),
+        createdAt: now,
+        retainUntil: now + CHAT_REPORT_RETENTION_MS,
+      },
+    };
   }
 
   // =========================================================================

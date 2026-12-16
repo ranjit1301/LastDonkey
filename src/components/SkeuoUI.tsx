@@ -303,6 +303,7 @@ export const TactileProgressBar: React.FC<TactileProgressBarProps> = ({
 interface SkeuoTopBarProps {
   title: string;
   subtitle?: string;
+  titleIcon?: React.ReactNode;
   onBack?: () => void;
   backLabel?: string;
   rightSlot?: React.ReactNode;
@@ -310,37 +311,56 @@ interface SkeuoTopBarProps {
 }
 
 /**
- * Consistent brushed-metal top header bar for secondary screens.
+ * Consistent brushed-metal top header bar for secondary screens with
+ * theme-based active window accent highlighting and a uniform circular back button.
  */
 export const SkeuoTopBar: React.FC<SkeuoTopBarProps> = ({
   title,
   subtitle,
+  titleIcon,
   onBack,
   backLabel = 'Back',
   rightSlot,
   maxWidthClass = 'max-w-3xl',
 }) => {
+  const showBackText = backLabel !== 'Back';
   return (
-    <header className={`relative z-20 w-full ${maxWidthClass} mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.85rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1.15rem)] pb-2`}>
-      <div className="skeuo-topbar midnight-specular-rim px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+    <header
+      data-testid="screen-top-bar"
+      className={`relative z-20 w-full ${maxWidthClass} mx-auto px-3 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.85rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1.15rem)] pb-2`}
+    >
+      <div className="skeuo-topbar skeuo-topbar-active midnight-specular-rim px-3.5 sm:px-5 py-2.5 min-h-[60px] sm:min-h-[66px] flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
               aria-label={backLabel}
-              className="skeuo-btn-silver min-h-[40px] min-w-[40px] px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0"
+              data-testid="topbar-back-btn"
+              className={`skeuo-btn-silver skeuo-topbar-back-btn ${
+                showBackText ? 'min-h-[40px] min-w-[40px] px-3 gap-1.5' : 'w-10 h-10'
+              } rounded-full inline-flex items-center justify-center text-xs sm:text-sm font-bold text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0`}
             >
               <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-              {backLabel !== 'Back' && <span className="hidden xs:inline">{backLabel}</span>}
+              {showBackText && <span className="hidden xs:inline">{backLabel}</span>}
             </button>
           )}
-          <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#165E3B] dark:text-[#FFFFFF] leading-tight truncate">
+          {titleIcon && (
+            <span
+              aria-hidden="true"
+              className="skeuo-topbar-accent-icon w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0"
+            >
+              {titleIcon}
+            </span>
+          )}
+          <div className="min-w-0 text-left">
+            <h1 className="skeuo-topbar-title font-display text-lg sm:text-2xl font-bold leading-tight truncate">
               {title}
             </h1>
             {subtitle && (
-              <p className="text-[11px] sm:text-xs text-[#5C4D3E] dark:text-[#94A3B8] truncate mt-0.5">{subtitle}</p>
+              <p className="skeuo-topbar-subtitle text-[11px] sm:text-xs truncate mt-0.5">
+                {subtitle}
+              </p>
             )}
           </div>
         </div>
@@ -349,3 +369,4 @@ export const SkeuoTopBar: React.FC<SkeuoTopBarProps> = ({
     </header>
   );
 };
+

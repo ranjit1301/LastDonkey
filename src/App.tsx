@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Home, Layers, Loader2, RefreshCw } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import {
@@ -43,6 +43,7 @@ import {
 } from './lib/multiplayerClient';
 import { MultiTabSessionCoordinator } from './lib/multiTabSession';
 import {
+  completeGoogleRedirectSignIn,
   ensureGuestProfile,
   getProfileAuthCredentials,
   submitPracticeMatch,
@@ -66,6 +67,7 @@ import type {
   ClientRoomState,
   FinishedGameSnapshot,
   RejoinableRoomSummary,
+  RoomChatMessage,
   RoomNotification,
   TableEmojiEvent,
   VoiceParticipantState,
@@ -91,6 +93,7 @@ import { HowToPlayScreen } from './screens/HowToPlayScreen';
 import { LeaderboardScreen } from './screens/LeaderboardScreen';
 import { PrivacyPolicyScreen } from './screens/PrivacyPolicyScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
+import { PublicRoomsScreen } from './screens/PublicRoomsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GlobalThemeBackdrop } from './components/HomeLobbyArt';
@@ -123,6 +126,7 @@ import {
 
 type AppScreen =
   | 'welcome'
+  | 'public-rooms'
   | 'tutorial'
   | 'leaderboard'
   | 'create'
@@ -166,16 +170,63 @@ export default function App() {
     parsePublicLegalRoute(window.location.pathname)
   );
 
+  const screenRef = useRef<AppScreen>('welcome');
+  useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
+
+  const navigateToScreen = useCallback((next: AppScreen) => {
+    setScreen(next);
+    if (next === 'public-rooms') {
+      try {
+        if (!window.history.state || window.history.state.ldScreen !== 'public-rooms') {
+          window.history.pushState({ ldScreen: 'public-rooms' }, '', window.location.pathname + window.location.search);
+        }
+      } catch {
+        // ignore history API errors in restricted frames
+      }
+    }
+  }, []);
+
   useEffect(() => {
     const onPopState = () => {
       const nextRoute = parsePublicLegalRoute(window.location.pathname);
       setPublicLegalRoute(nextRoute);
       if (!nextRoute) {
         document.title = 'Last Donkey — Rang Vapas Card Game';
+        if (
+          screenRef.current === 'public-rooms' ||
+          screenRef.current === 'create' ||
+          screenRef.current === 'leaderboard' ||
+          screenRef.current === 'profile' ||
+          screenRef.current === 'settings' ||
+          screenRef.current === 'rules' ||
+          screenRef.current === 'tutorial'
+        ) {
+          setScreen('welcome');
+        }
+      }
+    };
+    const onAndroidBackButton = (event: Event) => {
+      if (
+        screenRef.current === 'public-rooms' ||
+        screenRef.current === 'create' ||
+        screenRef.current === 'leaderboard' ||
+        screenRef.current === 'profile' ||
+        screenRef.current === 'settings' ||
+        screenRef.current === 'rules' ||
+        screenRef.current === 'tutorial'
+      ) {
+        event.preventDefault();
+        setScreen('welcome');
       }
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    document.addEventListener('backbutton', onAndroidBackButton);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      document.removeEventListener('backbutton', onAndroidBackButton);
+    };
   }, []);
 
   const navigatePublicRoute = useCallback((targetPath: '/' | '/delete-account' | '/privacy') => {
@@ -285,6 +336,39 @@ export default function App() {
   const [emojiCooldownUntilMs, setEmojiCooldownUntilMs] = useState<number>(0);
   const [voiceRoster, setVoiceRoster] = useState<VoiceParticipantState[]>([]);
   const [voiceSnapshot, setVoiceSnapshot] = useState<VoiceClientSnapshot | null>(null);
+
+  // Real-time online room chat state (strictly scoped to online rooms; never enabled offline)
+  const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
+  const [chatOpen, setChatOpen] = useState<boolean>(false);
+  const [chatUnreadCount, setChatUnreadCount] = useState<number>(0);
+  const [mutedChatPlayerIds, setMutedChatPlayerIds] = useState<Set<string>>(() => new Set());
+  const [blockedChatPlayerIds, setBlockedChatPlayerIds] = useState<Set<string>>(() => {
+    try {
+      const raw = window.localStorage.getItem('last_donkey_blocked_chat_v1');
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return new Set(parsed.filter((v): v is string => typeof v === 'string' && v.length > 0));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return new Set();
+  });
+  const [reportedChatMessageIds, setReportedChatMessageIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [chatFeedback, setChatFeedback] = useState<{
+    kind: 'error' | 'success';
+    text: string;
+  } | null>(null);
+
+  const chatOpenRef = useRef(chatOpen);
+  chatOpenRef.current = chatOpen;
+  const mutedChatIdsRef = useRef<Set<string>>(mutedChatPlayerIds);
+  mutedChatIdsRef.current = mutedChatPlayerIds;
+  const blockedChatIdsRef = useRef<Set<string>>(blockedChatPlayerIds);
+  blockedChatIdsRef.current = blockedChatPlayerIds;
 
   const voiceManagerRef = useRef<VoiceChatManager | null>(null);
   const voiceRosterRef = useRef<VoiceParticipantState[]>([]);
@@ -513,10 +597,48 @@ export default function App() {
         }
         void voiceManagerRef.current?.handleSignal(fromPlayerId, signal);
       },
+      onChatHistory: (roomCode, messages) => {
+        if (onlineRoomRef.current && onlineRoomRef.current.roomCode !== roomCode) {
+          return;
+        }
+        setChatMessages(messages);
+        setChatUnreadCount(0);
+      },
+      onChatMessage: (message) => {
+        if (onlineRoomRef.current && onlineRoomRef.current.roomCode !== message.roomCode) {
+          return;
+        }
+        setChatMessages((prev) => {
+          if (prev.some((m) => m.id === message.id)) return prev;
+          return [...prev, message].slice(-80);
+        });
+        const myId = onlineRoomRef.current?.yourPlayerId;
+        const hidden =
+          mutedChatIdsRef.current.has(message.senderId) ||
+          blockedChatIdsRef.current.has(message.senderId);
+        if (message.senderId !== myId && !hidden && !chatOpenRef.current) {
+          setChatUnreadCount((c) => c + 1);
+        }
+      },
+      onChatReportAck: ({ messageId }) => {
+        setReportedChatMessageIds((prev) => {
+          const next = new Set(prev);
+          next.add(messageId);
+          return next;
+        });
+        setChatFeedback({
+          kind: 'success',
+          text: 'Report submitted for safety review. Thank you.',
+        });
+      },
       onNotification: (note) => {
         pushToast(note.kind, note.message);
       },
-      onError: (msg) => {
+      onError: (msg, code) => {
+        if (code && code.startsWith('CHAT_')) {
+          setChatFeedback({ kind: 'error', text: msg });
+          return;
+        }
         exitPendingRef.current = false;
         clearLeaveFallback();
         setRestoringRoomCode(null);
@@ -754,6 +876,112 @@ export default function App() {
     };
   }, [privateVoiceRoomKey]);
 
+  // Keep online room chat strictly isolated per room and closed by default when switching/leaving
+  const activeOnlineChatRoomCode =
+    onlineRoom && onlineRoom.status !== 'closed' ? onlineRoom.roomCode : null;
+
+  useEffect(() => {
+    setChatOpen(false);
+    setChatUnreadCount(0);
+    setChatFeedback(null);
+    setMutedChatPlayerIds(new Set());
+    setReportedChatMessageIds(new Set());
+    if (!activeOnlineChatRoomCode) {
+      setChatMessages([]);
+    }
+  }, [activeOnlineChatRoomCode]);
+
+  const handleToggleChatMute = useCallback((playerId: string, playerName: string) => {
+    setMutedChatPlayerIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(playerId)) {
+        next.delete(playerId);
+        setChatFeedback({ kind: 'success', text: `Unmuted ${playerName} for this room.` });
+      } else {
+        next.add(playerId);
+        setChatFeedback({ kind: 'success', text: `Muted ${playerName} for this room.` });
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleChatBlock = useCallback((playerId: string, playerName: string) => {
+    setBlockedChatPlayerIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(playerId)) {
+        next.delete(playerId);
+        setChatFeedback({ kind: 'success', text: `Unblocked ${playerName}.` });
+      } else {
+        next.add(playerId);
+        setChatFeedback({
+          kind: 'success',
+          text: `Blocked ${playerName}. Their chat messages are hidden.`,
+        });
+      }
+      try {
+        window.localStorage.setItem(
+          'last_donkey_blocked_chat_v1',
+          JSON.stringify(Array.from(next).slice(-100))
+        );
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const activeRoomChatProps = useMemo(
+    () => ({
+      messages: chatMessages,
+      unreadCount: chatUnreadCount,
+      isOpen: chatOpen,
+      onToggleOpen: () => {
+        setChatOpen((prev) => {
+          const next = !prev;
+          if (next) {
+            setChatUnreadCount(0);
+          }
+          return next;
+        });
+      },
+      onClose: () => setChatOpen(false),
+      onSendMessage: (text: string, quickMessage?: boolean) => {
+        setChatFeedback(null);
+        mpClientRef.current?.send({
+          type: 'send_chat',
+          text,
+          ...(quickMessage ? { quickMessage: true } : {}),
+        });
+      },
+      onReportMessage: (messageId: string, reason: string) => {
+        setChatFeedback(null);
+        mpClientRef.current?.send({
+          type: 'report_chat_message',
+          messageId,
+          reason,
+        });
+      },
+      mutedPlayerIds: mutedChatPlayerIds,
+      blockedPlayerIds: blockedChatPlayerIds,
+      reportedMessageIds: reportedChatMessageIds,
+      onToggleMutePlayer: handleToggleChatMute,
+      onToggleBlockPlayer: handleToggleChatBlock,
+      feedback: chatFeedback,
+      onDismissFeedback: () => setChatFeedback(null),
+    }),
+    [
+      chatMessages,
+      chatUnreadCount,
+      chatOpen,
+      mutedChatPlayerIds,
+      blockedChatPlayerIds,
+      reportedChatMessageIds,
+      handleToggleChatMute,
+      handleToggleChatBlock,
+      chatFeedback,
+    ]
+  );
+
   const handleSendTableEmoji = useCallback(
     (emojiId: TableEmojiId, targetPlayerId: string | 'all') => {
       const now = Date.now();
@@ -803,6 +1031,58 @@ export default function App() {
     setSettings(next);
     saveSettings(next);
   }, []);
+
+  // Complete same-tab Google OAuth redirect fallback (used when Brave/Safari blocks popups or clears window.opener)
+  useEffect(() => {
+    let params: URLSearchParams;
+    try {
+      params = new URLSearchParams(window.location.search);
+    } catch {
+      return;
+    }
+    const authStatus = params.get('google_auth');
+    if (!authStatus) return;
+
+    const authError = params.get('message');
+    try {
+      params.delete('google_auth');
+      params.delete('message');
+      const remaining = params.toString();
+      const nextUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch {
+      // ignore history errors
+    }
+
+    if (authStatus === 'error') {
+      pushToast('error', authError || 'Google Sign-In could not be completed. Please try again.');
+      return;
+    }
+
+    if (authStatus === 'complete') {
+      let cancelled = false;
+      void completeGoogleRedirectSignIn().then((res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          setProfileData(res.data);
+          updateSettings({
+            ...settingsRef.current,
+            playerName: res.data.profile.nickname,
+            selectedAvatarId: res.data.profile.avatarId,
+          });
+          pushToast('success', `Signed in with Google as ${res.data.profile.nickname}.`);
+        } else {
+          pushToast(
+            'error',
+            res.error || 'Could not complete Google Sign-In. Please try signing in again.'
+          );
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [pushToast, updateSettings]);
 
   // Automatically initialize or hydrate the server-backed guest profile on mount
   // (skipped while viewing standalone public compliance pages like /delete-account or /privacy)
@@ -1580,6 +1860,18 @@ export default function App() {
             updateSettings({ ...settings, selectedAvatarId });
             if (selectedAvatarId) syncProfileIdentity({ avatarId: selectedAvatarId });
           }}
+          onOpenPublicRooms={(playerName, avatarId) => {
+            updateSettings({
+              ...settings,
+              playerName,
+              selectedAvatarId: avatarId ?? settings.selectedAvatarId,
+            });
+            syncProfileIdentity({
+              nickname: playerName,
+              avatarId: avatarId || undefined,
+            });
+            navigateToScreen('public-rooms');
+          }}
           onOpenCreateRoom={(playerName, avatarId, visibility) => {
             updateSettings({
               ...settings,
@@ -1679,6 +1971,44 @@ export default function App() {
             setProfileAuthMode('overview');
             setReturnScreen('welcome');
             setScreen('profile');
+          }}
+          externalError={homeError}
+          onDismissError={() => setHomeError(null)}
+        />
+      );
+    }
+
+    if (screen === 'public-rooms') {
+      return (
+        <PublicRoomsScreen
+          playerName={settings.playerName}
+          avatarId={settings.selectedAvatarId || undefined}
+          onBack={() => setScreen('welcome')}
+          onCreatePublicRoom={() => {
+            setCreateInitialMode('online');
+            setCreateInitialVisibility('public');
+            setScreen('create');
+          }}
+          onJoinPublicRoom={({ roomCode, playerName, avatarId }) => {
+            cancelPendingRestore();
+            const chosenAvatarId = avatarId ?? settings.selectedAvatarId;
+            updateSettings({ ...settings, playerName, selectedAvatarId: chosenAvatarId });
+            syncProfileIdentity({
+              nickname: playerName,
+              avatarId: chosenAvatarId || undefined,
+            });
+            setLocalGame(null);
+            setDepartedSafeSnapshot(null);
+            const profileCreds = getProfileAuthCredentials();
+            mpClientRef.current?.clearAwayOnHome();
+            setRejoinableRoom(null);
+            mpClientRef.current?.send({
+              type: 'join_room',
+              roomCode,
+              playerName,
+              ...(chosenAvatarId ? { avatarId: chosenAvatarId } : {}),
+              ...(profileCreds ?? {}),
+            });
           }}
           externalError={homeError}
           onDismissError={() => setHomeError(null)}
@@ -1848,6 +2178,7 @@ export default function App() {
           connectionInfo={connectionInfo}
           onRetryReconnect={handleRetryReconnect}
           onReturnHome={handleReturnHomeFromDisconnect}
+          roomChat={onlineRoom ? activeRoomChatProps : undefined}
         />
       );
     }
@@ -1947,6 +2278,7 @@ export default function App() {
               onVoicePttChange={(pressed) => voiceManagerRef.current?.setPttPressed(pressed)}
               onToggleVoicePeerMuted={(peerId) => voiceManagerRef.current?.togglePeerMuted(peerId)}
               onDismissVoiceError={() => voiceManagerRef.current?.clearError()}
+              roomChat={onlineRoom ? activeRoomChatProps : undefined}
             />
 
             {/* Rules / Settings Overlay above active CardTableScreen so timers never unmount or reset */}

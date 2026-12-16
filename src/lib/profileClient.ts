@@ -592,7 +592,7 @@ export async function startGoogleSignInPopup(): Promise<
   }
 
   const existing = readStoredProfileCredentials();
-  let authUrl: string;
+  let launchUrl: string;
   try {
     const res = await fetch('/api/auth/google/url', {
       headers: buildAuthHeader(existing),
@@ -600,7 +600,7 @@ export async function startGoogleSignInPopup(): Promise<
       cache: 'no-store',
     });
     const json = (await res.json()) as
-      | { ok: true; url: string }
+      | { ok: true; url: string; startUrl?: string }
       | { ok: false; code?: string; error?: string };
     if (!res.ok || !json.ok || !json.url) {
       return {
@@ -609,7 +609,9 @@ export async function startGoogleSignInPopup(): Promise<
         error: (!json.ok && json.error) || 'Google Sign-In is currently unavailable.',
       };
     }
-    authUrl = json.url;
+    // Prefer same-origin first-party startUrl so the popup binds its HttpOnly OAuth cookie
+    // on a top-level navigation response (fixes Brave Shields & Safari ITP cookie blocking).
+    launchUrl = json.startUrl || json.url;
   } catch {
     return { ok: false, error: 'Unable to connect to server for Google Sign-In.' };
   }
@@ -619,15 +621,18 @@ export async function startGoogleSignInPopup(): Promise<
   const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
   const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
   const popup = window.open(
-    authUrl,
+    launchUrl,
     'last_donkey_google_oauth',
     `width=${width},height=${height},left=${left},top=${top},popup=yes,noopener=no`
   );
 
   if (!popup) {
+    // Clean same-tab redirect fallback when popups are blocked (e.g. strict mobile/Brave settings)
+    window.location.assign(launchUrl);
     return {
       ok: false,
-      error: 'Popup was blocked by your browser. Please allow popups for this site and try again.',
+      cancelled: true,
+      error: 'Redirecting to Google Sign-In…',
     };
   }
 
@@ -736,6 +741,74 @@ export async function startGoogleSignInPopup(): Promise<
       };
     }
 
+    return { ok: true, account: json.account, data: loaded.data };
+  } catch {
+    return { ok: false, error: 'Unable to complete Google Sign-In with server.' };
+  }
+}
+
+/**
+ * Completes a same-tab Google OAuth redirect return (`/?google_auth=complete`)
+ * by exchanging the short-lived HttpOnly exchange cookie for an authenticated session.
+ */
+export async function completeGoogleRedirectSignIn(): Promise<
+  | { ok: true; account: AuthenticatedAccountDetails; data: ProfileWithAccount }
+  | { ok: false; error: string }
+> {
+  if (typeof window === 'undefined') {
+    return { ok: false, error: 'Browser environment required.' };
+  }
+  const existing = readStoredProfileCredentials();
+  try {
+    const exchangeRes = await fetch('/api/auth/google/exchange', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const json = (await exchangeRes.json()) as
+      | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+      | { ok: false; code?: string; error?: string };
+    if (!exchangeRes.ok || !json.ok) {
+      return {
+        ok: false,
+        error: (!json.ok && json.error) || 'Google sign-in session expired. Please try again.',
+      };
+    }
+
+    writeStoredProfileCredentials({
+      playerId: json.account.playerId,
+      sessionToken: json.sessionToken,
+      ...(existing?.playerId === json.account.playerId && existing.profileSecret
+        ? { profileSecret: existing.profileSecret }
+        : {}),
+      ...(existing?.playerId === json.account.playerId && existing.recoveryCode
+        ? { recoveryCode: existing.recoveryCode }
+        : {}),
+    });
+
+    const loaded = await fetchMyProfile();
+    if (!loaded.ok) {
+      return {
+        ok: true,
+        account: json.account,
+        data: {
+          profile: {
+            playerId: json.account.playerId,
+            nickname: json.account.nickname,
+            avatarId: json.account.avatarId,
+            isGuest: json.account.isGuest,
+            authProvider: json.account.authProvider,
+            createdAt: json.account.createdAt,
+            updatedAt: json.account.updatedAt,
+          },
+          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          ongoingGames: [],
+          completedGames: [],
+          account: json.account,
+        },
+      };
+    }
     return { ok: true, account: json.account, data: loaded.data };
   } catch {
     return { ok: false, error: 'Unable to complete Google Sign-In with server.' };
@@ -912,14 +985,14 @@ export async function verifyGoogleAccountForDeletion(): Promise<
     return { ok: false, error: 'Google verification is only available in the browser.' };
   }
 
-  let authUrl: string;
+  let launchUrl: string;
   try {
     const res = await fetch('/api/auth/google/url', {
       credentials: 'include',
       cache: 'no-store',
     });
     const json = (await res.json()) as
-      | { ok: true; url: string }
+      | { ok: true; url: string; startUrl?: string }
       | { ok: false; code?: string; error?: string };
     if (!res.ok || !json.ok || !json.url) {
       return {
@@ -928,7 +1001,7 @@ export async function verifyGoogleAccountForDeletion(): Promise<
         error: (!json.ok && json.error) || 'Google Sign-In is currently unavailable.',
       };
     }
-    authUrl = json.url;
+    launchUrl = json.startUrl || json.url;
   } catch {
     return { ok: false, error: 'Unable to connect to server for Google verification.' };
   }
@@ -938,7 +1011,7 @@ export async function verifyGoogleAccountForDeletion(): Promise<
   const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
   const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
   const popup = window.open(
-    authUrl,
+    launchUrl,
     'last_donkey_google_delete_verify',
     `width=${width},height=${height},left=${left},top=${top},popup=yes,noopener=no`
   );

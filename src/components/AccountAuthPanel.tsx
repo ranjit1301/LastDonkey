@@ -1072,6 +1072,13 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
                 shared with other players.
               </p>
               <p>
+                <strong>Online Room Chat Conduct &amp; Safety:</strong> Real-time room chat is
+                provided for friendly communication in online public and private tables. Harassment,
+                hate speech, spam, sharing personal contact details, or colluding in ranked matches
+                are strictly prohibited. You may mute, block, or report other players at any time;
+                reported messages are retained for up to 30 days for moderation review.
+              </p>
+              <p>
                 <strong>Fair Play &amp; Account Deletion:</strong> Automated collusion guards protect
                 competitive rankings. You may permanently delete your account and erase your private
                 contact data at any time from your Profile screen or via our public{' '}

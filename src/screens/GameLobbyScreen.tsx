@@ -17,6 +17,7 @@ import {
   ShieldOff,
   Trophy,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import { DIFFICULTY_META, getDealingCounts, type PlayerConfig } from '../engine';
@@ -25,9 +26,14 @@ import { PlayerAvatar } from '../components/BotAvatar';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { DifficultySelector } from '../components/DifficultySelector';
 import { MakeHostConfirmModal } from '../components/MakeHostConfirmModal';
+import {
+  RoomChatPanel,
+  RoomChatToggleButton,
+} from '../components/RoomChatPanel';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import { getBotAvatarById } from '../lib/botAvatars';
 import type { ConnectionStatusInfo } from '../lib/multiplayerClient';
+import type { RoomChatMessage } from '../server/roomTypes';
 import {
   buildInviteMessage,
   buildSmsShareUrl,
@@ -72,6 +78,22 @@ interface GameLobbyScreenProps {
   connectionInfo?: ConnectionStatusInfo;
   onRetryReconnect?: () => void;
   onReturnHome?: () => void;
+  roomChat?: {
+    messages: RoomChatMessage[];
+    unreadCount: number;
+    isOpen: boolean;
+    onToggleOpen: () => void;
+    onClose: () => void;
+    onSendMessage: (text: string, quickMessage?: boolean) => void;
+    onReportMessage: (messageId: string, reason: string) => void;
+    mutedPlayerIds: ReadonlySet<string>;
+    blockedPlayerIds: ReadonlySet<string>;
+    reportedMessageIds: ReadonlySet<string>;
+    onToggleMutePlayer: (playerId: string, playerName: string) => void;
+    onToggleBlockPlayer: (playerId: string, playerName: string) => void;
+    feedback?: { kind: 'error' | 'success'; text: string } | null;
+    onDismissFeedback?: () => void;
+  };
 }
 
 export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
@@ -95,6 +117,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   connectionInfo,
   onRetryReconnect,
   onReturnHome,
+  roomChat,
 }) => {
   const [copiedType, setCopiedType] = useState<'code' | 'link' | 'sms' | null>(null);
   const [editingAvatarSeatKey, setEditingAvatarSeatKey] = useState<string | null>(null);
@@ -223,41 +246,74 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
     ? Math.max(0, capacity - seatsCount)
     : Math.max(0, 6 - seatsCount);
 
+  const lobbyHeading = isOnline
+    ? onlineRoom?.visibility === 'public'
+      ? 'Public Room Lobby'
+      : 'Private Room Lobby'
+    : localConfig?.mode === 'pass-and-play'
+      ? 'Pass & Play Lobby'
+      : 'Practice vs Bots Lobby';
+
+  const lobbySubtitle = isOnline
+    ? `${tableName} · Room ${roomCode}`
+    : (() => {
+        const modeLabel =
+          localConfig?.mode === 'pass-and-play' ? 'Pass & Play' : 'Practice vs Bots';
+        return tableName.trim().toLowerCase() === modeLabel.toLowerCase()
+          ? `${seatsCount} players · Local table`
+          : `${tableName} · ${seatsCount} players`;
+      })();
+
+  const lobbyTitleIcon = isOnline ? (
+    onlineRoom?.visibility === 'public' ? (
+      <Globe className="w-4 h-4" />
+    ) : (
+      <Lock className="w-4 h-4" />
+    )
+  ) : localConfig?.mode === 'pass-and-play' ? (
+    <Users className="w-4 h-4" />
+  ) : (
+    <Bot className="w-4 h-4" />
+  );
+
   return (
-    <div className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col safe-px-screen">
+    <div
+      data-testid="game-lobby-screen"
+      className="min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col safe-px-screen"
+    >
       <SkeuoTopBar
-        title="Lobby"
-        subtitle={
-          isOnline
-            ? tableName
-            : (() => {
-                const modeLabel =
-                  localConfig?.mode === 'pass-and-play' ? 'Pass & Play' : 'Practice vs Bots';
-                return tableName.trim().toLowerCase() === modeLabel.toLowerCase()
-                  ? modeLabel
-                  : `${tableName} · ${modeLabel}`;
-              })()
-        }
+        title={lobbyHeading}
+        subtitle={lobbySubtitle}
+        titleIcon={lobbyTitleIcon}
         onBack={onLeave}
         backLabel="Back"
         rightSlot={
-          <button
-            type="button"
-            onClick={() => handleCopy(roomCode, 'code')}
-            className="skeuo-btn-silver min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-mono font-bold tracking-wider text-[#1B4930] dark:text-[#E6EEF9] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-            title="Copy room code"
-          >
-            {copiedType === 'code' ? (
-              <Check className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80]" />
-            ) : (
-              <Copy className="w-3.5 h-3.5 text-[#8E6520] dark:text-[#F59E0B]" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isOnline && onlineRoom && roomChat && (
+              <RoomChatToggleButton
+                unreadCount={roomChat.unreadCount}
+                isOpen={roomChat.isOpen}
+                onToggle={roomChat.onToggleOpen}
+              />
             )}
-            {roomCode}
-          </button>
+            <button
+              type="button"
+              onClick={() => handleCopy(roomCode, 'code')}
+              className="skeuo-btn-silver min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-mono font-bold tracking-wider text-[#1B4930] dark:text-[#E6EEF9] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              title="Copy room code"
+            >
+              {copiedType === 'code' ? (
+                <Check className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80]" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-[#8E6520] dark:text-[#F59E0B]" />
+              )}
+              {roomCode}
+            </button>
+          </div>
         }
       />
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-3.5 sm:px-6 pb-36 pt-2 space-y-5">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 pb-36 pt-2 space-y-5">
         {isOnline && connectionInfo && connectionInfo.status !== 'connected' && (
           <ConnectionBanner
             connectionInfo={connectionInfo}
@@ -1085,6 +1141,26 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
           }
         }}
       />
+
+      {isOnline && onlineRoom && roomChat && (
+        <RoomChatPanel
+          roomCode={onlineRoom.roomCode}
+          currentPlayerId={onlineRoom.yourPlayerId}
+          messages={roomChat.messages}
+          isOpen={roomChat.isOpen}
+          onClose={roomChat.onClose}
+          onSendMessage={roomChat.onSendMessage}
+          onReportMessage={roomChat.onReportMessage}
+          mutedPlayerIds={roomChat.mutedPlayerIds}
+          blockedPlayerIds={roomChat.blockedPlayerIds}
+          reportedMessageIds={roomChat.reportedMessageIds}
+          onToggleMutePlayer={roomChat.onToggleMutePlayer}
+          onToggleBlockPlayer={roomChat.onToggleBlockPlayer}
+          chatFeedback={roomChat.feedback}
+          onDismissFeedback={roomChat.onDismissFeedback}
+          disabled={isOnlineDisconnected}
+        />
+      )}
     </div>
   );
 };

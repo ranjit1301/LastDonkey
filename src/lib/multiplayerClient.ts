@@ -5,6 +5,7 @@ import type {
   LeaveRoomReason,
   PublicRoomSummary,
   RejoinableRoomSummary,
+  RoomChatMessage,
   RoomNotification,
   RoomStatus,
   RoomVisibility,
@@ -49,6 +50,8 @@ const NON_QUEUEABLE_IN_ROOM_ACTIONS: ReadonlySet<ClientMessage['type']> = new Se
   'voluntary_exit',
   'finish_game',
   'send_emoji',
+  'send_chat',
+  'report_chat_message',
   'voice_state',
   'voice_signal',
 ]);
@@ -116,6 +119,9 @@ export interface MultiplayerCallbacks {
     rematchActive: boolean;
   }) => void;
   onEmojiReaction?: (reaction: TableEmojiEvent) => void;
+  onChatHistory?: (roomCode: string, messages: RoomChatMessage[]) => void;
+  onChatMessage?: (message: RoomChatMessage) => void;
+  onChatReportAck?: (info: { messageId: string; reportId: string }) => void;
   onVoiceRoster?: (roomCode: string, participants: VoiceParticipantState[]) => void;
   onVoiceSignal?: (roomCode: string, fromPlayerId: string, signal: VoiceSignalPayload) => void;
 }
@@ -896,6 +902,18 @@ export class MultiplayerClient {
           break;
         case 'emoji_reaction':
           this.callbacks.onEmojiReaction?.(msg.reaction);
+          break;
+        case 'chat_history':
+          this.callbacks.onChatHistory?.(msg.roomCode, msg.messages);
+          break;
+        case 'chat_message':
+          this.callbacks.onChatMessage?.(msg.message);
+          break;
+        case 'chat_report_ack':
+          this.callbacks.onChatReportAck?.({
+            messageId: msg.messageId,
+            reportId: msg.reportId,
+          });
           break;
         case 'voice_roster':
           this.callbacks.onVoiceRoster?.(msg.roomCode, msg.participants);

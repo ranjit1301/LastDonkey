@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Globe, Lock } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Globe, Lock, Users } from 'lucide-react';
 import { getDealingCounts, type DifficultyMode } from '../engine';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { PlayerAvatar } from '../components/BotAvatar';
@@ -137,11 +137,22 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
       <SkeuoTopBar
         title={pageHeading}
         subtitle={pageSubtitle}
+        titleIcon={
+          createMode === 'online' ? (
+            isPublicRoom ? (
+              <Globe className="w-4 h-4" />
+            ) : (
+              <Lock className="w-4 h-4" />
+            )
+          ) : (
+            <Users className="w-4 h-4" />
+          )
+        }
         onBack={onBack}
-        maxWidthClass="max-w-2xl"
+        maxWidthClass="max-w-3xl"
       />
 
-      <main className="flex-1 w-full max-w-2xl mx-auto px-3.5 sm:px-6 safe-pb-main pt-2">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 safe-pb-main pt-2">
         <SkeuoPanel screws className="p-5 sm:p-7">
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Entry-point room type summary (no redundant visibility toggle) */}
@@ -159,8 +170,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                   {isPublicRoom ? (
                     <>
                       <strong className="text-[#231D17] dark:text-[#F4F7FC]">Public Room</strong> ·
-                      Listed in Public Rooms on the Home screen so players can join open seats
-                      directly until full.
+                      Listed in Public Rooms so players can join open seats directly until full.
                     </>
                   ) : (
                     <>

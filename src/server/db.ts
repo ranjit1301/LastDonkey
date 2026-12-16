@@ -307,10 +307,26 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
       `CREATE INDEX IF NOT EXISTS idx_matches_status_updated ON matches(status, updated_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_participants_profile ON match_participants(profile_player_id, match_id)`,
       `CREATE INDEX IF NOT EXISTS idx_auth_sessions_player ON auth_sessions(player_id, revoked_at)`,
+      `CREATE TABLE IF NOT EXISTS chat_reports (
+        id TEXT PRIMARY KEY,
+        room_code TEXT NOT NULL,
+        match_id TEXT,
+        message_id TEXT NOT NULL,
+        reporter_player_id TEXT NOT NULL,
+        reporter_profile_id TEXT,
+        reported_player_id TEXT NOT NULL,
+        reported_profile_id TEXT,
+        reported_sender_name TEXT NOT NULL,
+        message_text TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        retain_until INTEGER NOT NULL
+      )`,
       `CREATE INDEX IF NOT EXISTS idx_verification_lookup ON verification_challenges(player_id, purpose, channel, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_ranking_tx_player ON ranking_point_transactions(player_id, player_count_category, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_ranking_tx_match ON ranking_point_transactions(match_id)`,
       `CREATE INDEX IF NOT EXISTS idx_leaderboard_rank_lookup ON leaderboard_stats(player_count_category, period_type, period_key, points DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_chat_reports_created ON chat_reports(created_at DESC)`,
     ];
 
     await batchWrite(ddl);
@@ -335,6 +351,7 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     'verification_challenges',
     'ranking_point_transactions',
     'leaderboard_stats',
+    'chat_reports',
   ] as const;
 
   const EXPECTED_INDEXES = [
@@ -346,6 +363,7 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     'idx_ranking_tx_player',
     'idx_ranking_tx_match',
     'idx_leaderboard_rank_lookup',
+    'idx_chat_reports_created',
     'idx_matches_owner_lease',
     'idx_players_verified_email',
     'idx_players_verified_phone',

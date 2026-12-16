@@ -34,8 +34,14 @@ interface PendingExchangeTicket {
   expiresAt: number;
 }
 
+interface PendingStartTicket {
+  guestPlayerId: string | null;
+  expiresAt: number;
+}
+
 const STATE_TTL_MS = 10 * 60_000; // 10 minutes
 const EXCHANGE_TTL_MS = 2 * 60_000; // 2 minutes
+const START_TICKET_TTL_MS = 2 * 60_000; // 2 minutes
 const MAX_PENDING_ENTRIES = 1000;
 
 export const OAUTH_NONCE_COOKIE = 'ld_oauth_state_nonce';
@@ -44,6 +50,7 @@ export const OAUTH_EXCHANGE_COOKIE = 'ld_google_exchange';
 const globalOAuthStore = globalThis as typeof globalThis & {
   __ldGoogleOAuthStates?: Map<string, PendingOAuthState>;
   __ldGoogleOAuthExchanges?: Map<string, PendingExchangeTicket>;
+  __ldGoogleOAuthStartTickets?: Map<string, PendingStartTicket>;
 };
 
 const pendingStates = (globalOAuthStore.__ldGoogleOAuthStates ??= new Map<
@@ -53,6 +60,10 @@ const pendingStates = (globalOAuthStore.__ldGoogleOAuthStates ??= new Map<
 const pendingExchanges = (globalOAuthStore.__ldGoogleOAuthExchanges ??= new Map<
   string,
   PendingExchangeTicket
+>());
+const pendingStartTickets = (globalOAuthStore.__ldGoogleOAuthStartTickets ??= new Map<
+  string,
+  PendingStartTicket
 >());
 
 function sha256Hex(value: string): string {
@@ -128,8 +139,8 @@ export function isAllowedRequestOrigin(
   }
 }
 
-export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
+export function parseAllCookies(cookieHeader: string | undefined): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
   if (!cookieHeader) return out;
   for (const part of cookieHeader.split(';')) {
     const idx = part.indexOf('=');
@@ -137,13 +148,48 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
     const key = part.slice(0, idx).trim();
     const rawVal = part.slice(idx + 1).trim();
     if (!key) continue;
+    let decoded = rawVal;
     try {
-      out[key] = decodeURIComponent(rawVal);
+      decoded = decodeURIComponent(rawVal);
     } catch {
-      out[key] = rawVal;
+      decoded = rawVal;
+    }
+    if (!out[key]) {
+      out[key] = [];
+    }
+    out[key].push(decoded);
+  }
+  return out;
+}
+
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const all = parseAllCookies(cookieHeader);
+  const out: Record<string, string> = {};
+  for (const [key, values] of Object.entries(all)) {
+    if (values.length > 0) {
+      out[key] = values[values.length - 1];
     }
   }
   return out;
+}
+
+/**
+ * Selects SameSite=None ONLY for HTTPS cross-site / iframe requests (e.g. embedded previews),
+ * and uses first-party SameSite=Lax for standard top-level browsers (Brave, Chrome, Safari,
+ * Firefox, Edge, Android) so strict privacy shields never drop the OAuth verification cookie.
+ */
+export function resolveOAuthCookieSameSite(params: {
+  secure: boolean;
+  secFetchSite?: string | undefined;
+  secFetchDest?: string | undefined;
+}): 'Lax' | 'None' {
+  if (!params.secure) return 'Lax';
+  const fetchSite = (params.secFetchSite ?? '').trim().toLowerCase();
+  const fetchDest = (params.secFetchDest ?? '').trim().toLowerCase();
+  if (fetchSite === 'cross-site' || fetchDest === 'iframe') {
+    return 'None';
+  }
+  return 'Lax';
 }
 
 export function buildOAuthCookieHeader(params: {
@@ -152,18 +198,46 @@ export function buildOAuthCookieHeader(params: {
   path: string;
   maxAgeSeconds: number;
   secure: boolean;
+  sameSite?: 'Lax' | 'None';
 }): string {
+  const sameSite: 'Lax' | 'None' = params.secure ? (params.sameSite ?? 'Lax') : 'Lax';
   const parts = [
     `${params.name}=${encodeURIComponent(params.value)}`,
     'HttpOnly',
     `Path=${params.path}`,
     `Max-Age=${Math.max(0, Math.floor(params.maxAgeSeconds))}`,
-    params.secure ? 'SameSite=None' : 'SameSite=Lax',
+    `SameSite=${sameSite}`,
   ];
   if (params.secure) {
     parts.push('Secure');
   }
   return parts.join('; ');
+}
+
+/**
+ * Issues a single-use short-lived ticket so a popup or top-level navigation to
+ * `/auth/google/start?ticket=...` can bind the HttpOnly OAuth state nonce cookie directly
+ * on a first-party navigation response (fixing Brave Shields / Safari ITP cookie isolation).
+ */
+export function issueGoogleStartTicket(guestPlayerId: string | null): string {
+  const now = Date.now();
+  pruneMap(pendingStartTickets, now);
+  const ticket = crypto.randomBytes(24).toString('base64url');
+  pendingStartTickets.set(ticket, {
+    guestPlayerId,
+    expiresAt: now + START_TICKET_TTL_MS,
+  });
+  return ticket;
+}
+
+export function consumeGoogleStartTicket(
+  ticket: string | undefined
+): { guestPlayerId: string | null } | null {
+  if (!ticket) return null;
+  const entry = pendingStartTickets.get(ticket);
+  pendingStartTickets.delete(ticket);
+  if (!entry || entry.expiresAt <= Date.now()) return null;
+  return { guestPlayerId: entry.guestPlayerId };
 }
 
 export function createGoogleAuthorizationRequest(params: {
@@ -213,11 +287,17 @@ export function createGoogleAuthorizationRequest(params: {
 
 export function consumeGoogleOAuthState(
   state: string | undefined,
-  cookieNonce: string | undefined
+  cookieNonce: string | readonly string[] | undefined
 ):
   | { ok: true; codeVerifier: string; guestPlayerId: string | null }
   | { ok: false; message: string } {
-  if (!state || !cookieNonce) {
+  const candidates = Array.isArray(cookieNonce)
+    ? cookieNonce.filter((v): v is string => typeof v === 'string' && v.length > 0)
+    : typeof cookieNonce === 'string' && cookieNonce.length > 0
+      ? [cookieNonce]
+      : [];
+
+  if (!state || candidates.length === 0) {
     return { ok: false, message: 'Missing OAuth state or verification cookie. Please try signing in again.' };
   }
   const entry = pendingStates.get(state);
@@ -226,9 +306,16 @@ export function consumeGoogleOAuthState(
     return { ok: false, message: 'Sign-in session expired. Please try again.' };
   }
 
-  const actualHash = Buffer.from(sha256Hex(cookieNonce), 'hex');
   const expectedHash = Buffer.from(entry.nonceHash, 'hex');
-  if (actualHash.length !== expectedHash.length || !crypto.timingSafeEqual(actualHash, expectedHash)) {
+  const matched = candidates.some((candidate) => {
+    const actualHash = Buffer.from(sha256Hex(candidate), 'hex');
+    return (
+      actualHash.length === expectedHash.length &&
+      crypto.timingSafeEqual(actualHash, expectedHash)
+    );
+  });
+
+  if (!matched) {
     return { ok: false, message: 'Sign-in security verification failed. Please try again.' };
   }
 
@@ -349,13 +436,25 @@ export function issueGoogleExchangeTicket(sessionToken: string, playerId: string
 }
 
 export function consumeGoogleExchangeTicket(
-  ticket: string | undefined
+  ticket: string | readonly string[] | undefined
 ): { sessionToken: string; playerId: string } | null {
-  if (!ticket) return null;
-  const entry = pendingExchanges.get(ticket);
-  pendingExchanges.delete(ticket);
-  if (!entry || entry.expiresAt <= Date.now()) return null;
-  return { sessionToken: entry.sessionToken, playerId: entry.playerId };
+  const candidates = Array.isArray(ticket)
+    ? ticket.filter((v): v is string => typeof v === 'string' && v.length > 0)
+    : typeof ticket === 'string' && ticket.length > 0
+      ? [ticket]
+      : [];
+  if (candidates.length === 0) return null;
+
+  const now = Date.now();
+  for (const candidate of candidates) {
+    const entry = pendingExchanges.get(candidate);
+    if (!entry) continue;
+    pendingExchanges.delete(candidate);
+    if (entry.expiresAt > now) {
+      return { sessionToken: entry.sessionToken, playerId: entry.playerId };
+    }
+  }
+  return null;
 }
 
 function escapeHtml(text: string): string {
@@ -378,8 +477,11 @@ export function renderOAuthCallbackHtml(
 
   const heading = outcome.ok ? 'Sign-In Complete' : 'Sign-In Unsuccessful';
   const bodyText = outcome.ok
-    ? 'Returning you to Last Donkey… This window will close automatically.'
+    ? 'Returning you to Last Donkey…'
     : outcome.error;
+  const fallbackReturnUrl = outcome.ok
+    ? '/?google_auth=complete'
+    : `/?google_auth=error&message=${encodeURIComponent(outcome.error)}`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -389,26 +491,34 @@ export function renderOAuthCallbackHtml(
   <title>${escapeHtml(heading)} — Last Donkey</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #141922; color: #f4f7fc; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 24px; text-align: center; }
-    .card { max-width: 360px; background: #1d2432; border: 1px solid #323e54; border-radius: 16px; padding: 24px; }
+    .card { max-width: 380px; background: #1d2432; border: 1px solid #323e54; border-radius: 16px; padding: 24px; }
     h1 { font-size: 18px; margin: 0 0 8px; }
     p { font-size: 14px; color: #b5c0d4; margin: 0; line-height: 1.5; }
+    a.btn { display: inline-block; margin-top: 16px; padding: 10px 18px; border-radius: 10px; background: #1d7a4b; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; }
   </style>
 </head>
 <body>
   <div class="card">
     <h1>${escapeHtml(heading)}</h1>
     <p>${escapeHtml(bodyText)}</p>
+    <a class="btn" href="${escapeHtml(fallbackReturnUrl)}">Return to Last Donkey</a>
   </div>
   <script>
     (function () {
       var payload = ${payloadJson};
+      var deliveredToOpener = false;
       try {
         if (window.opener && !window.opener.closed) {
           window.opener.postMessage(payload, window.location.origin);
+          deliveredToOpener = true;
         }
       } catch (e) {}
-      if (payload.type === 'OAUTH_AUTH_SUCCESS') {
-        window.close();
+      if (deliveredToOpener) {
+        if (payload.type === 'OAUTH_AUTH_SUCCESS') {
+          window.close();
+        }
+      } else if (payload.type === 'OAUTH_AUTH_SUCCESS') {
+        window.location.replace(${JSON.stringify(fallbackReturnUrl)});
       }
     })();
   </script>
