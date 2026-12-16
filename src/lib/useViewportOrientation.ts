@@ -46,12 +46,12 @@ export function computeViewportOrientationState(
 
   const dockedChatWidthPx =
     chatDockMode === 'right'
-      ? safeW >= 1200
-        ? 332
-        : safeW >= 920
-          ? 300
-          : isCompactLandscape
-            ? Math.max(236, Math.min(276, Math.round(safeW * 0.34)))
+      ? isCompactLandscape
+        ? Math.max(168, Math.min(240, Math.round(safeW * 0.25)))
+        : safeW >= 1200
+          ? 332
+          : safeW >= 920
+            ? 300
             : 280
       : 0;
 

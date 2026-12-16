@@ -30,13 +30,18 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
     assert.equal(portraitKeyboard.keyboardOpen, true);
     assert.equal(portraitKeyboard.chatDockMode, 'bottom');
 
-    // Landscape phone -> dedicated right-docked chat + compact landscape flag
+    // Landscape phone -> dedicated right-docked ~25% chat + compact landscape flag
     const iphoneLandscape = computeViewportOrientationState(844, 390, 390);
     assert.equal(iphoneLandscape.orientation, 'landscape');
     assert.equal(iphoneLandscape.isLandscape, true);
     assert.equal(iphoneLandscape.isCompactLandscape, true);
     assert.equal(iphoneLandscape.chatDockMode, 'right');
-    assert.ok(iphoneLandscape.dockedChatWidthPx >= 236 && iphoneLandscape.dockedChatWidthPx <= 280);
+    assert.equal(iphoneLandscape.dockedChatWidthPx, 211);
+
+    // Wide landscape phones (e.g. OnePlus 13R 927x421) also stay at ~25% rather than jumping to 300px
+    const onePlusLandscape = computeViewportOrientationState(927, 421, 421);
+    assert.equal(onePlusLandscape.isCompactLandscape, true);
+    assert.equal(onePlusLandscape.dockedChatWidthPx, 232);
 
     // Tablet portrait (768x1024) & Desktop (1440x900) -> dedicated right-docked chat
     const tabletPortrait = computeViewportOrientationState(768, 1024, 1024);
@@ -77,9 +82,9 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
         `Unexpected horizontal overflow for ${totalPlayers}P at 844x390`
       );
 
-      // Landscape phone with docked right chat open (844 - 276 = 568px table width)
+      // Landscape phone with ~25% docked right chat open (844 - 211 = 633px table width)
       const chatOpenBudget = estimateFlatMobileViewportBudget({
-        viewportWidth: 568,
+        viewportWidth: 633,
         viewportHeight: 390,
         totalPlayers,
         playedCardsCount: Math.min(totalPlayers, 6),
@@ -88,7 +93,7 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
       assert.equal(
         chatOpenBudget.hasHorizontalOverflow,
         false,
-        `Unexpected horizontal overflow for ${totalPlayers}P with right chat open (568x390)`
+        `Unexpected horizontal overflow for ${totalPlayers}P with right chat open (633x390)`
       );
     }
   });
@@ -306,6 +311,50 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
 
     assert.ok(gradleSrc.includes('versionCode 6'));
     assert.ok(gradleSrc.includes('versionName "1.5"'));
+  });
+
+  it('prevents landscape felt/timer clipping, keeps hand lift within track padding, supports two-row full-name seats, and scrolls quick chat horizontally', () => {
+    const tableSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/screens/CardTableScreen.tsx'),
+      'utf8'
+    );
+    const handSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/PlayerHandTray.tsx'),
+      'utf8'
+    );
+    const cardSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/PlayingCard.tsx'),
+      'utf8'
+    );
+    const chatSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/RoomChatPanel.tsx'),
+      'utf8'
+    );
+    const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/index.css'), 'utf8');
+
+    // Center felt must never slice Zone 3 turn banner/timer vertically in compact landscape
+    assert.ok(tableSrc.includes('min-h-fit overflow-x-clip'));
+    assert.ok(tableSrc.includes('<AnalogCountdownTimer'));
+    assert.ok(tableSrc.includes("? '2xs'"));
+    assert.ok(tableSrc.includes('data-seat-layout={'));
+    assert.ok(tableSrc.includes("'two-row-full-name'"));
+    assert.ok(tableSrc.includes('pt-2.5 pb-0'));
+
+    // Hand tray padding (10px top / 4px bottom) bounds compactLandscape card lift (-8px) and dim (+2px) so scrollHeight <= clientHeight
+    assert.ok(handSrc.includes("'pt-2.5 pb-1'"));
+    assert.ok(handSrc.includes('compactLandscape={compactLandscape}'));
+    assert.ok(cardSrc.includes('compactLandscape = false'));
+    assert.ok(cardSrc.includes("'-translate-y-2"));
+    assert.ok(cardSrc.includes("'translate-y-[2px]'"));
+
+    // Quick chat horizontal scrolling + 25% compact right dock
+    assert.ok(chatSrc.includes('data-testid="room-chat-quick-replies"'));
+    assert.ok(chatSrc.includes('overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain chat-quick-scrollbar'));
+    assert.ok(chatSrc.includes('onWheel={handleQuickRepliesWheel}'));
+    assert.ok(cssSrc.includes('.chat-quick-scrollbar'));
+    assert.ok(cssSrc.includes('.table-opp-avatar-compact-landscape'));
+    assert.ok(cssSrc.includes('width: 44px;'));
+    assert.ok(cssSrc.includes('height: 48px;'));
   });
 });
 

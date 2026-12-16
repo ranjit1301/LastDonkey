@@ -305,10 +305,21 @@ export function computeMobileTableLayout(
       opponentCount === 1
         ? Math.min(210, usableWidth)
         : Math.floor((usableWidth - (opponentCount - 1) * oppGap) / opponentCount);
-    // Use compact horizontal opponent plaques whenever seats are wide enough (>= 82px)
-    // to keep the opponents row ~36–40px tall across 2P–6P landscape.
-    const useHorizontalOpponentPlaque = opponentCount <= 2 || estSeatWidth >= 82;
-    const minLandscapeFitH = hasMediumAssist ? 344 : 324;
+    // Keep horizontal plaques when seats are wide enough (>= 124px) for full names + mini avatar;
+    // when denser (e.g. 6P with 25% chat open), switch to 2-row plaques so names span full seat width.
+    const useHorizontalOpponentPlaque = opponentCount <= 2 || estSeatWidth >= 124;
+    const hasSuitJumpBar = handSize >= 13;
+    const minLandscapeFitH =
+      28 +
+      (hasMediumAssist ? 20 : 0) +
+      (useHorizontalOpponentPlaque ? 28 : 38) +
+      115 +
+      4 +
+      (hasSuitJumpBar ? 21 : 0) +
+      14 +
+      48 +
+      25 +
+      4;
 
     return {
       isMobile,
@@ -474,18 +485,18 @@ export function estimateFlatMobileViewportBudget(
       ? Math.min(200, usableWidth)
       : Math.floor((usableWidth - (layout.opponentCount - 1) * oppGap) / layout.opponentCount);
 
-  const playedCardW = layout.isCompactLandscape ? 42 : layout.playedCardSize === 'xs' ? 44 : 56;
+  const playedCardW = layout.isCompactLandscape ? 36 : layout.playedCardSize === 'xs' ? 44 : 56;
   const playedGap = layout.isCompactLandscape || playedCardsCount >= 5 ? 4 : 6;
   const playedCardsRowWidthPx =
     playedCardsCount > 0 ? playedCardsCount * playedCardW + (playedCardsCount - 1) * playedGap : 0;
 
   // Vertical budget (px) matching CardTableScreen + PlayerHandTray + compact landscape/portrait classes
-  const headerH = layout.isCompactLandscape ? 34 : layout.isCompactPortrait ? 40 : 48;
+  const headerH = layout.isCompactLandscape ? 28 : layout.isCompactPortrait ? 40 : 48;
   const mediumBarH = hasMediumAssist ? (layout.isCompactLandscape ? 20 : layout.isCompactPortrait ? 24 : 34) : 0;
   const opponentsH = layout.isCompactLandscape
     ? layout.useHorizontalOpponentPlaque
-      ? 34
-      : 48
+      ? 28
+      : 38
     : layout.isCompactPortrait
       ? layout.useHorizontalOpponentPlaque
         ? 42
@@ -494,16 +505,16 @@ export function estimateFlatMobileViewportBudget(
         ? 72
         : 80;
 
-  const playedCardH = layout.isCompactLandscape ? 52 : layout.playedCardSize === 'xs' ? 64 : 80;
+  const playedCardH = layout.isCompactLandscape ? 42 : layout.playedCardSize === 'xs' ? 64 : 80;
   const centerFeltH = layout.isCompactLandscape
-    ? 18 + (playedCardH + 12) + 34 + 8
+    ? 4 + 17 + (playedCardH + 10 + 12) + 30
     : layout.isCompactPortrait
       ? 20 + (playedCardH + 13) + 36 + 10
       : 22 + 4 + (playedCardH + 18) + 4 + 48 + 22;
 
   const naturalHandCardH = handSize <= 18 ? 100 : handSize <= 28 ? 90 : 80;
   const effectiveHandCardH = layout.isCompactLandscape
-    ? 56
+    ? 48
     : layout.isCompactPortrait
       ? 70
       : layout.handCardSizeOverride === 'sm'
@@ -512,12 +523,12 @@ export function estimateFlatMobileViewportBudget(
           ? Math.min(naturalHandCardH, 90)
           : naturalHandCardH;
 
-  const suitBarH = handSize >= 13 ? (layout.isCompactLandscape ? 22 : layout.isCompactPortrait ? 24 : layout.compactMobileHand ? 26 : 36) : 0;
-  const handTrackPadH = layout.isCompactLandscape ? 6 : layout.isCompactPortrait ? 10 : layout.compactMobileHand ? 14 : 24;
+  const suitBarH = handSize >= 13 ? (layout.isCompactLandscape ? 21 : layout.isCompactPortrait ? 24 : layout.compactMobileHand ? 26 : 36) : 0;
+  const handTrackPadH = layout.isCompactLandscape ? 14 : layout.isCompactPortrait ? 10 : layout.compactMobileHand ? 14 : 24;
   const handContainerPadH = layout.isCompactLandscape ? 4 : layout.isCompactPortrait ? 6 : 12;
-  const footerH = layout.isCompactLandscape ? 32 : layout.isCompactPortrait ? 36 : 48;
+  const footerH = layout.isCompactLandscape ? 25 : layout.isCompactPortrait ? 36 : 48;
   const handZoneH = handContainerPadH + suitBarH + handTrackPadH + effectiveHandCardH + footerH;
-  const mainVerticalPadAndGaps = layout.isCompactLandscape ? 6 : layout.isCompactPortrait ? 12 : 18;
+  const mainVerticalPadAndGaps = layout.isCompactLandscape ? 4 : layout.isCompactPortrait ? 12 : 18;
 
   const reservedBottomChatHeightPx = !layout.isCompactLandscape && layout.isMobile
     ? bottomChatOpen

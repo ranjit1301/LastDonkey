@@ -193,6 +193,7 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const quickRepliesRef = useRef<HTMLDivElement | null>(null);
 
   // Live 250ms ticker while a rate-limit cooldown is active so remaining seconds count down accurately
   const hasActiveCooldown = typeof cooldownUntilMs === 'number' && cooldownUntilMs > nowMs;
@@ -304,6 +305,18 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
   };
 
   const isRightDock = dockMode === 'right';
+  const isCompactRightDock = isRightDock && compact;
+
+  const handleQuickRepliesWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = quickRepliesRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 2) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      el.scrollLeft = Math.max(0, Math.min(maxScroll, el.scrollLeft + e.deltaY));
+    }
+  };
+
   const dockContainerClass = isRightDock
     ? 'shrink-0 h-full flex flex-col overflow-hidden skeuo-panel rounded-none border-y-0 border-r-0 border-l border-[#D8CBB5] dark:border-[#2B374C] pb-[env(safe-area-inset-bottom,0px)]'
     : `shrink-0 w-full flex flex-col overflow-hidden skeuo-panel rounded-t-[18px] rounded-b-none border-x-0 border-b-0 border-t border-[#D8CBB5] dark:border-[#2B374C] pb-[env(safe-area-inset-bottom,0px)] ${
@@ -323,18 +336,30 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
       {/* Docked Header */}
       <div
         className={`skeuo-topbar-active ${
-          compact || !isRightDock ? 'px-3 py-1.5' : 'px-3.5 py-2.5'
-        } flex items-center justify-between gap-2 shrink-0 border-b border-[#D8CBB5] dark:border-[#2B374C]`}
+          isCompactRightDock ? 'px-2 py-1' : compact || !isRightDock ? 'px-3 py-1.5' : 'px-3.5 py-2.5'
+        } flex items-center justify-between gap-1.5 shrink-0 border-b border-[#D8CBB5] dark:border-[#2B374C]`}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="skeuo-topbar-accent-icon w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0">
-            <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            className={`skeuo-topbar-accent-icon ${
+              isCompactRightDock ? 'w-6 h-6' : 'w-7 h-7'
+            } rounded-full inline-flex items-center justify-center shrink-0`}
+          >
+            <MessageSquare className={isCompactRightDock ? 'w-3 h-3' : 'w-3.5 h-3.5'} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 className="skeuo-topbar-title font-display text-xs sm:text-sm font-bold leading-tight truncate">
+            <h2
+              className={`skeuo-topbar-title font-display ${
+                isCompactRightDock ? 'text-[11px]' : 'text-xs sm:text-sm'
+              } font-bold leading-tight truncate`}
+            >
               Room Chat
             </h2>
-            <p className="skeuo-topbar-subtitle text-[10px] font-semibold truncate">
+            <p
+              className={`skeuo-topbar-subtitle ${
+                isCompactRightDock ? 'text-[9px]' : 'text-[10px]'
+              } font-semibold truncate`}
+            >
               Room {roomCode} · Live table
             </p>
           </div>
@@ -357,7 +382,9 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
             onClick={onClose}
             aria-label="Collapse room chat"
             title="Collapse chat"
-            className="skeuo-btn-silver w-7 h-7 rounded-full inline-flex items-center justify-center text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0"
+            className={`skeuo-btn-silver ${
+              isCompactRightDock ? 'w-6 h-6' : 'w-7 h-7'
+            } rounded-full inline-flex items-center justify-center text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0`}
           >
             {isRightDock ? (
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
@@ -509,7 +536,9 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
       {/* Messages Feed */}
       <div
         data-testid="room-chat-messages"
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2 space-y-2 hand-scrollbar"
+        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${
+          isCompactRightDock ? 'px-1.5 py-1.5 space-y-1.5' : 'px-2.5 py-2 space-y-2'
+        } hand-scrollbar`}
       >
         {visibleMessages.length === 0 ? (
           <div className="h-full min-h-[60px] flex flex-col items-center justify-center text-center px-2 py-2 space-y-1">
@@ -541,7 +570,9 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
                   />
                 </div>
                 <div
-                  className={`min-w-0 max-w-[84%] rounded-xl px-2.5 py-1.5 border ${
+                  className={`min-w-0 ${
+                    isCompactRightDock ? 'max-w-[88%] rounded-lg px-2 py-1' : 'max-w-[84%] rounded-xl px-2.5 py-1.5'
+                  } border ${
                     isOwn
                       ? 'bg-[#E6F5EC] border-[#9BD1B0] dark:bg-[#143726] dark:border-[#2B7A50] text-[#153E28] dark:text-[#ECFDF5]'
                       : 'skeuo-card-inset text-[#2B2118] dark:text-[#F4F7FC]'
@@ -604,9 +635,18 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
         <div ref={listEndRef} />
       </div>
 
-      {/* Quick Replies Row (hidden when mobile keyboard is open to preserve message visibility) */}
+      {/* Quick Replies Row (independently scrollable horizontally; hidden when mobile keyboard is open) */}
       {!keyboardOpen && (
-        <div className="px-2.5 py-1 border-t border-[#E0D4BE] dark:border-[#263246] flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
+        <div
+          ref={quickRepliesRef}
+          role="region"
+          aria-label="Quick chat messages"
+          data-testid="room-chat-quick-replies"
+          onWheel={handleQuickRepliesWheel}
+          className={`w-full min-w-0 max-w-full ${
+            isCompactRightDock ? 'px-1.5 py-1' : 'px-2.5 py-1'
+          } border-t border-[#E0D4BE] dark:border-[#263246] flex items-center gap-1 overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain chat-quick-scrollbar shrink-0`}
+        >
           {CHAT_QUICK_MESSAGES.map((qm) => (
             <button
               key={qm}
@@ -644,21 +684,23 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="px-2.5 py-1.5 border-t border-[#D8CBB5] dark:border-[#2B374C] space-y-0.5 shrink-0"
+        className={`${
+          isCompactRightDock ? 'px-1.5 py-1' : 'px-2.5 py-1.5'
+        } border-t border-[#D8CBB5] dark:border-[#2B374C] space-y-0.5 shrink-0`}
       >
-        <div className="flex items-center gap-1.5">
+        <div className={`flex items-center ${isCompactRightDock ? 'gap-1' : 'gap-1.5'}`}>
           <button
             type="button"
             onClick={() => setEmojiOpen((prev) => !prev)}
             aria-label="Toggle emoji picker"
             aria-pressed={emojiOpen}
-            className={`w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 cursor-pointer ${
+            className={`${isCompactRightDock ? 'w-7 h-7' : 'w-8 h-8'} rounded-lg inline-flex items-center justify-center shrink-0 cursor-pointer ${
               emojiOpen
                 ? 'skeuo-option-selected'
                 : 'skeuo-btn-ivory text-[#5C4D3E] dark:text-[#CBD5E1]'
             }`}
           >
-            <Smile className="w-4 h-4" aria-hidden="true" />
+            <Smile className={isCompactRightDock ? 'w-3.5 h-3.5' : 'w-4 h-4'} aria-hidden="true" />
           </button>
           <input
             ref={inputRef}
@@ -673,16 +715,20 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
                 ? 'Reconnecting...'
                 : sendBlockedByCooldown
                   ? `Wait ${cooldownRemainingSeconds}s...`
-                  : 'Message room...'
+                  : 'Message...'
             }
-            className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-lg skeuo-input text-xs font-medium text-[#2B2118] dark:text-[#F4F7FC] placeholder:text-[#8E7F6F] dark:placeholder:text-[#7D8BA3] disabled:opacity-60"
+            className={`flex-1 min-w-0 ${
+              isCompactRightDock ? 'min-h-[30px] px-2 text-[11px]' : 'min-h-[34px] px-2.5 text-xs'
+            } rounded-lg skeuo-input font-medium text-[#2B2118] dark:text-[#F4F7FC] placeholder:text-[#8E7F6F] dark:placeholder:text-[#7D8BA3] disabled:opacity-60`}
           />
           <button
             type="submit"
             data-testid="room-chat-send-btn"
             disabled={disabled || sendBlockedByCooldown || trimmed.length === 0}
             aria-label="Send chat message"
-            className="w-8 h-8 rounded-lg skeuo-btn-emerald midnight-action-orange inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            className={`${
+              isCompactRightDock ? 'w-7 h-7' : 'w-8 h-8'
+            } rounded-lg skeuo-btn-emerald midnight-action-orange inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed`}
           >
             <Send className="w-3.5 h-3.5" aria-hidden="true" />
           </button>

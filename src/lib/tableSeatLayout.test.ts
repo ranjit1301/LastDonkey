@@ -310,15 +310,15 @@ describe('Flat Mobile Card-Table Shared Viewport Layout (2P–6P)', () => {
     }
   });
 
-  it('fits 2P–6P gameplay in mobile landscape without vertical or horizontal overflow (chat closed and right-docked chat open)', () => {
+  it('fits 2P–6P gameplay in mobile landscape without vertical or horizontal overflow (chat closed and ~25% right-docked chat open)', () => {
     const landscapeCases = [
-      { name: 'Small Landscape 640×360', width: 640, height: 360, chatOpenWidth: 236 },
-      { name: 'iPhone SE Landscape 667×375', width: 667, height: 375, chatOpenWidth: 236 },
-      { name: 'Android Landscape 740×360', width: 740, height: 360, chatOpenWidth: 252 },
-      { name: 'OnePlus 13R 3.5x Landscape 794×361', width: 794, height: 361, chatOpenWidth: 270 },
-      { name: 'iPhone 14 Landscape 844×390', width: 844, height: 390, chatOpenWidth: 276 },
-      { name: 'Pixel 7 Landscape 915×412', width: 915, height: 412, chatOpenWidth: 276 },
-      { name: 'OnePlus 13R 3x Landscape 927×421', width: 927, height: 421, chatOpenWidth: 300 },
+      { name: 'Small Landscape 640×360', width: 640, height: 360, chatOpenWidth: 168 },
+      { name: 'iPhone SE Landscape 667×375', width: 667, height: 375, chatOpenWidth: 168 },
+      { name: 'Android Landscape 740×360', width: 740, height: 360, chatOpenWidth: 185 },
+      { name: 'OnePlus 13R 3.5x Landscape 794×361', width: 794, height: 361, chatOpenWidth: 199 },
+      { name: 'iPhone 14 Landscape 844×390', width: 844, height: 390, chatOpenWidth: 211 },
+      { name: 'Pixel 7 Landscape 915×412', width: 915, height: 412, chatOpenWidth: 229 },
+      { name: 'OnePlus 13R 3x Landscape 927×421', width: 927, height: 421, chatOpenWidth: 232 },
     ];
 
     for (const vp of landscapeCases) {
@@ -354,6 +354,46 @@ describe('Flat Mobile Card-Table Shared Viewport Layout (2P–6P)', () => {
         }
       }
     }
+
+    // Real-device Chrome landscape heights with top status + bottom URL bars visible (6P mid-hand)
+    for (const chromeVp of [
+      { name: 'OnePlus 13R 3.5x Chrome Bar 794×280 (chat open)', width: 794 - 199, height: 280 },
+      { name: 'iPhone/Android Chrome Bar 844×290 (chat open)', width: 844 - 211, height: 290 },
+    ]) {
+      const budget = estimateFlatMobileViewportBudget({
+        viewportWidth: chromeVp.width,
+        viewportHeight: chromeVp.height,
+        totalPlayers: 6,
+        playedCardsCount: 6,
+        handSize: 9,
+        hasMediumAssist: false,
+      });
+      assert.equal(
+        budget.fitsWithoutVerticalScroll,
+        true,
+        `${chromeVp.name} exceeded vertical budget: ${budget.estimatedTotalHeightPx}px > ${chromeVp.height}px`
+      );
+      assert.equal(budget.allowsFallbackScroll, false, `${chromeVp.name} triggered unwanted fallback scroll`);
+    }
+
+    // 6P switches cleanly between 1-row horizontal plaques (chat closed) and 2-row full-name plaques (chat open)
+    const sixPlayerChatClosed = computeMobileTableLayout({
+      viewportWidth: 794,
+      viewportHeight: 361,
+      totalPlayers: 6,
+      playedCardsCount: 3,
+      handSize: 9,
+    });
+    assert.equal(sixPlayerChatClosed.useHorizontalOpponentPlaque, true);
+
+    const sixPlayerChatOpen = computeMobileTableLayout({
+      viewportWidth: 794 - 199,
+      viewportHeight: 361,
+      totalPlayers: 6,
+      playedCardsCount: 3,
+      handSize: 9,
+    });
+    assert.equal(sixPlayerChatOpen.useHorizontalOpponentPlaque, false);
   });
 
   it('enables accessible fallback scroll on exceptionally small screens and when mobile portrait keyboard is open', () => {
@@ -368,8 +408,8 @@ describe('Flat Mobile Card-Table Shared Viewport Layout (2P–6P)', () => {
     assert.equal(tinyPortrait.allowsFallbackScroll, true);
 
     const tinyLandscape = computeMobileTableLayout({
-      viewportWidth: 568,
-      viewportHeight: 320,
+      viewportWidth: 480,
+      viewportHeight: 250,
       totalPlayers: 6,
       playedCardsCount: 6,
       handSize: 13,

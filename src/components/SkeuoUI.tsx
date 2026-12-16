@@ -114,7 +114,7 @@ export const MechanicalCounter: React.FC<MechanicalCounterProps> = ({
 interface AnalogCountdownTimerProps {
   secondsLeft: number;
   totalSeconds?: number;
-  size?: 'xs' | 'sm' | 'md';
+  size?: '2xs' | 'xs' | 'sm' | 'md';
   className?: string;
   testId?: string;
 }
@@ -134,7 +134,7 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
     secondsLeft,
     totalSeconds
   );
-  const dim = size === 'xs' ? 32 : size === 'sm' ? 42 : 52;
+  const dim = size === '2xs' ? 24 : size === 'xs' ? 32 : size === 'sm' ? 42 : 52;
   const r = 17;
   const circumference = 2 * Math.PI * r;
   const dashOffset = circumference * (1 - ratio);
@@ -157,7 +157,7 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
         style={{
           width: dim,
           height: dim,
-          padding: 3,
+          padding: size === '2xs' ? 2 : 3,
         }}
       >
         <svg
@@ -234,12 +234,12 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
           {/* Crisp centered numeric seconds */}
           <text
             x="22"
-            y="25.5"
+            y={size === '2xs' ? '26' : '25.5'}
             textAnchor="middle"
             fill={textColor}
             data-urgency={urgency}
             className="analog-timer-text"
-            fontSize="11.5"
+            fontSize={size === '2xs' ? '13' : '11.5'}
             fontWeight="800"
             fontFamily="var(--font-mono)"
           >

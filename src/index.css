@@ -3182,7 +3182,8 @@ html.ld-boot-emerald body {
 }
 
 [data-theme="legacy"] [data-testid="other-turn-banner"] p,
-[data-theme="legacy"] [data-testid="other-turn-banner"] span.hidden {
+[data-theme="legacy"] [data-testid="other-turn-banner"] span.hidden,
+[data-theme="legacy"] [data-testid="other-turn-banner"] span.inline {
   color: #cfe2d5;
 }
 
@@ -3517,15 +3518,25 @@ html.ld-boot-emerald body {
    ============================================================================ */
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] > header.walnut-rail button.w-9.h-9 {
-  width: 1.875rem;
-  height: 1.875rem;
+  width: 1.625rem;
+  height: 1.625rem;
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] > header.walnut-rail button.min-h-\[34px\],
 [data-testid="card-table-viewport"][data-compact-landscape="true"] > header.walnut-rail button.min-h-\[36px\] {
-  min-height: 1.875rem;
-  padding-top: 0.125rem;
-  padding-bottom: 0.125rem;
+  min-height: 1.625rem;
+  padding-top: 0.0625rem;
+  padding-bottom: 0.0625rem;
+}
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-opp-avatar-compact-landscape > div:first-child {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-local-avatar-compact-landscape > div:first-child {
+  width: 1.5rem;
+  height: 1.5rem;
 }
 
 [data-testid="card-table-viewport"][data-compact-portrait="true"] > header.walnut-rail button.w-9.h-9 {
@@ -3539,34 +3550,34 @@ html.ld-boot-emerald body {
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape {
-  width: 42px;
-  height: 52px;
+  width: 36px;
+  height: 42px;
   border-radius: 6px;
-  padding: 0.1875rem 0.22rem;
+  padding: 0.14rem 0.18rem;
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape {
-  width: 46px;
-  height: 56px;
-  border-radius: 7px;
-  padding: 0.2rem 0.25rem;
+  width: 44px;
+  height: 48px;
+  border-radius: 6px;
+  padding: 0.16rem 0.22rem;
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape > div.relative > span:first-child,
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape > div.relative > span:first-child {
-  font-size: 0.66rem;
+  font-size: 0.625rem;
   line-height: 1;
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape > div.relative > span:last-child,
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape > div.relative > span:last-child {
-  font-size: 0.58rem;
+  font-size: 0.54rem;
   line-height: 1;
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape > div.pointer-events-none,
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape > div.pointer-events-none {
-  transform: scale(0.72);
+  transform: scale(0.68);
 }
 
 [data-testid="card-table-viewport"][data-compact-portrait="true"] .table-hand-card-compact-portrait {
@@ -3574,6 +3585,29 @@ html.ld-boot-emerald body {
   height: 70px;
   border-radius: 8px;
   padding: 0.25rem 0.3rem;
+}
+
+.chat-quick-scrollbar {
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(182, 152, 92, 0.45) transparent;
+}
+.chat-quick-scrollbar::-webkit-scrollbar {
+  height: 3px;
+}
+.chat-quick-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chat-quick-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(182, 152, 92, 0.48);
+  border-radius: 9999px;
+}
+[data-theme="midnight"] .chat-quick-scrollbar {
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+[data-theme="midnight"] .chat-quick-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
 }
 
 [data-testid="room-chat-panel"]::before,

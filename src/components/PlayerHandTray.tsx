@@ -86,9 +86,13 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
 
   const layoutSpec = useMemo(() => getHandLayoutSpec(sortedHand.length), [sortedHand.length]);
   const effectiveCardSize: HandCardSize = mobileCardSizeOverride ?? layoutSpec.cardSize;
-  // Preserve >= 38px exposed card tap strip when a 11-18 card mobile hand steps down to 'sm' (56px wide)
-  const effectiveOverlapClass =
-    mobileCardSizeOverride === 'sm' && layoutSpec.tier === 'medium'
+  const effectiveOverlapClass = compactLandscape
+    ? layoutSpec.tier === 'comfort'
+      ? '-space-x-2'
+      : layoutSpec.tier === 'medium'
+        ? '-space-x-2.5'
+        : '-space-x-3'
+    : mobileCardSizeOverride === 'sm' && layoutSpec.tier === 'medium'
       ? '-space-x-[18px] sm:-space-x-5'
       : layoutSpec.overlapClass;
   const suitGroups = useMemo(
@@ -331,13 +335,13 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                     }${highlightPlayableSuit ? ', active suit' : ''})`}
                     className={`${
                       compactLandscape
-                        ? 'min-h-[22px] py-0'
+                        ? 'min-h-[20px] py-0 px-1.5 text-[10px]'
                         : compactPortrait
-                          ? 'min-h-[24px] py-0'
+                          ? 'min-h-[24px] py-0 px-2 text-[11px]'
                           : compactMobile
-                            ? 'min-h-[26px] sm:min-h-[28px] py-0.5'
-                            : 'min-h-[28px] py-0.5'
-                    } px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums transition-all cursor-pointer ${
+                            ? 'min-h-[26px] sm:min-h-[28px] py-0.5 px-2 sm:px-2.5 text-[11px] sm:text-xs'
+                            : 'min-h-[28px] py-0.5 px-2 sm:px-2.5 text-[11px] sm:text-xs'
+                    } rounded-lg font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums transition-all cursor-pointer ${
                       highlightPlayableSuit
                         ? 'skeuo-btn-brass midnight-suit-pill-active text-[#2B1F06] dark:text-[#ECFDF5] ring-1 ring-[#C79A3F] dark:ring-0'
                         : 'skeuo-btn-ivory text-[#231D17] dark:text-[#F2F5FA]'
@@ -395,7 +399,9 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
             onClick={() => scrollByDirection(-1)}
             aria-label="Scroll hand left"
             title="Scroll cards left"
-            className="hidden sm:flex shrink-0 w-8 h-12 rounded-xl skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            className={`hidden sm:flex shrink-0 ${
+              compactLandscape ? 'w-7 h-10 rounded-lg' : 'w-8 h-12 rounded-xl'
+            } skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer`}
           >
             <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -429,7 +435,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
             onTouchCancel={handleTouchEnd}
             className={`w-full overflow-x-auto touch-pan-x hand-scrollbar ${
               compactLandscape
-                ? 'pt-1.5 pb-0'
+                ? 'pt-2.5 pb-1'
                 : compactPortrait
                   ? 'pt-2.5 pb-0'
                   : compactMobile
@@ -473,6 +479,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                       waitingMuted={cardState.isWaitingMuted}
                       highlighted={false}
                       onClick={() => handleCardClickSafe(card)}
+                      compactLandscape={compactLandscape}
                       className={
                         compactLandscape
                           ? 'table-hand-card-compact-landscape'
@@ -496,7 +503,9 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
             onClick={() => scrollByDirection(1)}
             aria-label="Scroll hand right"
             title="Scroll cards right"
-            className="hidden sm:flex shrink-0 w-8 h-12 rounded-xl skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            className={`hidden sm:flex shrink-0 ${
+              compactLandscape ? 'w-7 h-10 rounded-lg' : 'w-8 h-12 rounded-xl'
+            } skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer`}
           >
             <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>

@@ -89,7 +89,7 @@ export const TrickOutcomeNotification: React.FC<TrickOutcomeNotificationProps> =
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: animated ? 0.16 : 0, ease: [0.16, 1, 0.3, 1] }}
       className={`relative overflow-hidden w-full max-w-lg ${
-        compact ? 'rounded-xl px-2.5 py-1' : 'rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2'
+        compact ? 'rounded-xl px-2 py-0.5' : 'rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2'
       } shadow-[0_8px_20px_rgba(25,20,12,0.3)] dark:shadow-[0_12px_26px_rgba(0,0,0,0.58)] border shrink-0 ${
         isInteractive ? 'pointer-events-auto' : 'pointer-events-none'
       } ${
