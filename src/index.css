@@ -42,6 +42,11 @@
 }
 
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
   html,
   body,
   #root {
@@ -3513,8 +3518,9 @@ html.ld-boot-emerald body {
    ============================================================================ */
 
 .lobby-home-root {
-  --home-safe-v: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-  --home-safe-w: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  --home-safe-v: calc(min(100dvh, var(--home-viewport-h, 100dvh)) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  --home-safe-w: calc(min(100vw, var(--home-viewport-w, 100vw)) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  min-height: min(100dvh, var(--home-viewport-h, 100dvh));
 }
 
 @media (max-width: 919px) and (orientation: portrait) {
@@ -3639,7 +3645,7 @@ html.ld-boot-emerald body {
     padding: clamp(7px, calc(var(--home-safe-v) * 0.012), 14px) clamp(12px, calc(var(--home-safe-w) * 0.036), 18px) !important;
   }
 
-  .lobby-home-root:not([data-keyboard-open="true"]) .lobby-card-friends-root > div > span:first-child {
+  .lobby-home-root:not([data-keyboard-open="true"]) .lobby-card-friends-root > div:first-child > div > span:first-child {
     width: clamp(36px, calc(var(--home-safe-v) * 0.052), 44px) !important;
     height: clamp(36px, calc(var(--home-safe-v) * 0.052), 44px) !important;
   }

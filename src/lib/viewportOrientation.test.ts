@@ -234,5 +234,42 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
       const m = evaluateMobileHomeFitBudget(desk);
       assert.equal(m.mode, 'desktop');
     }
+
+    // OnePlus 13R CSS dimensions (3.0x DPR 421x927 / 927x421; 3.5x DPR 361x794 / 794x361)
+    for (const onePlus of [
+      { label: 'OnePlus 13R 3x Portrait', viewportWidth: 421, viewportHeight: 927, safeAreaTopPx: 36, safeAreaBottomPx: 16, mode: 'mobile-portrait' as const },
+      { label: 'OnePlus 13R 3.5x Portrait', viewportWidth: 361, viewportHeight: 794, safeAreaTopPx: 32, safeAreaBottomPx: 16, mode: 'mobile-portrait' as const },
+      { label: 'OnePlus 13R 3x Landscape', viewportWidth: 927, viewportHeight: 421, safeAreaLeftPx: 36, safeAreaBottomPx: 16, mode: 'mobile-landscape' as const },
+      { label: 'OnePlus 13R 3.5x Landscape', viewportWidth: 794, viewportHeight: 361, safeAreaLeftPx: 32, safeAreaBottomPx: 16, mode: 'mobile-landscape' as const },
+    ]) {
+      const m = evaluateMobileHomeFitBudget(onePlus);
+      assert.equal(m.mode, onePlus.mode, onePlus.label);
+      assert.equal(
+        m.fitsWithoutScroll,
+        true,
+        `${onePlus.label} required ${m.totalRequiredHeightPx}px > ${onePlus.viewportHeight}px`
+      );
+    }
+  });
+
+  it('configures orientation: any, triggers SW updates on resume/visibility, and syncs measured WebView viewport vars', () => {
+    const viteSrc = fs.readFileSync(path.join(ROOT_DIR, 'vite.config.ts'), 'utf8');
+    const mainSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/main.tsx'), 'utf8');
+    const hookSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/lib/useViewportOrientation.ts'),
+      'utf8'
+    );
+    const htmlSrc = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+
+    assert.ok(viteSrc.includes("orientation: 'any'"));
+
+    assert.ok(mainSrc.includes('controllerchange'));
+    assert.ok(mainSrc.includes('lastdonkey:app-resume'));
+    assert.ok(mainSrc.includes('activeRegistration.update()'));
+
+    assert.ok(hookSrc.includes('--home-viewport-w'));
+    assert.ok(hookSrc.includes('--home-viewport-h'));
+    assert.ok(hookSrc.includes('lastdonkey:app-resume'));
+    assert.ok(htmlSrc.includes('--home-viewport-h'));
   });
 });

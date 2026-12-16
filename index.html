@@ -105,6 +105,12 @@
               isMidnight ? '#11141B' : activeTheme === 'legacy' ? '#FAF5ED' : '#EFE7D8'
             );
           }
+          var rootW = Math.round(window.innerWidth || document.documentElement.clientWidth || 0);
+          var visualH = window.visualViewport && window.visualViewport.height ? window.visualViewport.height : 0;
+          var innerH = window.innerHeight || document.documentElement.clientHeight || 0;
+          var rootH = Math.round(visualH && innerH ? Math.min(innerH, visualH) : (innerH || visualH));
+          if (rootW > 0) root.style.setProperty('--home-viewport-w', rootW + 'px');
+          if (rootH > 0) root.style.setProperty('--home-viewport-h', rootH + 'px');
         } catch (e) {}
       })();
     </script>

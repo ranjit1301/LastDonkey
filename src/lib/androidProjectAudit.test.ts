@@ -49,16 +49,16 @@ describe('Android APK project readiness', () => {
     assert.ok(versionCodeMatch, 'versionCode must be defined in android/app/build.gradle');
     assert.equal(
       Number(versionCodeMatch[1]),
-      5,
-      `Expected versionCode 5 for Play closed testing release v1.4, got ${versionCodeMatch[1]}`,
+      6,
+      `Expected versionCode 6 for Play closed testing release v1.5, got ${versionCodeMatch[1]}`,
     );
 
     const versionNameMatch = appGradle.match(/versionName\s+"([^"]+)"/);
     assert.ok(versionNameMatch, 'versionName must be defined in android/app/build.gradle');
     assert.equal(
       versionNameMatch[1],
-      '1.4',
-      `Expected versionName "1.4" for Play closed testing release, got ${versionNameMatch[1]}`,
+      '1.5',
+      `Expected versionName "1.5" for Play closed testing release, got ${versionNameMatch[1]}`,
     );
 
     const capJson = JSON.parse(
@@ -132,6 +132,21 @@ describe('Android APK project readiness', () => {
     assert.match(mainActivity, /Insets\.NONE/);
     assert.match(mainActivity, /\.setVisible\(WindowInsetsCompat\.Type\.ime\(\),\s*false\)/);
     assert.doesNotMatch(mainActivity, /return WindowInsetsCompat\.CONSUMED;/);
+  });
+
+  it('configures WebView textZoom=100, wide viewport, auto-rotate orientation, config-change layout sync, and upgrade HTTP cache clearing', () => {
+    const mainActivity = readFileSync(
+      resolve(root, 'android/app/src/main/java/com/lastdonkey/game/MainActivity.java'),
+      'utf8',
+    );
+    assert.match(mainActivity, /setRequestedOrientation\(ActivityInfo\.SCREEN_ORIENTATION_FULL_USER\)/);
+    assert.match(mainActivity, /webSettings\.setTextZoom\(100\)/);
+    assert.match(mainActivity, /webSettings\.setUseWideViewPort\(true\)/);
+    assert.match(mainActivity, /webSettings\.setLoadWithOverviewMode\(true\)/);
+    assert.match(mainActivity, /clearHttpCacheOnAppUpgrade\(webView\)/);
+    assert.match(mainActivity, /webView\.clearCache\(true\)/);
+    assert.match(mainActivity, /public void onConfigurationChanged\(Configuration newConfig\)/);
+    assert.match(mainActivity, /webView\.requestLayout\(\)/);
   });
 
 

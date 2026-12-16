@@ -2,9 +2,14 @@ package com.lastdonkey.game;
 
 import android.Manifest;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
@@ -32,6 +37,8 @@ public class MainActivity extends BridgeActivity {
     private static final String BASE_ORIGIN = "https://lastdonkey.onrender.com";
     private static final long DEEP_LINK_DEDUPE_MS = 750L;
     private static final int SYSTEM_BAR_BG_COLOR = Color.parseColor("#0C3724");
+    private static final String WEBVIEW_PREFS_NAME = "last_donkey_webview_prefs";
+    private static final String KEY_LAST_CACHE_CLEARED_VERSION = "last_http_cache_cleared_version";
 
     private boolean pausedOnce = false;
     private String lastHandledDeepLinkUrl = null;
@@ -47,6 +54,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Honor device auto-rotate across portrait and landscape while respecting system rotation lock.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         configureEdgeToEdgeSystemBars();
         configureVoiceChatWebView();
     }
@@ -146,7 +155,12 @@ public class MainActivity extends BridgeActivity {
         if (webSettings != null) {
             // Allow remote WebRTC voice tracks to play without requiring an extra tap per peer.
             webSettings.setMediaPlaybackRequiresUserGesture(false);
+            // Keep CSS px/rem scaling consistent with mobile Chrome regardless of Android OS font scale.
+            webSettings.setTextZoom(100);
+            webSettings.setUseWideViewPort(true);
+            webSettings.setLoadWithOverviewMode(true);
         }
+        clearHttpCacheOnAppUpgrade(webView);
 
         webView.setWebChromeClient(
             new BridgeWebChromeClient(this.bridge) {
@@ -207,6 +221,46 @@ public class MainActivity extends BridgeActivity {
         );
     }
 
+    /**
+     * Clears only WebView HTTP disk cache once per installed app version upgrade so
+     * newly shipped CSS/HTML updates on the remote host take effect immediately
+     * without clearing localStorage, cookies, or player session data.
+     */
+    private void clearHttpCacheOnAppUpgrade(WebView webView) {
+        try {
+            final PackageManager pm = getPackageManager();
+            if (pm == null) {
+                return;
+            }
+            final PackageInfo info = pm.getPackageInfo(getPackageName(), 0);
+            final long currentVersionCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? info.getLongVersionCode()
+                : info.versionCode;
+            final SharedPreferences prefs = getSharedPreferences(WEBVIEW_PREFS_NAME, MODE_PRIVATE);
+            final long lastClearedVersion = prefs.getLong(KEY_LAST_CACHE_CLEARED_VERSION, -1L);
+            if (lastClearedVersion != currentVersionCode) {
+                webView.clearCache(true);
+                prefs.edit().putLong(KEY_LAST_CACHE_CLEARED_VERSION, currentVersionCode).apply();
+            }
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+            // Best-effort cache invalidation; never block startup.
+        }
+    }
+
+    private void ensureWebViewTextZoom() {
+        if (this.bridge == null) {
+            return;
+        }
+        final WebView webView = this.bridge.getWebView();
+        if (webView == null) {
+            return;
+        }
+        final WebSettings webSettings = webView.getSettings();
+        if (webSettings != null && webSettings.getTextZoom() != 100) {
+            webSettings.setTextZoom(100);
+        }
+    }
+
     private boolean isTrustedVoiceOrigin(Uri origin) {
         if (origin == null) {
             return false;
@@ -248,15 +302,37 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        ensureWebViewTextZoom();
+        final View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            ViewCompat.requestApplyInsets(contentView);
+            contentView.post(() -> ViewCompat.requestApplyInsets(contentView));
+        }
+        if (this.bridge != null) {
+            final WebView webView = this.bridge.getWebView();
+            if (webView != null) {
+                webView.requestLayout();
+                webView.post(() -> webView.evaluateJavascript(
+                    "window.dispatchEvent(new Event('resize'));",
+                    null
+                ));
+            }
+        }
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
+        ensureWebViewTextZoom();
         final View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
             ViewCompat.requestApplyInsets(contentView);
         }
-        if (pausedOnce && this.bridge != null) {
+        if (this.bridge != null) {
             final WebView webView = this.bridge.getWebView();
-            if (webView != null) {
+            if (webView != null && pausedOnce) {
                 webView.onResume();
                 webView.resumeTimers();
                 webView.post(() -> webView.evaluateJavascript(

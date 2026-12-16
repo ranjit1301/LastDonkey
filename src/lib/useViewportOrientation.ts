@@ -73,50 +73,80 @@ function readBrowserViewport(): ViewportOrientationState {
   if (typeof window === 'undefined') {
     return computeViewportOrientationState(1024, 768, 768);
   }
-  const width = window.innerWidth;
-  const height = window.innerHeight;
+  const width = window.innerWidth || document.documentElement.clientWidth || 390;
+  const height = window.innerHeight || document.documentElement.clientHeight || 844;
   const visualHeight = window.visualViewport?.height ?? height;
   return computeViewportOrientationState(width, height, visualHeight);
 }
 
+function syncViewportCssVariables(state: ViewportOrientationState): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const effectiveHeight = state.keyboardOpen ? state.height : state.visualHeight;
+  root.style.setProperty('--home-viewport-w', `${state.width}px`);
+  root.style.setProperty('--home-viewport-h', `${effectiveHeight}px`);
+}
+
 /**
  * Reactive viewport & orientation hook that tracks window resize, orientationchange,
- * and visualViewport (mobile keyboard) without remounting components or resetting state.
+ * screen.orientation.change, app resume, and visualViewport (mobile keyboard)
+ * without remounting components or resetting state.
  */
 export function useViewportOrientation(): ViewportOrientationState {
   const [state, setState] = useState<ViewportOrientationState>(() => readBrowserViewport());
 
   useEffect(() => {
     let rafId: number | null = null;
+    let delayedRotateTimer: number | null = null;
+
+    const applyLatest = () => {
+      const next = readBrowserViewport();
+      syncViewportCssVariables(next);
+      setState((prev) => {
+        if (
+          prev.width === next.width &&
+          prev.height === next.height &&
+          prev.visualHeight === next.visualHeight &&
+          prev.chatDockMode === next.chatDockMode &&
+          prev.keyboardOpen === next.keyboardOpen
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
+    syncViewportCssVariables(readBrowserViewport());
+
     const sync = () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
-        const next = readBrowserViewport();
-        setState((prev) => {
-          if (
-            prev.width === next.width &&
-            prev.height === next.height &&
-            prev.visualHeight === next.visualHeight &&
-            prev.chatDockMode === next.chatDockMode &&
-            prev.keyboardOpen === next.keyboardOpen
-          ) {
-            return prev;
-          }
-          return next;
-        });
+        applyLatest();
       });
     };
 
+    const syncAfterRotation = () => {
+      sync();
+      if (delayedRotateTimer !== null) window.clearTimeout(delayedRotateTimer);
+      delayedRotateTimer = window.setTimeout(applyLatest, 120);
+    };
+
     window.addEventListener('resize', sync);
-    window.addEventListener('orientationchange', sync);
+    window.addEventListener('orientationchange', syncAfterRotation);
+    window.addEventListener('lastdonkey:app-resume', syncAfterRotation);
     window.visualViewport?.addEventListener('resize', sync);
+    const screenOrientation = window.screen?.orientation;
+    screenOrientation?.addEventListener?.('change', syncAfterRotation);
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (delayedRotateTimer !== null) window.clearTimeout(delayedRotateTimer);
       window.removeEventListener('resize', sync);
-      window.removeEventListener('orientationchange', sync);
+      window.removeEventListener('orientationchange', syncAfterRotation);
+      window.removeEventListener('lastdonkey:app-resume', syncAfterRotation);
       window.visualViewport?.removeEventListener('resize', sync);
+      screenOrientation?.removeEventListener?.('change', syncAfterRotation);
     };
   }, []);
 

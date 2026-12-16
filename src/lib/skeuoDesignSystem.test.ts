@@ -522,8 +522,11 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     );
 
     for (const token of [
-      '--home-safe-v: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));',
-      '--home-safe-w: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));',
+      '-webkit-text-size-adjust: 100%;',
+      'text-size-adjust: 100%;',
+      '--home-safe-v: calc(min(100dvh, var(--home-viewport-h, 100dvh)) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));',
+      '--home-safe-w: calc(min(100vw, var(--home-viewport-w, 100vw)) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));',
+      'min-height: min(100dvh, var(--home-viewport-h, 100dvh));',
       '@media (max-width: 919px) and (orientation: portrait)',
       '.lobby-home-root:not([data-keyboard-open="true"]) .lobby-hero-mascot',
       '.lobby-home-root:not([data-keyboard-open="true"]):not([data-keyboard-locked-portrait="true"]) .lobby-split-grid',
