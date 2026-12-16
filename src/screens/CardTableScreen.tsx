@@ -64,6 +64,7 @@ import {
   type RoomChatStateProps,
 } from '../components/RoomChatPanel';
 import { VoiceChatControls } from '../components/VoiceChatControls';
+import { isOnlineRoomChatAvailable } from '../lib/chatModeration';
 import { useViewportOrientation } from '../lib/useViewportOrientation';
 import type { TableEmojiId } from '../lib/tableEmojis';
 import type { VoiceClientSnapshot, VoiceInputMode } from '../lib/voiceChatClient';
@@ -387,7 +388,18 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
   // Reactive orientation & viewport tracker (tracks resize, orientationchange, and visualViewport without remounting)
   const viewport = useViewportOrientation();
-  const hasOnlineChat = Boolean(isOnline && onlineRoom && roomChat);
+  const hasOnlineChat = Boolean(
+    isOnline &&
+      onlineRoom &&
+      roomChat &&
+      isOnlineRoomChatAvailable({
+        status: onlineRoom.status,
+        yourPlayerId: onlineRoom.yourPlayerId,
+        removedFromOngoingGame: onlineRoom.removedFromOngoingGame,
+        seats: onlineRoom.seats,
+        gamePlayers: players,
+      })
+  );
   const isChatRightDocked = hasOnlineChat && viewport.chatDockMode === 'right';
   const isChatBottomDocked = hasOnlineChat && viewport.chatDockMode === 'bottom';
 

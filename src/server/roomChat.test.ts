@@ -17,14 +17,14 @@ function createNoopSink(): RoomEventSink {
 }
 
 describe('Server-authoritative online room chat & moderation', () => {
-  it('delivers room chat in waiting lobby and active gameplay while strictly isolating rooms and preserving timers', () => {
+  it('blocks chat in public/private lobbies and single-human bot games, while delivering active gameplay & finished-spectator chat with >= 2 humans', () => {
     const mgr = new RoomManager(createNoopSink());
     let now = 1_700_000_000_000;
 
     try {
       const roomA = mgr.createRoom({
         playerName: 'Alice',
-        capacity: 2,
+        capacity: 3,
         difficulty: 'medium',
         visibility: 'public',
         turnTimerSeconds: 20,
@@ -39,6 +39,9 @@ describe('Server-authoritative online room chat & moderation', () => {
       assert.equal(joinA.ok, true);
       if (!joinA.ok) return;
 
+      const addBotA = mgr.addBot(roomA.room.roomCode, roomA.playerId);
+      assert.equal(addBotA.ok, true);
+
       const roomB = mgr.createRoom({
         playerName: 'Charlie',
         capacity: 2,
@@ -48,32 +51,63 @@ describe('Server-authoritative online room chat & moderation', () => {
       assert.equal(roomB.ok, true);
       if (!roomB.ok) return;
 
-      // 1. Waiting lobby chat
-      const lobbyMsg = mgr.sendChatMessage(roomA.room.roomCode, roomA.playerId, 'Good Game', {
+      const joinB = mgr.joinRoom({
+        roomCode: roomB.room.roomCode,
+        playerName: 'Dana',
+        inviteToken: roomB.room.inviteToken ?? undefined,
+      });
+      assert.equal(joinB.ok, true);
+      if (!joinB.ok) return;
+
+      // 1. Public AND private waiting lobbies must reject chat completely
+      assert.equal(mgr.isChatAvailable(roomA.room.roomCode, roomA.playerId), false);
+      assert.equal(mgr.isChatAvailable(roomB.room.roomCode, roomB.playerId), false);
+
+      const publicLobbyMsg = mgr.sendChatMessage(roomA.room.roomCode, roomA.playerId, 'Good Game', {
         quickMessage: true,
         now,
       });
-      assert.equal(lobbyMsg.ok, true);
-      if (!lobbyMsg.ok) return;
-      assert.equal(lobbyMsg.message.roomCode, roomA.room.roomCode);
-      assert.equal(lobbyMsg.message.senderId, roomA.playerId);
-      assert.equal(lobbyMsg.message.senderName, 'Alice');
-      assert.equal(lobbyMsg.message.quickMessage, true);
+      assert.equal(publicLobbyMsg.ok, false);
+      if (!publicLobbyMsg.ok) assert.equal(publicLobbyMsg.code, 'CHAT_UNAVAILABLE');
 
-      // Room B must NOT see Room A's messages
-      assert.equal(mgr.getChatHistory(roomA.room.roomCode).length, 1);
-      assert.equal(mgr.getChatHistory(roomB.room.roomCode).length, 0);
+      const privateLobbyMsg = mgr.sendChatMessage(roomB.room.roomCode, roomB.playerId, 'Hello?', {
+        now,
+      });
+      assert.equal(privateLobbyMsg.ok, false);
+      if (!privateLobbyMsg.ok) assert.equal(privateLobbyMsg.code, 'CHAT_UNAVAILABLE');
+      assert.equal(mgr.getChatHistory(roomA.room.roomCode, roomA.playerId).length, 0);
+      assert.equal(mgr.getChatHistory(roomB.room.roomCode, roomB.playerId).length, 0);
 
-      // Non-member cannot send into Room A
+      // 2. Single-human + bots online match must ALSO block chat (< 2 human players)
+      const soloOnline = mgr.createRoom({
+        playerName: 'SoloPlayer',
+        capacity: 2,
+        difficulty: 'easy',
+        visibility: 'private',
+      });
+      assert.equal(soloOnline.ok, true);
+      if (!soloOnline.ok) return;
+      assert.equal(mgr.addBot(soloOnline.room.roomCode, soloOnline.playerId).ok, true);
+      assert.equal(mgr.startGame(soloOnline.room.roomCode, soloOnline.playerId).ok, true);
+      assert.equal(mgr.isChatAvailable(soloOnline.room.roomCode, soloOnline.playerId), false);
+      const soloBlocked = mgr.sendChatMessage(soloOnline.room.roomCode, soloOnline.playerId, 'Hi bot', {
+        now,
+      });
+      assert.equal(soloBlocked.ok, false);
+      if (!soloBlocked.ok) assert.equal(soloBlocked.code, 'CHAT_UNAVAILABLE');
+
+      // 3. Non-member cannot send into Room A even once started
+      const started = mgr.startGame(roomA.room.roomCode, roomA.playerId);
+      assert.equal(started.ok, true);
       const spoof = mgr.sendChatMessage(roomA.room.roomCode, roomB.playerId, 'Sneaky message', {
         now,
       });
       assert.equal(spoof.ok, false);
       if (!spoof.ok) assert.equal(spoof.code, 'NOT_IN_ROOM');
 
-      // 2. Active gameplay chat must work AND never alter turn timer deadlines
-      const started = mgr.startGame(roomA.room.roomCode, roomA.playerId);
-      assert.equal(started.ok, true);
+      // 4. Active gameplay chat works with >= 2 humans AND never alters turn timer deadlines
+      assert.equal(mgr.isChatAvailable(roomA.room.roomCode, roomA.playerId), true);
+      assert.equal(mgr.isChatAvailable(roomA.room.roomCode, joinA.playerId), true);
       const deadlineBefore = roomA.room.turnDeadlineAt;
       now += 1000;
       const playMsg = mgr.sendChatMessage(roomA.room.roomCode, joinA.playerId, 'Nice Move', {
@@ -81,8 +115,9 @@ describe('Server-authoritative online room chat & moderation', () => {
         now,
       });
       assert.equal(playMsg.ok, true);
-      const deadlineAfter = roomA.room.turnDeadlineAt;
-      assert.equal(deadlineAfter, deadlineBefore);
+      assert.equal(roomA.room.turnDeadlineAt, deadlineBefore);
+      assert.equal(mgr.getChatHistory(roomA.room.roomCode, roomA.playerId).length, 1);
+      assert.equal(mgr.getChatHistory(roomB.room.roomCode, roomB.playerId).length, 0);
 
       // Profanity filtering & length enforcement
       now += 1000;
@@ -105,9 +140,41 @@ describe('Server-authoritative online room chat & moderation', () => {
       assert.equal(tooLong.ok, false);
       if (!tooLong.ok) assert.equal(tooLong.code, 'CHAT_TOO_LONG');
 
-      // Canceling / closing the room clears chat history
+      // 5. Finished human player spectating on table STILL sees & can use Room Chat while >= 2 humans are present
+      if (roomA.room.gameState) {
+        roomA.room.gameState = {
+          ...roomA.room.gameState,
+          players: roomA.room.gameState.players.map((p) =>
+            p.id === roomA.playerId
+              ? { ...p, hand: [], cardCount: 0, finished: true, finishOrder: 1 }
+              : p
+          ),
+        };
+      }
+      assert.equal(mgr.isChatAvailable(roomA.room.roomCode, roomA.playerId), true);
+      now += 1000;
+      const spectatorMsg = mgr.sendChatMessage(
+        roomA.room.roomCode,
+        roomA.playerId,
+        'Good luck finishing!',
+        { now }
+      );
+      assert.equal(spectatorMsg.ok, true);
+
+      // Once that finished player clicks Finish Game (leaving only Bob + Bot = 1 human), chat closes
+      const finishedSafe = mgr.finishGameForSafePlayer(roomA.room.roomCode, roomA.playerId);
+      assert.equal(finishedSafe.ok, true);
+      assert.equal(mgr.isChatAvailable(roomA.room.roomCode, joinA.playerId), false);
+      now += 1000;
+      const afterDepart = mgr.sendChatMessage(roomA.room.roomCode, joinA.playerId, 'Anyone left?', {
+        now,
+      });
+      assert.equal(afterDepart.ok, false);
+      if (!afterDepart.ok) assert.equal(afterDepart.code, 'CHAT_UNAVAILABLE');
+
+      // Canceling / closing a room keeps chat history empty
       mgr.cancelRoom(roomB.room.roomCode, roomB.playerId);
-      assert.equal(mgr.getChatHistory(roomB.room.roomCode).length, 0);
+      assert.equal(mgr.getChatHistory(roomB.room.roomCode, roomB.playerId).length, 0);
     } finally {
       mgr.disposeAll();
     }
@@ -126,6 +193,8 @@ describe('Server-authoritative online room chat & moderation', () => {
       });
       assert.equal(room.ok, true);
       if (!room.ok) return;
+      assert.equal(mgr.joinRoom({ roomCode: room.room.roomCode, playerName: 'Partner' }).ok, true);
+      assert.equal(mgr.startGame(room.room.roomCode, room.playerId).ok, true);
 
       // 1. Burst window: 6 rapid messages within 5s must ALL succeed
       for (let i = 1; i <= CHAT_BURST_MAX_MESSAGES; i++) {
@@ -153,7 +222,7 @@ describe('Server-authoritative online room chat & moderation', () => {
       const resumed = mgr.sendChatMessage(room.room.roomCode, room.playerId, 'resumed', { now });
       assert.equal(resumed.ok, true);
 
-      // 2. Sustained window: create fresh room and send 30 messages spaced 1.5s apart (45s total)
+      // 2. Sustained window: create fresh 2-human room and send 30 messages spaced 1.5s apart (45s total)
       const room2 = mgr.createRoom({
         playerName: 'SustainedUser',
         capacity: 2,
@@ -162,6 +231,8 @@ describe('Server-authoritative online room chat & moderation', () => {
       });
       assert.equal(room2.ok, true);
       if (!room2.ok) return;
+      assert.equal(mgr.joinRoom({ roomCode: room2.room.roomCode, playerName: 'Listener' }).ok, true);
+      assert.equal(mgr.startGame(room2.room.roomCode, room2.playerId).ok, true);
 
       let sustainedNow = 1_700_000_500_000;
       for (let i = 1; i <= CHAT_SUSTAINED_MAX_MESSAGES; i++) {
@@ -224,6 +295,7 @@ describe('Server-authoritative online room chat & moderation', () => {
       const join = mgr.joinRoom({ roomCode: room.room.roomCode, playerName: 'Bob' });
       assert.equal(join.ok, true);
       if (!join.ok) return;
+      assert.equal(mgr.startGame(room.room.roomCode, room.playerId).ok, true);
 
       const msg = mgr.sendChatMessage(room.room.roomCode, join.playerId, 'Rude comment', { now });
       assert.equal(msg.ok, true);

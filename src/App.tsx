@@ -77,6 +77,7 @@ import {
   EMOJI_DISPLAY_DURATION_MS,
   type TableEmojiId,
 } from './lib/tableEmojis';
+import { isOnlineRoomChatAvailable } from './lib/chatModeration';
 import {
   VoiceChatManager,
   type VoiceClientSnapshot,
@@ -603,21 +604,45 @@ export default function App() {
         void voiceManagerRef.current?.handleSignal(fromPlayerId, signal);
       },
       onChatHistory: (roomCode, messages) => {
-        if (onlineRoomRef.current && onlineRoomRef.current.roomCode !== roomCode) {
+        const curr = onlineRoomRef.current;
+        if (!curr || curr.roomCode !== roomCode) {
+          return;
+        }
+        if (
+          !isOnlineRoomChatAvailable({
+            status: curr.status,
+            yourPlayerId: curr.yourPlayerId,
+            removedFromOngoingGame: curr.removedFromOngoingGame,
+            seats: curr.seats,
+            gamePlayers: curr.gameState?.players ?? null,
+          })
+        ) {
           return;
         }
         setChatMessages(messages);
         setChatUnreadCount(0);
       },
       onChatMessage: (message) => {
-        if (onlineRoomRef.current && onlineRoomRef.current.roomCode !== message.roomCode) {
+        const curr = onlineRoomRef.current;
+        if (!curr || curr.roomCode !== message.roomCode) {
+          return;
+        }
+        if (
+          !isOnlineRoomChatAvailable({
+            status: curr.status,
+            yourPlayerId: curr.yourPlayerId,
+            removedFromOngoingGame: curr.removedFromOngoingGame,
+            seats: curr.seats,
+            gamePlayers: curr.gameState?.players ?? null,
+          })
+        ) {
           return;
         }
         setChatMessages((prev) => {
           if (prev.some((m) => m.id === message.id)) return prev;
           return [...prev, message].slice(-80);
         });
-        const myId = onlineRoomRef.current?.yourPlayerId;
+        const myId = curr.yourPlayerId;
         if (message.senderId === myId) {
           // Confirmed delivered — clear pending draft backup
           pendingChatDraftRef.current = null;
@@ -897,9 +922,28 @@ export default function App() {
     };
   }, [privateVoiceRoomKey]);
 
-  // Keep online room chat strictly isolated per room and closed by default when switching/leaving
-  const activeOnlineChatRoomCode =
-    onlineRoom && onlineRoom.status !== 'closed' ? onlineRoom.roomCode : null;
+  // Room Chat is strictly available ONLY during active online gameplay and finished-player
+  // spectating when at least two non-removed, non-departed human players are present.
+  const isOnlineChatEnabled = useMemo(
+    () =>
+      isOnlineRoomChatAvailable(
+        onlineRoom
+          ? {
+              status: onlineRoom.status,
+              yourPlayerId: onlineRoom.yourPlayerId,
+              removedFromOngoingGame: onlineRoom.removedFromOngoingGame,
+              seats: onlineRoom.seats,
+              gamePlayers: onlineRoom.gameState?.players ?? null,
+            }
+          : null
+      ),
+    [onlineRoom]
+  );
+
+  const activeOnlineChatKey =
+    onlineRoom && isOnlineChatEnabled
+      ? `${onlineRoom.roomCode}:${onlineRoom.matchId ?? 'active'}`
+      : null;
 
   useEffect(() => {
     setChatOpen(false);
@@ -909,11 +953,11 @@ export default function App() {
     setMutedChatPlayerIds(new Set());
     setReportedChatMessageIds(new Set());
     pendingChatDraftRef.current = null;
-    if (!activeOnlineChatRoomCode) {
+    if (!activeOnlineChatKey) {
       setChatMessages([]);
       setChatDraft('');
     }
-  }, [activeOnlineChatRoomCode]);
+  }, [activeOnlineChatKey]);
 
   const handleToggleChatMute = useCallback((playerId: string, playerName: string) => {
     setMutedChatPlayerIds((prev) => {
@@ -2220,7 +2264,6 @@ export default function App() {
           connectionInfo={connectionInfo}
           onRetryReconnect={handleRetryReconnect}
           onReturnHome={handleReturnHomeFromDisconnect}
-          roomChat={onlineRoom ? activeRoomChatProps : undefined}
         />
       );
     }
@@ -2320,7 +2363,7 @@ export default function App() {
               onVoicePttChange={(pressed) => voiceManagerRef.current?.setPttPressed(pressed)}
               onToggleVoicePeerMuted={(peerId) => voiceManagerRef.current?.togglePeerMuted(peerId)}
               onDismissVoiceError={() => voiceManagerRef.current?.clearError()}
-              roomChat={onlineRoom ? activeRoomChatProps : undefined}
+              roomChat={isOnlineChatEnabled ? activeRoomChatProps : undefined}
             />
 
             {/* Rules / Settings Overlay above active CardTableScreen so timers never unmount or reset */}

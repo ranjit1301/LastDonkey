@@ -7,6 +7,7 @@ import {
   computeMobileTableLayout,
   estimateFlatMobileViewportBudget,
 } from './tableSeatLayout';
+import { evaluateMobileHomeFitBudget } from './mobileHomeLayout';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..', '..');
 
@@ -117,5 +118,121 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
       false,
       'PWA manifest must not lock orientation to portrait'
     );
+  });
+
+  it('removes Room Chat and unused chat layout space completely from GameLobbyScreen while gating table chat on isOnlineRoomChatAvailable', () => {
+    const lobbySrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/screens/GameLobbyScreen.tsx'),
+      'utf8'
+    );
+    const tableSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/screens/CardTableScreen.tsx'),
+      'utf8'
+    );
+    const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/App.tsx'), 'utf8');
+
+    assert.equal(lobbySrc.includes('RoomChatPanel'), false);
+    assert.equal(lobbySrc.includes('RoomChatToggleButton'), false);
+    assert.equal(lobbySrc.includes('RoomChatStateProps'), false);
+    assert.equal(lobbySrc.includes('roomChat'), false);
+    assert.equal(lobbySrc.includes('dockedChatWidthPx'), false);
+    assert.equal(lobbySrc.includes('chatDockMode'), false);
+
+    assert.ok(tableSrc.includes('isOnlineRoomChatAvailable'));
+    assert.ok(appSrc.includes('isOnlineRoomChatAvailable'));
+  });
+
+  it('activates 2-column split with side-by-side Row 2 on Desktop and Mobile Landscape while keeping Mobile Portrait vertical stack', () => {
+    const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/index.css'), 'utf8');
+    const welcomeSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/screens/WelcomeScreen.tsx'),
+      'utf8'
+    );
+
+    assert.ok(
+      cssSrc.includes('@media (min-width: 920px), (orientation: landscape) and (min-width: 560px)')
+    );
+    assert.ok(
+      cssSrc.includes('@media (orientation: landscape) and (max-height: 540px) and (min-width: 560px)')
+    );
+    assert.ok(
+      cssSrc.includes('@media (max-width: 919px) and (orientation: portrait)')
+    );
+    assert.ok(welcomeSrc.includes('lobby-home-header'));
+    assert.ok(welcomeSrc.includes('lobby-home-main'));
+    assert.ok(welcomeSrc.includes('lobby-friends-portrait-layout'));
+    assert.ok(welcomeSrc.includes('lobby-friends-split-layout'));
+    assert.ok(welcomeSrc.includes('data-keyboard-open={homeKeyboardOpen'));
+    assert.ok(welcomeSrc.includes('data-keyboard-locked-portrait={homeKeyboardOpen && keyboardLockedPortrait'));
+  });
+
+  it('fits Home screen controls without scrolling across common mobile portrait and landscape viewports while allowing fallback scrolling on tiny screens and open keyboard', () => {
+    const portraitPhones = [
+      { label: 'Android Compact 360x640', viewportWidth: 360, viewportHeight: 640 },
+      { label: 'iPhone SE 375x667', viewportWidth: 375, viewportHeight: 667 },
+      { label: 'Android Standard 360x740', viewportWidth: 360, viewportHeight: 740 },
+      { label: 'iPhone Mini/X Notched 375x812', viewportWidth: 375, viewportHeight: 812, safeAreaTopPx: 44, safeAreaBottomPx: 34 },
+      { label: 'iPhone 14 Notched 390x844', viewportWidth: 390, viewportHeight: 844, safeAreaTopPx: 47, safeAreaBottomPx: 34 },
+      { label: 'Pixel 7 412x915', viewportWidth: 412, viewportHeight: 915, safeAreaTopPx: 24, safeAreaBottomPx: 16 },
+      { label: 'iPhone Pro Max Notched 430x932', viewportWidth: 430, viewportHeight: 932, safeAreaTopPx: 59, safeAreaBottomPx: 34 },
+    ];
+
+    for (const phone of portraitPhones) {
+      const m = evaluateMobileHomeFitBudget(phone);
+      assert.equal(m.mode, 'mobile-portrait', phone.label);
+      assert.equal(
+        m.fitsWithoutScroll,
+        true,
+        `${phone.label} required ${m.totalRequiredHeightPx}px > ${phone.viewportHeight}px`
+      );
+      assert.ok(m.navControlSizePx >= 40, `${phone.label} nav touch target too small`);
+      assert.ok(m.minInteractiveTouchPx >= 38, `${phone.label} interactive touch target too small`);
+      assert.ok(m.offlineCardMinHeightPx >= 46, `${phone.label} offline button too short`);
+    }
+
+    const landscapePhones = [
+      { label: 'Small Landscape 640x360', viewportWidth: 640, viewportHeight: 360 },
+      { label: 'iPhone SE Landscape 667x375', viewportWidth: 667, viewportHeight: 375 },
+      { label: 'Android Landscape 740x360', viewportWidth: 740, viewportHeight: 360 },
+      { label: 'iPhone X Landscape 812x375', viewportWidth: 812, viewportHeight: 375, safeAreaLeftPx: 44, safeAreaRightPx: 44, safeAreaBottomPx: 21 },
+      { label: 'iPhone 14 Landscape 844x390', viewportWidth: 844, viewportHeight: 390, safeAreaLeftPx: 47, safeAreaRightPx: 47, safeAreaBottomPx: 21 },
+      { label: 'Pixel 7 Landscape 915x412', viewportWidth: 915, viewportHeight: 412, safeAreaLeftPx: 24, safeAreaBottomPx: 16 },
+      { label: 'iPhone Pro Max Landscape 932x430', viewportWidth: 932, viewportHeight: 430, safeAreaLeftPx: 59, safeAreaRightPx: 59, safeAreaBottomPx: 21 },
+    ];
+
+    for (const phone of landscapePhones) {
+      const m = evaluateMobileHomeFitBudget(phone);
+      assert.equal(m.mode, 'mobile-landscape', phone.label);
+      assert.equal(
+        m.fitsWithoutScroll,
+        true,
+        `${phone.label} required ${m.totalRequiredHeightPx}px > ${phone.viewportHeight}px`
+      );
+      assert.ok(m.minInteractiveTouchPx >= 34, `${phone.label} control too short`);
+      assert.ok(m.offlineCardMinHeightPx >= 44, `${phone.label} offline mode card too short`);
+    }
+
+    // Exceptionally small screens & open software keyboard enable fallback scrolling
+    for (const edge of [
+      { viewportWidth: 320, viewportHeight: 568 },
+      { viewportWidth: 568, viewportHeight: 320 },
+      { viewportWidth: 480, viewportHeight: 320 },
+      { viewportWidth: 390, viewportHeight: 844, visualHeight: 490 },
+      { viewportWidth: 844, viewportHeight: 390, keyboardOpen: true },
+    ]) {
+      const m = evaluateMobileHomeFitBudget(edge);
+      assert.equal(m.mode, 'mobile-small-fallback');
+      assert.equal(m.allowsFallbackScroll, true);
+    }
+
+    // Desktop viewports remain untouched
+    for (const desk of [
+      { viewportWidth: 1024, viewportHeight: 768 },
+      { viewportWidth: 1280, viewportHeight: 720 },
+      { viewportWidth: 1440, viewportHeight: 900 },
+    ]) {
+      const m = evaluateMobileHomeFitBudget(desk);
+      assert.equal(m.mode, 'desktop');
+    }
   });
 });

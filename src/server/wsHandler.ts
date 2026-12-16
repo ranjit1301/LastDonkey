@@ -242,7 +242,9 @@ export function createMultiplayerRuntime(
         }
       },
       onChatMessage(room, message) {
+        if (!roomManager.isChatAvailable(room)) return;
         for (const seat of room.seats) {
+          if (!roomManager.isChatAvailable(room, seat.playerId)) continue;
           const meta = socketsByPlayer.get(seat.playerId);
           if (meta && meta.roomCode === room.roomCode) {
             sendMsg(meta.ws, { type: 'chat_message', message });
@@ -472,11 +474,6 @@ export function createMultiplayerRuntime(
               type: 'room_state',
               room: roomManager.buildClientView(res.room, res.playerId),
             });
-            sendMsg(ws, {
-              type: 'chat_history',
-              roomCode: res.room.roomCode,
-              messages: roomManager.getChatHistory(res.room.roomCode),
-            });
             break;
           }
 
@@ -545,11 +542,13 @@ export function createMultiplayerRuntime(
               type: 'room_state',
               room: roomManager.buildClientView(res.room, res.playerId),
             });
-            sendMsg(ws, {
-              type: 'chat_history',
-              roomCode: res.room.roomCode,
-              messages: roomManager.getChatHistory(res.room.roomCode),
-            });
+            if (roomManager.isChatAvailable(res.room, res.playerId)) {
+              sendMsg(ws, {
+                type: 'chat_history',
+                roomCode: res.room.roomCode,
+                messages: roomManager.getChatHistory(res.room.roomCode, res.playerId),
+              });
+            }
             if (res.room.visibility === 'private') {
               sendMsg(ws, {
                 type: 'voice_roster',
@@ -615,11 +614,13 @@ export function createMultiplayerRuntime(
               type: 'room_state',
               room: roomManager.buildClientView(res.room, res.playerId),
             });
-            sendMsg(ws, {
-              type: 'chat_history',
-              roomCode: res.room.roomCode,
-              messages: roomManager.getChatHistory(res.room.roomCode),
-            });
+            if (roomManager.isChatAvailable(res.room, res.playerId)) {
+              sendMsg(ws, {
+                type: 'chat_history',
+                roomCode: res.room.roomCode,
+                messages: roomManager.getChatHistory(res.room.roomCode, res.playerId),
+              });
+            }
             if (res.room.visibility === 'private') {
               sendMsg(ws, {
                 type: 'voice_roster',

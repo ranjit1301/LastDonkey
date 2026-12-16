@@ -11,6 +11,7 @@ import {
   CHAT_SUSTAINED_WINDOW_MS,
   evaluateChatRateLimit,
   filterChatProfanity,
+  isOnlineRoomChatAvailable,
   normalizeChatReportReason,
   sanitizeAndFilterChatMessage,
 } from './chatModeration';
@@ -125,4 +126,121 @@ describe('Room chat moderation & validation utilities', () => {
     assert.equal(normalizeChatReportReason(''), CHAT_REPORT_REASONS[0]);
     assert.equal(normalizeChatReportReason('x'.repeat(200)).length, 120);
   });
+
+  it('enables Room Chat only during active gameplay and finished-player spectating with >= 2 human players', () => {
+    const twoHumansPlusBotSeats = [
+      { playerId: 'h1', type: 'human' as const },
+      { playerId: 'h2', type: 'human' as const },
+      { playerId: 'b1', type: 'bot' as const },
+    ];
+
+    // Disabled in waiting lobbies (public/private) and finished results
+    assert.equal(
+      isOnlineRoomChatAvailable({
+        status: 'waiting',
+        yourPlayerId: 'h1',
+        seats: twoHumansPlusBotSeats,
+      }),
+      false
+    );
+    assert.equal(
+      isOnlineRoomChatAvailable({
+        status: 'finished',
+        yourPlayerId: 'h1',
+        seats: twoHumansPlusBotSeats,
+      }),
+      false
+    );
+
+    // Disabled in active gameplay when fewer than 2 human players are present (1 human + bots)
+    assert.equal(
+      isOnlineRoomChatAvailable({
+        status: 'playing',
+        yourPlayerId: 'h1',
+        seats: [
+          { playerId: 'h1', type: 'human' },
+          { playerId: 'b1', type: 'bot' },
+          { playerId: 'b2', type: 'bot' },
+        ],
+      }),
+      false
+    );
+
+    // Enabled during active gameplay with >= 2 human players
+    assert.equal(
+      isOnlineRoomChatAvailable({
+        status: 'playing',
+        yourPlayerId: 'h1',
+        seats: twoHumansPlusBotSeats,
+        gamePlayers: [
+          { id: 'h1', type: 'human', removed: false },
+          { id: 'h2', type: 'human', removed: false },
+          { id: 'b1', type: 'bot', removed: false },
+        ],
+      }),
+      true
+    );
+
+    // Enabled for a finished human spectator while another human player is still playing
+    assert.equal(
+      isOnlineRoomChatAvailable({
+        status: 'playing',
+        yourPlayerId: 'h1',
+        seats: twoHumansPlusBotSeats,
+        gamePlayers: [
+          { id: 'h1', type: 'human', removed: false, departedSafe: false },
+          { id: 'h2', type: 'human', removed: false, departedSafe: false },
+          { id: 'b1', type: 'bot', removed: false },
+        ],
+      }),
+      true
+    );
+
+    // Disabled if second human is removed or departedSafe leaving < 2 humans present
+    assert.equal(
+      isOnlineRoomChatAvailable({
+        status: 'playing',
+        yourPlayerId: 'h2',
+        seats: twoHumansPlusBotSeats,
+        gamePlayers: [
+          { id: 'h1', type: 'human', removed: true },
+          { id: 'h2', type: 'human', removed: false },
+          { id: 'b1', type: 'bot', removed: false },
+        ],
+      }),
+      false
+    );
+    assert.equal(
+      isOnlineRoomChatAvailable({
+        status: 'playing',
+        yourPlayerId: 'h2',
+        seats: [
+          { playerId: 'h2', type: 'human' },
+          { playerId: 'b1', type: 'bot' },
+        ],
+        gamePlayers: [
+          { id: 'h1', type: 'human', removed: false, departedSafe: true },
+          { id: 'h2', type: 'human', removed: false },
+          { id: 'b1', type: 'bot', removed: false },
+        ],
+      }),
+      false
+    );
+
+    // Disabled for a viewer who was removed from an ongoing game even if 2 other humans remain
+    assert.equal(
+      isOnlineRoomChatAvailable({
+        status: 'playing',
+        yourPlayerId: 'h3',
+        removedFromOngoingGame: true,
+        seats: [
+          { playerId: 'h1', type: 'human' },
+          { playerId: 'h2', type: 'human' },
+          { playerId: 'h3', type: 'human' },
+        ],
+      }),
+      false
+    );
+  });
 });
+

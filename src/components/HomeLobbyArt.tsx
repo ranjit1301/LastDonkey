@@ -17,7 +17,7 @@ const VintageCornerFlourish: React.FC<{ className: string }> = ({ className }) =
   <svg
     aria-hidden="true"
     viewBox="0 0 64 64"
-    className={`w-11 h-11 sm:w-14 sm:h-14 classic-corner-filigree pointer-events-none select-none ${className}`}
+    className={`w-13 h-13 sm:w-16 sm:h-16 min-[920px]:w-[74px] min-[920px]:h-[74px] classic-corner-filigree pointer-events-none select-none ${className}`}
     fill="none"
   >
     {/* Inner corner framing scroll */}
@@ -114,11 +114,11 @@ export const CardCornerRivets: React.FC = () => (
 export const ArchedGoldRibbon: React.FC = () => (
   <div
     data-testid="home-gold-ribbon"
-    className="relative z-30 -mt-3 sm:-mt-3.5 w-[296px] sm:w-[346px] min-[900px]:w-[366px] max-w-[94vw] select-none pointer-events-none"
+    className="lobby-hero-ribbon relative z-30 -mt-4 sm:-mt-4.5 min-[920px]:-mt-5 w-[332px] sm:w-[378px] min-[920px]:w-[424px] xl:w-[448px] max-w-[94vw] select-none pointer-events-none"
   >
     <svg
       viewBox="0 0 380 80"
-      className="w-full h-auto overflow-visible drop-shadow-[0_6px_12px_rgba(44,28,8,0.34)] dark:drop-shadow-[0_8px_18px_rgba(0,0,0,0.72)]"
+      className="w-full h-auto overflow-visible drop-shadow-[0_7px_14px_rgba(44,28,8,0.36)] dark:drop-shadow-[0_10px_22px_rgba(0,0,0,0.78)]"
       role="img"
       aria-label="CLASSIC CARD GAME · RANG VAPAS"
     >
@@ -209,10 +209,10 @@ export const ArchedGoldRibbon: React.FC = () => (
 
       {/* Curved uppercase typography along <textPath> */}
       <text
-        fill="#352006"
-        fontSize="11.2"
+        fill="#2E1B05"
+        fontSize="12.1"
         fontWeight="800"
-        letterSpacing="1.65"
+        letterSpacing="1.45"
         className="font-ribbon uppercase"
         style={{ textShadow: '0 1px 0 rgba(255, 248, 218, 0.72)' }}
       >
@@ -238,13 +238,13 @@ export const HeroBrandingDecor: React.FC = () => (
     {/* Classic Golden Radial Sunburst Rays */}
     <div
       data-testid="classic-hero-sunburst"
-      className="classic-only classic-hero-sunburst absolute w-[300px] h-[300px] sm:w-[340px] sm:h-[340px] min-[920px]:w-[380px] min-[920px]:h-[380px] rounded-full"
+      className="classic-only classic-hero-sunburst lobby-hero-sunburst absolute w-[360px] h-[360px] sm:w-[410px] sm:h-[410px] min-[920px]:w-[464px] min-[920px]:h-[464px] rounded-full"
     />
 
     {/* Classic Delicate Vintage Side Filigree Arcs */}
     <svg
       viewBox="0 0 380 280"
-      className="classic-only absolute w-[310px] h-[230px] sm:w-[350px] sm:h-[260px] min-[920px]:w-[390px] min-[920px]:h-[286px] text-[#C69E52]"
+      className="classic-only lobby-hero-filigree absolute w-[356px] h-[264px] sm:w-[404px] sm:h-[300px] min-[920px]:w-[454px] min-[920px]:h-[336px] text-[#C69E52]"
       fill="none"
     >
       {/* Left ornamental arc + scroll */}
@@ -300,19 +300,20 @@ export const HeroBrandingDecor: React.FC = () => (
       </g>
     </svg>
 
-    {/* Subtle Midnight Warm Amber Radial Glow Behind Mascot (keeps backdrop deep midnight navy) */}
+    {/* Midnight Warm Golden Halo Behind Mascot, Cards & Ribbon (controlled atmospheric lighting) */}
     <div
-      className="midnight-only absolute w-[280px] h-[280px] sm:w-[320px] sm:h-[320px] rounded-full"
+      data-testid="midnight-hero-golden-halo"
+      className="midnight-only lobby-hero-halo absolute w-[340px] h-[340px] sm:w-[388px] sm:h-[388px] min-[920px]:w-[440px] min-[920px]:h-[440px] rounded-full"
       style={{
         background:
-          'radial-gradient(circle, rgba(232, 119, 34, 0.08) 0%, rgba(217, 119, 36, 0.03) 48%, transparent 72%)',
+          'radial-gradient(circle, rgba(246, 190, 82, 0.28) 0%, rgba(232, 132, 42, 0.14) 44%, rgba(232, 119, 34, 0.04) 66%, transparent 78%)',
       }}
     />
 
-    {/* 4 Floating Metallic Gold Card-Suit Icons (♠ ♥ ♣ ♦) Flanking Left & Right */}
+    {/* Midnight Only: 4 Floating Metallic Gold Card-Suit Icons (♠ ♥ ♣ ♦) Flanking Left & Right */}
     <svg
       viewBox="0 0 360 280"
-      className="absolute w-[290px] h-[230px] sm:w-[330px] sm:h-[260px] min-[920px]:w-[372px] min-[920px]:h-[290px] opacity-65 dark:opacity-95 transition-opacity"
+      className="midnight-only lobby-hero-suits absolute w-[332px] h-[260px] sm:w-[378px] sm:h-[296px] min-[920px]:w-[428px] min-[920px]:h-[336px] opacity-95 drop-shadow-[0_6px_12px_rgba(0,0,0,0.58)]"
       fill="none"
     >
       <defs>
@@ -367,23 +368,12 @@ export const HeroBrandingDecor: React.FC = () => (
 );
 
 /**
- * Midnight Left & Right Luminous Edge Light Highlights (width: 2px; height: 42%; border-radius: 999px)
- * Paired with top/bottom ::before/::after border flares for full 4-sided edge highlights.
+ * Midnight Top/Bottom Rim Light Glints handled via CSS ::before / ::after on each card.
+ * Keeps component hook clean without rendering vertical side edge bars.
  */
-export const MidnightSideEdgeFlares: React.FC<{ tone: 'emerald' | 'amber' | 'cyan' }> = ({
-  tone,
-}) => (
-  <>
-    <span
-      aria-hidden="true"
-      className={`midnight-only midnight-side-flare midnight-side-flare-left midnight-side-flare-${tone}`}
-    />
-    <span
-      aria-hidden="true"
-      className={`midnight-only midnight-side-flare midnight-side-flare-right midnight-side-flare-${tone}`}
-    />
-  </>
-);
+export const MidnightSideEdgeFlares: React.FC<{
+  tone: 'emerald' | 'amber' | 'teal' | 'sapphire';
+}> = () => null;
 
 /**
  * Reusable 3D Beveled Casino Poker Chip with radial shading, 6 alternating cream/ivory
@@ -466,7 +456,7 @@ export const PlayOnlineCardArt: React.FC = () => (
   <svg
     aria-hidden="true"
     viewBox="0 0 192 132"
-    className="w-[108px] h-[74px] sm:w-[148px] sm:h-[102px] shrink-0 select-none pointer-events-none drop-shadow-[0_8px_14px_rgba(4,28,16,0.44)]"
+    className="lobby-online-art w-[114px] h-[78px] sm:w-[154px] sm:h-[106px] shrink-0 select-none pointer-events-none drop-shadow-[0_8px_14px_rgba(4,28,16,0.44)]"
     fill="none"
   >
     <defs>
@@ -474,8 +464,8 @@ export const PlayOnlineCardArt: React.FC = () => (
         <feDropShadow dx="0" dy="3.5" stdDeviation="2.6" floodColor="#04150B" floodOpacity="0.48" />
       </filter>
       <filter id="chipMidnightGlow" x="-40%" y="-40%" width="180%" height="180%">
-        <feDropShadow dx="0" dy="0" stdDeviation="3.4" floodColor="#34D399" floodOpacity="0.52" />
-        <feDropShadow dx="0" dy="3" stdDeviation="2.2" floodColor="#02150D" floodOpacity="0.48" />
+        <feDropShadow dx="0" dy="0" stdDeviation="1.8" floodColor="#34D399" floodOpacity="0.28" />
+        <feDropShadow dx="0" dy="3.2" stdDeviation="2.4" floodColor="#02120B" floodOpacity="0.58" />
       </filter>
       <linearGradient id="onlineCardFace" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stopColor="#FFFDF8" stopOpacity="0.98" />
@@ -504,7 +494,18 @@ export const PlayOnlineCardArt: React.FC = () => (
         <stop offset="100%" stopColor="#875A10" />
       </radialGradient>
 
-      {/* Midnight 3D Translucent Emerald-Glass Poker Chip Radial Gradients (rgba(16,185,129,0.35) -> rgba(6,78,59,0.75)) */}
+      {/* Midnight Translucent Mint-Emerald Glass Card Gradients (matching midnight_desktop & midnight_mobile) */}
+      <linearGradient id="midnightOnlineCardFace" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="rgba(196, 250, 224, 0.62)" />
+        <stop offset="55%" stopColor="rgba(128, 226, 178, 0.44)" />
+        <stop offset="100%" stopColor="rgba(54, 158, 108, 0.34)" />
+      </linearGradient>
+      <linearGradient id="midnightOnlineCardBack" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="rgba(167, 243, 208, 0.44)" />
+        <stop offset="100%" stopColor="rgba(42, 134, 90, 0.3)" />
+      </linearGradient>
+
+      {/* Midnight 3D Translucent Emerald-Glass Poker Chip Radial Gradients */}
       <radialGradient id="chip3dMidnightEmerald" cx="34%" cy="26%" r="74%">
         <stop offset="0%" stopColor="rgba(52, 211, 153, 0.56)" />
         <stop offset="48%" stopColor="rgba(16, 185, 129, 0.35)" />
@@ -525,7 +526,7 @@ export const PlayOnlineCardArt: React.FC = () => (
       ♠
     </text>
 
-    {/* Back Chips Layer — Classic (Gold upper-right + Emerald bottom-left) */}
+    {/* Classic Artwork Layer: Opaque Cream/Ivory Fanned Cards (A♠, K♥, A♠) + Gold/Emerald/Copper Chips */}
     <g className="dark:hidden">
       <BeveledPokerChip
         cx={152}
@@ -549,107 +550,76 @@ export const PlayOnlineCardArt: React.FC = () => (
         inlayStroke="#FFF9EC"
         outerStroke="#D1FAE5"
       />
-    </g>
 
-    {/* Back Chips Layer — Midnight (Translucent Emerald-Glass with Crisp White/Mint Dashed Rim Ticks & Soft Green Glow) */}
-    <g className="hidden dark:block">
-      <BeveledPokerChip
-        cx={152}
-        cy={24}
-        r={14.5}
-        bodyFill="url(#chip3dMidnightSilver)"
-        rimDark="rgba(4, 42, 30, 0.78)"
-        innerRingFill="rgba(6, 56, 42, 0.7)"
-        innerRingStroke="#A7F3D0"
-        inlayStroke="rgba(236, 253, 245, 0.92)"
-        outerStroke="rgba(167, 243, 208, 0.85)"
-        filterId="chipMidnightGlow"
-      />
-      <BeveledPokerChip
-        cx={28}
-        cy={98}
-        r={15.5}
-        bodyFill="url(#chip3dMidnightEmerald)"
-        rimDark="rgba(4, 38, 28, 0.82)"
-        innerRingFill="rgba(6, 62, 46, 0.72)"
-        innerRingStroke="#6EE7B7"
-        inlayStroke="rgba(255, 255, 255, 0.9)"
-        outerStroke="rgba(110, 231, 183, 0.86)"
-        filterId="chipMidnightGlow"
-      />
-    </g>
+      {/* Left card: A♠ */}
+      <g transform="translate(26, 34) rotate(-18)">
+        <rect
+          x="0"
+          y="0"
+          width="46"
+          height="66"
+          rx="7"
+          fill="url(#onlineCardBack)"
+          stroke="#FFFFFF"
+          strokeOpacity="0.8"
+          strokeWidth="1.2"
+        />
+        <text x="6" y="16" fill="#18221B" fontSize="13" fontWeight="800" fontFamily="Georgia,serif">
+          A
+        </text>
+        <text x="7" y="27" fill="#18221B" fontSize="11" fontFamily="Georgia,serif">
+          ♠
+        </text>
+      </g>
 
-    {/* Left card: A♠ */}
-    <g transform="translate(26, 34) rotate(-18)">
-      <rect
-        x="0"
-        y="0"
-        width="46"
-        height="66"
-        rx="7"
-        fill="url(#onlineCardBack)"
-        stroke="#FFFFFF"
-        strokeOpacity="0.8"
-        strokeWidth="1.2"
-      />
-      <text x="6" y="16" fill="#18221B" fontSize="13" fontWeight="800" fontFamily="Georgia,serif">
-        A
-      </text>
-      <text x="7" y="27" fill="#18221B" fontSize="11" fontFamily="Georgia,serif">
-        ♠
-      </text>
-    </g>
+      {/* Center card: K♥ */}
+      <g transform="translate(57, 20) rotate(-4)">
+        <rect
+          x="0"
+          y="0"
+          width="50"
+          height="72"
+          rx="7"
+          fill="url(#onlineCardFace)"
+          stroke="#FFFFFF"
+          strokeOpacity="0.92"
+          strokeWidth="1.2"
+        />
+        <text x="6" y="16" fill="#C62828" fontSize="13" fontWeight="800" fontFamily="Georgia,serif">
+          K
+        </text>
+        <text x="7" y="27" fill="#C62828" fontSize="11" fontFamily="Georgia,serif">
+          ♥
+        </text>
+        <text x="17" y="51" fill="#C62828" fillOpacity="0.86" fontSize="22" fontFamily="Georgia,serif">
+          ♥
+        </text>
+      </g>
 
-    {/* Center card: K♥ */}
-    <g transform="translate(57, 20) rotate(-4)">
-      <rect
-        x="0"
-        y="0"
-        width="50"
-        height="72"
-        rx="7"
-        fill="url(#onlineCardFace)"
-        stroke="#FFFFFF"
-        strokeOpacity="0.92"
-        strokeWidth="1.2"
-      />
-      <text x="6" y="16" fill="#C62828" fontSize="13" fontWeight="800" fontFamily="Georgia,serif">
-        K
-      </text>
-      <text x="7" y="27" fill="#C62828" fontSize="11" fontFamily="Georgia,serif">
-        ♥
-      </text>
-      <text x="17" y="51" fill="#C62828" fillOpacity="0.86" fontSize="22" fontFamily="Georgia,serif">
-        ♥
-      </text>
-    </g>
+      {/* Right foreground card: A♠ */}
+      <g transform="translate(93, 21) rotate(13)">
+        <rect
+          x="0"
+          y="0"
+          width="54"
+          height="76"
+          rx="8"
+          fill="url(#onlineCardFace)"
+          stroke="#FFFFFF"
+          strokeOpacity="0.96"
+          strokeWidth="1.3"
+        />
+        <text x="7" y="17" fill="#141C16" fontSize="14" fontWeight="800" fontFamily="Georgia,serif">
+          A
+        </text>
+        <text x="8" y="28" fill="#141C16" fontSize="11" fontFamily="Georgia,serif">
+          ♠
+        </text>
+        <text x="17" y="55" fill="#141C16" fontSize="28" fontFamily="Georgia,serif">
+          ♠
+        </text>
+      </g>
 
-    {/* Right foreground card: A♠ */}
-    <g transform="translate(93, 21) rotate(13)">
-      <rect
-        x="0"
-        y="0"
-        width="54"
-        height="76"
-        rx="8"
-        fill="url(#onlineCardFace)"
-        stroke="#FFFFFF"
-        strokeOpacity="0.96"
-        strokeWidth="1.3"
-      />
-      <text x="7" y="17" fill="#141C16" fontSize="14" fontWeight="800" fontFamily="Georgia,serif">
-        A
-      </text>
-      <text x="8" y="28" fill="#141C16" fontSize="11" fontFamily="Georgia,serif">
-        ♠
-      </text>
-      <text x="17" y="55" fill="#141C16" fontSize="28" fontFamily="Georgia,serif">
-        ♠
-      </text>
-    </g>
-
-    {/* Foreground Overlapping 3D Poker Chips — Classic (Copper-Orange + Emerald) */}
-    <g className="dark:hidden">
       <BeveledPokerChip
         cx={134}
         cy={102}
@@ -675,8 +645,77 @@ export const PlayOnlineCardArt: React.FC = () => (
       />
     </g>
 
-    {/* Foreground Overlapping 3D Poker Chips — Midnight (Translucent Emerald-Glass with Crisp White/Mint Ticks & Green Glow) */}
+    {/* Midnight Artwork Layer: Translucent Mint-Emerald Glass Fanned Cards (A, Q♥, A♠) + Emerald Glass Chips */}
     <g className="hidden dark:block">
+      {/* Left translucent card: A */}
+      <g transform="translate(26, 34) rotate(-18)">
+        <rect
+          x="0"
+          y="0"
+          width="46"
+          height="66"
+          rx="7"
+          fill="url(#midnightOnlineCardBack)"
+          stroke="#A7F3D0"
+          strokeOpacity="0.52"
+          strokeWidth="1.2"
+        />
+        <text x="6" y="16" fill="#0B3B26" fontSize="13" fontWeight="800" fontFamily="Inter,sans-serif">
+          A
+        </text>
+        <text x="7" y="27" fill="#0B3B26" fontSize="11" fontFamily="Georgia,serif">
+          ♠
+        </text>
+      </g>
+
+      {/* Center translucent card: Q♥ */}
+      <g transform="translate(57, 20) rotate(-4)">
+        <rect
+          x="0"
+          y="0"
+          width="50"
+          height="72"
+          rx="7"
+          fill="url(#midnightOnlineCardFace)"
+          stroke="#D1FAE5"
+          strokeOpacity="0.62"
+          strokeWidth="1.25"
+        />
+        <text x="6" y="16" fill="#991B1B" fontSize="13" fontWeight="800" fontFamily="Inter,sans-serif">
+          Q
+        </text>
+        <text x="7" y="27" fill="#B91C1C" fontSize="11" fontFamily="Georgia,serif">
+          ♥
+        </text>
+        <text x="17" y="51" fill="#B91C1C" fillOpacity="0.72" fontSize="22" fontFamily="Georgia,serif">
+          ♥
+        </text>
+      </g>
+
+      {/* Right foreground translucent glass card: A♠ */}
+      <g transform="translate(93, 21) rotate(13)">
+        <rect
+          x="0"
+          y="0"
+          width="54"
+          height="76"
+          rx="8"
+          fill="url(#midnightOnlineCardFace)"
+          stroke="#ECFDF5"
+          strokeOpacity="0.72"
+          strokeWidth="1.3"
+        />
+        <text x="7" y="17" fill="#0A2E1E" fontSize="14" fontWeight="800" fontFamily="Inter,sans-serif">
+          A
+        </text>
+        <text x="8" y="28" fill="#0A2E1E" fontSize="11" fontFamily="Georgia,serif">
+          ♠
+        </text>
+        <text x="17" y="55" fill="#0A2E1E" fillOpacity="0.88" fontSize="28" fontFamily="Georgia,serif">
+          ♠
+        </text>
+      </g>
+
       <BeveledPokerChip
         cx={134}
         cy={102}
@@ -700,7 +739,7 @@ export const PlayOnlineCardArt: React.FC = () => (
         inlayStroke="rgba(236, 253, 245, 0.9)"
         outerStroke="rgba(167, 243, 208, 0.84)"
         filterId="chipMidnightGlow"
-        opacity={0.9}
+        opacity={0.78}
       />
     </g>
   </svg>
@@ -714,7 +753,7 @@ export const PlayFriendsCardArt: React.FC = () => (
   <svg
     aria-hidden="true"
     viewBox="0 0 116 96"
-    className="w-[74px] h-[60px] lg:w-[88px] lg:h-[72px] shrink-0 select-none pointer-events-none drop-shadow-[0_6px_12px_rgba(46,24,6,0.34)]"
+    className="lobby-friends-art w-[78px] h-[64px] lg:w-[94px] lg:h-[78px] shrink-0 select-none pointer-events-none drop-shadow-[0_6px_12px_rgba(46,24,6,0.34)]"
     fill="none"
   >
     <defs>
@@ -726,60 +765,115 @@ export const PlayFriendsCardArt: React.FC = () => (
         <stop offset="0%" stopColor="#FFF0D8" stopOpacity="0.94" />
         <stop offset="100%" stopColor="#DFAD72" stopOpacity="0.88" />
       </linearGradient>
+      {/* Midnight Warm Copper-Amber Translucent Glass Cards */}
+      <linearGradient id="midnightFriendsCardBack" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="rgba(254, 215, 170, 0.44)" />
+        <stop offset="100%" stopColor="rgba(194, 98, 34, 0.34)" />
+      </linearGradient>
+      <linearGradient id="midnightFriendsCardFront" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="rgba(255, 226, 186, 0.56)" />
+        <stop offset="100%" stopColor="rgba(208, 114, 48, 0.42)" />
+      </linearGradient>
     </defs>
 
-    {/* Back card: A♥ */}
-    <g transform="translate(14, 14) rotate(-14)">
-      <rect
-        x="0"
-        y="0"
-        width="46"
-        height="64"
-        rx="7"
-        fill="url(#friendsCardWarm)"
-        stroke="#FFF6E5"
-        strokeOpacity="0.8"
-        strokeWidth="1.2"
-      />
-      <text x="6" y="16" fill="#B91C1C" fontSize="13" fontWeight="800" fontFamily="Georgia,serif">
-        A
-      </text>
-      <text x="16" y="45" fill="#C62828" fontSize="22" fontFamily="Georgia,serif">
-        ♥
-      </text>
+    {/* Classic Fanned Ace of Hearts & Ace of Spades */}
+    <g className="dark:hidden">
+      {/* Back card: A♥ */}
+      <g transform="translate(14, 14) rotate(-14)">
+        <rect
+          x="0"
+          y="0"
+          width="46"
+          height="64"
+          rx="7"
+          fill="url(#friendsCardWarm)"
+          stroke="#FFF6E5"
+          strokeOpacity="0.8"
+          strokeWidth="1.2"
+        />
+        <text x="6" y="16" fill="#B91C1C" fontSize="13" fontWeight="800" fontFamily="Georgia,serif">
+          A
+        </text>
+        <text x="16" y="45" fill="#C62828" fontSize="22" fontFamily="Georgia,serif">
+          ♥
+        </text>
+      </g>
+
+      {/* Front card: A♠ */}
+      <g transform="translate(52, 8) rotate(12)">
+        <rect
+          x="0"
+          y="0"
+          width="50"
+          height="70"
+          rx="7"
+          fill="url(#friendsCardLight)"
+          stroke="#FFFDF7"
+          strokeOpacity="0.92"
+          strokeWidth="1.3"
+        />
+        <text x="7" y="17" fill="#231912" fontSize="13" fontWeight="800" fontFamily="Georgia,serif">
+          A
+        </text>
+        <text x="15" y="49" fill="#231912" fontSize="26" fontFamily="Georgia,serif">
+          ♠
+        </text>
+      </g>
     </g>
 
-    {/* Front card: A♠ */}
-    <g transform="translate(52, 8) rotate(12)">
-      <rect
-        x="0"
-        y="0"
-        width="50"
-        height="70"
-        rx="7"
-        fill="url(#friendsCardLight)"
-        stroke="#FFFDF7"
-        strokeOpacity="0.92"
-        strokeWidth="1.3"
-      />
-      <text x="7" y="17" fill="#231912" fontSize="13" fontWeight="800" fontFamily="Georgia,serif">
-        A
-      </text>
-      <text x="15" y="49" fill="#231912" fontSize="26" fontFamily="Georgia,serif">
-        ♠
-      </text>
+    {/* Midnight Translucent Warm Copper-Amber Fanned A♦ & A♠ */}
+    <g className="hidden dark:block">
+      <g transform="translate(14, 14) rotate(-14)">
+        <rect
+          x="0"
+          y="0"
+          width="46"
+          height="64"
+          rx="7"
+          fill="url(#midnightFriendsCardBack)"
+          stroke="#FDBA74"
+          strokeOpacity="0.58"
+          strokeWidth="1.2"
+        />
+        <text x="6" y="16" fill="#7C2D12" fontSize="13" fontWeight="800" fontFamily="Inter,sans-serif">
+          A
+        </text>
+        <text x="16" y="45" fill="#B91C1C" fillOpacity="0.85" fontSize="22" fontFamily="Georgia,serif">
+          ♦
+        </text>
+      </g>
+
+      <g transform="translate(52, 8) rotate(12)">
+        <rect
+          x="0"
+          y="0"
+          width="50"
+          height="70"
+          rx="7"
+          fill="url(#midnightFriendsCardFront)"
+          stroke="#FED7AA"
+          strokeOpacity="0.68"
+          strokeWidth="1.3"
+        />
+        <text x="7" y="17" fill="#3B1A08" fontSize="13" fontWeight="800" fontFamily="Inter,sans-serif">
+          A
+        </text>
+        <text x="15" y="49" fill="#3B1A08" fillOpacity="0.9" fontSize="26" fontFamily="Georgia,serif">
+          ♠
+        </text>
+      </g>
     </g>
   </svg>
 );
 
 /**
- * Subtle right-edge card watermark SVG for Practice vs Bots button.
+ * Subtle right-edge card watermark SVG for Practice vs Bots button (Midnight only — Classic stays clean cream).
  */
 export const BotsModeWatermark: React.FC = () => (
   <svg
     aria-hidden="true"
     viewBox="0 0 64 56"
-    className="w-11 h-10 sm:w-13 sm:h-11 select-none pointer-events-none opacity-28 dark:opacity-38 shrink-0"
+    className="midnight-only w-11 h-10 sm:w-13 sm:h-11 select-none pointer-events-none opacity-42 shrink-0"
     fill="none"
   >
     <g transform="translate(8, 8) rotate(-14)">
@@ -817,13 +911,13 @@ export const BotsModeWatermark: React.FC = () => (
 );
 
 /**
- * Subtle right-edge hand-holding-cards watermark SVG for Pass & Play button.
+ * Subtle right-edge hand-holding-cards watermark SVG for Pass & Play button (Midnight only — Classic stays clean cream).
  */
 export const PassPlayModeWatermark: React.FC = () => (
   <svg
     aria-hidden="true"
     viewBox="0 0 68 56"
-    className="w-11 h-10 sm:w-13 sm:h-11 select-none pointer-events-none opacity-28 dark:opacity-38 shrink-0"
+    className="midnight-only w-11 h-10 sm:w-13 sm:h-11 select-none pointer-events-none opacity-42 shrink-0"
     fill="none"
   >
     <g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">

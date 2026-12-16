@@ -201,3 +201,65 @@ export function normalizeChatReportReason(raw: unknown): string {
     .slice(0, 120);
   return cleaned || CHAT_REPORT_REASONS[0];
 }
+
+export interface ChatAvailabilitySeatInput {
+  playerId: string;
+  type: 'human' | 'bot';
+  removed?: boolean;
+  departedSafe?: boolean;
+}
+
+export interface ChatAvailabilityRoomInput {
+  status: string;
+  yourPlayerId?: string | null;
+  removedFromOngoingGame?: boolean;
+  seats: readonly ChatAvailabilitySeatInput[];
+  gamePlayers?:
+    | readonly {
+        id: string;
+        type: 'human' | 'bot';
+        removed?: boolean;
+        departedSafe?: boolean;
+      }[]
+    | null;
+}
+
+/**
+ * Room Chat is available ONLY during active online gameplay and finished-player
+ * spectating (`status === 'playing'`), never in public/private lobbies (`waiting`)
+ * or post-game results (`finished`), and ONLY when at least 2 non-removed,
+ * non-departed human players are present in the match.
+ */
+export function isOnlineRoomChatAvailable(
+  room: ChatAvailabilityRoomInput | null | undefined
+): boolean {
+  if (!room || room.status !== 'playing') return false;
+  if (room.removedFromOngoingGame) return false;
+
+  const gamePlayerById = new Map<
+    string,
+    { id: string; type: 'human' | 'bot'; removed?: boolean; departedSafe?: boolean }
+  >();
+  if (room.gamePlayers) {
+    for (const gp of room.gamePlayers) {
+      gamePlayerById.set(gp.id, gp);
+    }
+  }
+
+  const presentHumanIds = new Set<string>();
+  for (const seat of room.seats) {
+    if (seat.type !== 'human' || seat.removed || seat.departedSafe) continue;
+    const gp = gamePlayerById.get(seat.playerId);
+    if (gp && (gp.removed || gp.departedSafe)) continue;
+    presentHumanIds.add(seat.playerId);
+  }
+
+  if (presentHumanIds.size < 2) return false;
+
+  if (room.yourPlayerId && !presentHumanIds.has(room.yourPlayerId)) {
+    return false;
+  }
+
+  return true;
+}
+

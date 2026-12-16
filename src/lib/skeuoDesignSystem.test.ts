@@ -349,7 +349,7 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     // Never hardcode fake online player stats
     assert.ok(!welcomeSource.includes('1,240'));
 
-    // Arched 3D gold SVG ribbon, Midnight side edge flares & multi-layered beveled 3D poker chips
+    // Arched 3D gold SVG ribbon, Midnight translucent card art & multi-layered beveled 3D poker chips
     assert.ok(artSource.includes('export const ArchedGoldRibbon'));
     assert.ok(artSource.includes('export const MidnightSideEdgeFlares'));
     assert.ok(artSource.includes('data-testid="home-gold-ribbon"'));
@@ -359,9 +359,17 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(artSource.includes('strokeDasharray'));
     assert.ok(artSource.includes('chipDropShadow'));
     assert.ok(artSource.includes('chipMidnightGlow'));
-    assert.ok(welcomeSource.includes('<MidnightSideEdgeFlares tone="emerald" />'));
-    assert.ok(welcomeSource.includes('<MidnightSideEdgeFlares tone="amber" />'));
-    assert.ok(welcomeSource.includes('<MidnightSideEdgeFlares tone="cyan" />'));
+    assert.ok(artSource.includes('midnightOnlineCardFace'));
+    assert.ok(artSource.includes('midnightFriendsCardFront'));
+    assert.ok(artSource.includes('data-testid="midnight-hero-golden-halo"'));
+    assert.ok(welcomeSource.includes('lobby-home-root'));
+    assert.ok(welcomeSource.includes('lobby-home-menu-btn'));
+    assert.ok(welcomeSource.includes('lobby-home-avatar-badge'));
+    assert.ok(welcomeSource.includes('lobby-offline-icon-bots'));
+    assert.ok(welcomeSource.includes('lobby-offline-icon-pass'));
+    assert.ok(welcomeSource.includes('lobby-friends-portrait-layout'));
+    assert.ok(welcomeSource.includes('lobby-friends-split-layout'));
+    assert.ok(welcomeSource.includes('lobby-hero-mascot'));
   });
 
   it('sanitizes and renders the 6-character SegmentedRoomCodeInput and ArchedGoldRibbon cleanly', async () => {
@@ -390,7 +398,7 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(ribbonHtml.includes('archedRibbonTextPath'));
   });
 
-  it('defines Classic parchment-gold double frames, Midnight 4-sided luminous glows + flares, equal Row 2 sizing, typography overrides, and Legacy isolation tokens', () => {
+  it('defines Classic parchment-gold double frames, Home-scoped Midnight sans-serif & translucent glass panels, responsive portrait/landscape splits, and Legacy isolation tokens', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
     const welcomeSource = readFileSync(
       resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
@@ -413,21 +421,28 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     );
     assert.ok(drawerSource.includes('skeuo-drawer'));
 
-    // Classic, Midnight, and Legacy typography, double-gold frames, 4-sided glows, side flares, and Row 2 sizing tokens
+    // Midnight Home sans-serif override stays strictly scoped to .lobby-home-root (never global)
+    assert.ok(css.includes('[data-theme="midnight"] .lobby-home-root .font-display'));
+    assert.ok(!css.includes('[data-theme="midnight"] .font-display {'));
+
+    // Classic, Midnight, and Legacy typography, double-gold frames, controlled glass lighting, teal & sapphire panels, and responsive landscape splits
     for (const token of [
       '--font-display: "Lora", Georgia, serif;',
       '--font-ribbon: "Montserrat", system-ui, -apple-system, sans-serif;',
       '--font-sans: "Inter", system-ui, -apple-system, sans-serif;',
       '[data-theme="midnight"] {',
       '@media (min-width: 640px)',
-      '@media (min-width: 920px)',
+      '@media (min-width: 920px), (orientation: landscape) and (min-width: 560px)',
+      '@media (orientation: landscape) and (max-height: 540px) and (min-width: 560px)',
       '.lobby-split-grid',
       '.lobby-mid-row',
+      '.lobby-friends-portrait-layout',
+      '.lobby-friends-split-layout',
       'grid-template-columns: repeat(2, minmax(0, 1fr));',
       'align-items: stretch;',
       '.card-friends,',
       '.card-join-code {',
-      'min-height: 152px;',
+      'min-height: 158px;',
       '.lobby-join-row',
       '.lobby-code-grid',
       'grid-template-columns: repeat(6, minmax(0, 1fr));',
@@ -439,9 +454,9 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
       'padding: 0 12px;',
       'flex-shrink: 0;',
       '.classic-viewport-frame',
-      'border: 1.5px solid rgba(184, 139, 58, 0.72);',
+      'border: 1.5px solid rgba(184, 139, 58, 0.78);',
       '.classic-corner-filigree',
-      'color: #c9a45c;',
+      'color: #c79f53;',
       '.classic-hero-sunburst',
       '.classic-friends-diagonal-strip',
       'border-radius: 999px;',
@@ -459,46 +474,37 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
       '.lobby-card-friends',
       '.lobby-card-code',
       '.lobby-card-offline',
+      '.lobby-offline-icon-bots',
+      '.lobby-offline-icon-pass',
       '.lobby-status-pill',
       '.lobby-popular-badge',
       '.midnight-ambient-orbs',
       'linear-gradient(145deg, #070b14 0%, #0d1424 52%, #080d18 100%)',
-      'rgba(232, 119, 34, 0.08)',
+      'rgba(232, 128, 38, 0.2)',
       'rgba(18, 25, 38, 0.86)',
       'border: 1.5px solid rgba(255, 255, 255, 0.16) !important;',
       'border-radius: 20px !important;',
       'border-radius: 14px !important;',
+      '[data-theme="midnight"] .lobby-home-root .lobby-home-menu-btn',
+      '[data-theme="midnight"] .lobby-home-root .lobby-home-avatar-badge',
       '[data-theme="midnight"] .midnight-specular-rim::before',
       'backdrop-filter: blur(14px)',
       'overflow: visible !important;',
-      '[data-theme="midnight"] .midnight-side-flare',
-      'width: 2px;',
-      'height: 42%;',
       '[data-theme="midnight"] .lobby-card-online::before',
       '[data-theme="midnight"] .lobby-card-online::after',
-      'border: 1.5px solid rgba(52, 211, 153, 0.75) !important;',
-      '0 0 26px rgba(16, 185, 129, 0.42)',
-      'inset 0 0 18px rgba(52, 211, 153, 0.22) !important;',
-      '0 0 22px rgba(34, 197, 94, 0.7) !important;',
-      'border: 1.5px solid rgba(245, 158, 11, 0.75) !important;',
-      '0 0 26px rgba(217, 119, 6, 0.42)',
-      'inset 0 0 18px rgba(251, 191, 36, 0.18) !important;',
-      'border: 1.5px solid rgba(245, 158, 11, 0.42) !important;',
-      '0 0 24px rgba(232, 119, 34, 0.28)',
-      '0 4px 18px rgba(232, 119, 34, 0.55)',
-      'border: 1.5px solid rgba(52, 211, 153, 0.58) !important;',
-      '0 0 20px rgba(16, 185, 129, 0.34)',
-      'border: 1.5px solid rgba(56, 189, 248, 0.58) !important;',
-      '0 0 20px rgba(14, 165, 233, 0.34)',
-      'linear-gradient(90deg, transparent 0%, #34d399 35%, #ffffff 50%, #34d399 65%, transparent 100%)',
-      'linear-gradient(90deg, transparent 0%, #f59e0b 35%, #fffbeb 50%, #f59e0b 65%, transparent 100%)',
-      'linear-gradient(90deg, transparent 0%, #38bdf8 35%, #ffffff 50%, #38bdf8 65%, transparent 100%)',
+      'border: 1.5px solid rgba(74, 210, 146, 0.52) !important;',
+      'border: 1.5px solid rgba(242, 154, 74, 0.5) !important;',
+      'border: 1.5px solid rgba(255, 255, 255, 0.18) !important;',
+      'border: 1.5px solid rgba(45, 212, 191, 0.44) !important;',
+      'border: 1.5px solid rgba(96, 165, 250, 0.46) !important;',
       '[data-theme="midnight"] .skeuo-panel::before',
       '[data-theme="midnight"] .skeuo-drawer',
       '[data-theme="midnight"] .skeuo-btn-ivory:not(.midnight-friends-btn)',
       '[data-theme="legacy"] .skeuo-btn-ivory:not(.midnight-friends-btn)',
       '[data-theme="legacy"] .lobby-card-online',
       '[data-theme="legacy"] .lobby-card-friends',
+      '[data-theme="legacy"] .lobby-offline-icon-bots',
+      '[data-theme="legacy"] .lobby-offline-icon-pass',
       '[data-theme="legacy"] .midnight-friends-btn div.text-xs',
       '[data-theme="legacy"] .midnight-play-online div.text-xs',
     ]) {
@@ -507,5 +513,28 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     assert.ok(!css.includes('[data-theme="legacy"] .skeuo-btn-ivory,'));
     assert.ok(!css.includes('[data-theme="midnight"] .skeuo-btn-ivory {'));
   });
-});
 
+  it('adds mobile-only Home adaptive viewport sizing with safe-area units and small/keyboard fallback scrolling without altering Desktop or themes', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    const welcomeSource = readFileSync(
+      resolve(process.cwd(), 'src/screens/WelcomeScreen.tsx'),
+      'utf8'
+    );
+
+    for (const token of [
+      '--home-safe-v: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));',
+      '--home-safe-w: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));',
+      '@media (max-width: 919px) and (orientation: portrait)',
+      '.lobby-home-root:not([data-keyboard-open="true"]) .lobby-hero-mascot',
+      '.lobby-home-root:not([data-keyboard-open="true"]):not([data-keyboard-locked-portrait="true"]) .lobby-split-grid',
+      '.lobby-home-root[data-keyboard-open="true"]',
+      '.lobby-home-root[data-keyboard-locked-portrait="true"] .lobby-split-grid',
+      '@media (max-width: 919px) and (orientation: portrait) and (max-height: 589px)',
+    ]) {
+      assert.ok(css.includes(token), `Missing expected mobile adaptive Home CSS token: ${token}`);
+    }
+
+    assert.ok(welcomeSource.includes('useViewportOrientation()'));
+    assert.ok(welcomeSource.includes('data-has-banner={hasTopHomeBanner'));
+  });
+});

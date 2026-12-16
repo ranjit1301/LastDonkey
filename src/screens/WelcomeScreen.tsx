@@ -45,6 +45,7 @@ import {
   type HomeNavItemId,
 } from '../lib/homeNavigation';
 import { fetchPublicRoomsResult, validateRoomInvite } from '../lib/multiplayerClient';
+import { useViewportOrientation } from '../lib/useViewportOrientation';
 import type { PublicRoomSummary, RejoinableRoomSummary, RoomVisibility } from '../server/roomTypes';
 
 interface WelcomeScreenProps {
@@ -85,10 +86,10 @@ interface WelcomeScreenProps {
 }
 
 const HERO_FAN_CARDS = [
-  { rank: 'A', suit: '♠', red: false, tilt: '-rotate-[20deg] translate-y-2.5 sm:translate-y-3' },
+  { rank: 'A', suit: '♠', red: false, tilt: '-rotate-[21deg] translate-y-2.5 sm:translate-y-3' },
   { rank: 'K', suit: '♥', red: true, tilt: '-rotate-[7deg] translate-y-0.5' },
   { rank: 'Q', suit: '♣', red: false, tilt: 'rotate-[7deg] translate-y-0.5' },
-  { rank: 'J', suit: '♦', red: true, tilt: 'rotate-[20deg] translate-y-2.5 sm:translate-y-3' },
+  { rank: 'J', suit: '♦', red: true, tilt: 'rotate-[21deg] translate-y-2.5 sm:translate-y-3' },
 ] as const;
 
 function getInitials(name: string): string {
@@ -143,10 +144,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const [hasLoadedRooms, setHasLoadedRooms] = useState(false);
   const [roomsError, setRoomsError] = useState<string | null>(null);
   const [confirmLeaveRejoin, setConfirmLeaveRejoin] = useState(false);
+  const [isMobileInputFocused, setIsMobileInputFocused] = useState(false);
+  const [keyboardLockedPortrait, setKeyboardLockedPortrait] = useState(false);
 
+  const viewport = useViewportOrientation();
   const selectedAvatarProfile = getBotAvatarById(selectedAvatarId);
   const chosenAvatarOrUndefined = selectedAvatarProfile?.id;
 
+  const homeRootRef = useRef<HTMLDivElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -203,6 +208,63 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    const rootEl = homeRootRef.current;
+    if (!rootEl) return;
+
+    let focusOutTimer: number | null = null;
+
+    const isEditableTarget = (target: EventTarget | null): boolean =>
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement;
+
+    const handleFocusIn = (e: FocusEvent) => {
+      if (focusOutTimer !== null) {
+        window.clearTimeout(focusOutTimer);
+        focusOutTimer = null;
+      }
+      if (viewport.isDesktop || !isEditableTarget(e.target)) return;
+      if (!viewport.isLandscape) {
+        setKeyboardLockedPortrait(true);
+      }
+      setIsMobileInputFocused(true);
+    };
+
+    const handleFocusOut = () => {
+      if (focusOutTimer !== null) {
+        window.clearTimeout(focusOutTimer);
+      }
+      focusOutTimer = window.setTimeout(() => {
+        const active = document.activeElement;
+        const stillFocused =
+          Boolean(rootEl.contains(active)) && isEditableTarget(active);
+        if (!stillFocused) {
+          setIsMobileInputFocused(false);
+        }
+      }, 90);
+    };
+
+    rootEl.addEventListener('focusin', handleFocusIn);
+    rootEl.addEventListener('focusout', handleFocusOut);
+    return () => {
+      if (focusOutTimer !== null) {
+        window.clearTimeout(focusOutTimer);
+      }
+      rootEl.removeEventListener('focusin', handleFocusIn);
+      rootEl.removeEventListener('focusout', handleFocusOut);
+    };
+  }, [viewport.isDesktop, viewport.isLandscape]);
+
+  const homeKeyboardOpen =
+    viewport.keyboardOpen || (!viewport.isDesktop && isMobileInputFocused);
+
+  useEffect(() => {
+    if (!homeKeyboardOpen && keyboardLockedPortrait) {
+      setKeyboardLockedPortrait(false);
+    }
+  }, [homeKeyboardOpen, keyboardLockedPortrait]);
 
   useEffect(() => {
     if (incomingInvite?.roomCode) {
@@ -373,8 +435,21 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     };
   };
 
+  const hasTopHomeBanner = Boolean(
+    (rejoinableRoom && onRejoinRoom) ||
+      (showLearnToPlayPrompt && !incomingInvite && onAcceptLearnToPlay && onSkipLearnToPlay) ||
+      externalError ||
+      inviteInfo
+  );
+
   return (
-    <div className="relative min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
+    <div
+      ref={homeRootRef}
+      data-keyboard-open={homeKeyboardOpen ? 'true' : 'false'}
+      data-keyboard-locked-portrait={homeKeyboardOpen && keyboardLockedPortrait ? 'true' : 'false'}
+      data-has-banner={hasTopHomeBanner ? 'true' : 'false'}
+      className="lobby-home-root relative min-h-dvh skeuo-canvas overflow-x-hidden flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]"
+    >
       {/* Classic 1px Double-Line Gold Viewport Frame with Vintage Corner Flourishes */}
       <ClassicViewportFrame />
 
@@ -386,13 +461,13 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       />
 
       {/* Clean Floating Pill Top Navigation Bar (Desktop & Mobile) */}
-      <header className="w-full max-w-[1160px] mx-auto px-4 sm:px-7 pt-[calc(env(safe-area-inset-top,0px)+1rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1.35rem)] pb-1 relative z-30">
+      <header className="lobby-home-header w-full max-w-[1280px] mx-auto px-4 sm:px-7 pt-[calc(env(safe-area-inset-top,0px)+0.8rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1.15rem)] pb-1 relative z-30">
         <div
           ref={menuContainerRef}
           data-testid="home-top-navbar"
           className="skeuo-topbar midnight-specular-rim px-3.5 sm:px-5 py-2 sm:py-2.5 flex items-center justify-between gap-3 relative"
         >
-          {/* Left: Circular Hamburger Button + Greeting + Live Ready Status */}
+          {/* Left: Hamburger Button + Greeting + Live Ready Status */}
           <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
             <button
               type="button"
@@ -402,7 +477,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               title="Menu"
-              className="skeuo-btn-silver w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0"
+              className="lobby-home-menu-btn skeuo-btn-silver w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0"
             >
               {menuOpen ? (
                 <X className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
@@ -438,7 +513,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             }}
             aria-label="Player profile, stats, and account"
             title="Player Profile, Stats & Account"
-            className="skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0"
+            className="lobby-home-avatar-badge skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0"
           >
             {getInitials(greetingName)}
           </button>
@@ -529,8 +604,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         </div>
       </header>
 
-      {/* Main Responsive Home Lobby — Desktop (min-width: 920px) 40/60 Split, Mobile Vertical Stack */}
-      <main className="relative z-10 flex-1 w-full max-w-[1160px] mx-auto px-4 sm:px-7 pt-2 sm:pt-4 min-[920px]:py-6 pb-[calc(env(safe-area-inset-bottom,0px)+1.75rem)] flex flex-col justify-center overflow-visible">
+      {/* Main Responsive Home Lobby — Desktop & Mobile Landscape 2-Col Split, Mobile Portrait Stack */}
+      <main className="lobby-home-main relative z-10 flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-7 pt-1 sm:pt-2 min-[920px]:py-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] flex flex-col justify-center overflow-visible">
         {/* Rejoin Previous Room Banner */}
         {rejoinableRoom && onRejoinRoom && (
           <SkeuoPanel
@@ -692,12 +767,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
         )}
 
-        {/* Primary 2-Column Split (Desktop >= 920px: 40% Hero / 60% Action Grid) & Mobile Stack (<= 919px) */}
+        {/* Primary 2-Column Split (Desktop >= 920px & Mobile Landscape: Hero Left / Actions Right) & Mobile Portrait Stack */}
         <div data-testid="home-lobby-split" className="lobby-split-grid overflow-visible">
-          {/* Left Column (40% Desktop) / Top Center (Mobile): Hero Branding Section */}
+          {/* Left Column (Desktop & Mobile Landscape) / Top Center (Mobile Portrait): Hero Branding Section */}
           <section
             data-testid="home-hero-section"
-            className="relative py-2 sm:py-3 min-[920px]:py-6 flex flex-col items-center justify-center text-center"
+            className="lobby-hero-section relative py-0.5 sm:py-1 min-[920px]:py-2 flex flex-col items-center justify-center text-center"
           >
             <h1 className="sr-only">Last Donkey — Classic Card Game · Rang Vapas</h1>
 
@@ -707,22 +782,22 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <div
               aria-hidden="true"
               data-testid="home-brand-cards"
-              className="relative z-10 flex items-end justify-center -space-x-2 mb-[-26px] sm:mb-[-30px] min-[920px]:mb-[-36px] select-none pointer-events-none"
+              className="lobby-hero-cards relative z-10 flex items-end justify-center -space-x-3 mb-[-34px] sm:mb-[-38px] min-[920px]:mb-[-46px] select-none pointer-events-none"
             >
               {HERO_FAN_CARDS.map((card) => (
                 <div
                   key={card.rank}
-                  className={`w-[46px] h-[64px] sm:w-[54px] sm:h-[76px] min-[920px]:w-[66px] min-[920px]:h-[92px] rounded-[9px] sm:rounded-[10px] bg-gradient-to-b from-[#FFFFFF] via-[#FAF4E8] to-[#EFE5D1] border border-[#D4C3A3] dark:border-[#E2D6C0] shadow-[0_6px_14px_rgba(38,29,18,0.18),inset_0_1px_0_rgba(255,255,255,0.96)] dark:shadow-[0_10px_20px_rgba(0,0,0,0.62)] flex flex-col items-start justify-start pt-1.5 pl-1.5 sm:pt-2 sm:pl-2 ${card.tilt}`}
+                  className={`lobby-hero-card relative overflow-hidden w-[62px] h-[86px] sm:w-[70px] sm:h-[98px] min-[920px]:w-[82px] min-[920px]:h-[114px] xl:w-[90px] xl:h-[124px] rounded-[9px] sm:rounded-[11px] bg-gradient-to-b from-[#FFFFFF] via-[#FAF4E8] to-[#EFE5D1] border border-[#D4C3A3] dark:border-[#E5D7BC] shadow-[0_8px_16px_rgba(38,29,18,0.22),inset_0_1px_0_rgba(255,255,255,0.96)] dark:shadow-[0_12px_24px_rgba(0,0,0,0.68),0_0_14px_rgba(246,190,82,0.14)] flex flex-col items-start justify-start pt-1.5 pl-1.5 sm:pt-2 sm:pl-2 ${card.tilt}`}
                 >
                   <span
-                    className={`font-display text-[14px] sm:text-[16px] min-[920px]:text-[19px] font-bold leading-none ${
+                    className={`font-display text-[16px] sm:text-[18px] min-[920px]:text-[22px] font-bold leading-none ${
                       card.red ? 'text-[#C62828]' : 'text-[#1E1914]'
                     }`}
                   >
                     {card.rank}
                   </span>
                   <span
-                    className={`text-[14px] sm:text-[16px] min-[920px]:text-[19px] leading-none mt-0.5 ${
+                    className={`text-[15px] sm:text-[17px] min-[920px]:text-[21px] leading-none mt-0.5 ${
                       card.red ? 'text-[#C62828]' : 'text-[#1E1914]'
                     }`}
                   >
@@ -735,12 +810,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             {/* Official Last Donkey Hexagonal Mascot Emblem */}
             <div
               data-testid="home-brand-logo"
-              className="relative z-20 w-[138px] h-[138px] sm:w-[158px] sm:h-[158px] min-[920px]:w-[202px] min-[920px]:h-[202px] flex items-center justify-center select-none"
+              className="lobby-hero-mascot relative z-20 w-[184px] h-[184px] sm:w-[202px] sm:h-[202px] min-[920px]:w-[244px] min-[920px]:h-[244px] xl:w-[264px] xl:h-[264px] flex items-center justify-center select-none"
             >
               <img
                 src="/logo-home.png"
                 alt="Last Donkey"
-                className="w-full h-full object-contain select-none drop-shadow-[0_12px_22px_rgba(40,28,14,0.34)] dark:drop-shadow-[0_14px_28px_rgba(0,0,0,0.78)]"
+                className="w-full h-full object-contain select-none drop-shadow-[0_14px_24px_rgba(40,28,14,0.36)] dark:drop-shadow-[0_16px_30px_rgba(0,0,0,0.82)]"
                 draggable={false}
               />
             </div>
@@ -748,10 +823,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             {/* Curved 3D Metallic Gold Ribbon Banner */}
             <ArchedGoldRibbon />
 
-            {/* Live Online Lobby Status Pill (Real-time room data) */}
+            {/* Live Online Lobby Status Pill / Classic Tucked Tab (Real-time room data) */}
             <div
               data-testid="home-live-status-pill"
-              className="relative z-20 mt-2 sm:mt-2.5 inline-flex items-center gap-2 px-4 py-1.5 rounded-full lobby-status-pill midnight-specular-rim text-xs sm:text-[13px] font-semibold tabular-nums"
+              className="relative z-20 -mt-1 sm:-mt-1.5 min-[920px]:-mt-2 inline-flex items-center gap-2 px-4 py-1.5 lobby-status-pill midnight-specular-rim text-xs sm:text-[13px] font-semibold tabular-nums"
             >
               <span
                 aria-hidden="true"
@@ -761,24 +836,24 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
           </section>
 
-          {/* Right Column (60% Desktop) / Stacked Below Hero (Mobile): Action Cards Grid */}
+          {/* Right Column (Desktop & Mobile Landscape) / Stacked Below Hero (Mobile Portrait): Action Cards Grid */}
           <section
             aria-label="Game modes"
             data-testid="home-action-cards"
-            className="w-full max-w-xl mx-auto min-[920px]:max-w-none flex flex-col gap-3.5 sm:gap-4 overflow-visible"
+            className="lobby-actions-stack w-full max-w-xl mx-auto min-[920px]:max-w-none flex flex-col gap-3 sm:gap-3.5 min-[920px]:gap-3.5 overflow-visible"
           >
             {/* Card 1: Play Online (Full-Width Primary Hero Card — Opens Standalone Public Rooms Screen) */}
             <button
               type="button"
               data-testid="home-play-online-btn"
               onClick={() => onOpenPublicRooms(safeName(), chosenAvatarOrUndefined)}
-              className="group relative overflow-visible w-full min-h-[120px] sm:min-h-[144px] px-4 sm:px-6 py-4 sm:py-5 lobby-card-online midnight-play-online lobby-card-hover text-left flex items-center justify-between gap-3 cursor-pointer"
+              className="group relative overflow-visible w-full min-h-[120px] sm:min-h-[138px] min-[920px]:min-h-[156px] px-4 sm:px-6 py-3.5 sm:py-4.5 lobby-card-online midnight-play-online lobby-card-hover text-left flex items-center justify-between gap-3 cursor-pointer"
             >
               <CardCornerRivets />
               <MidnightSideEdgeFlares tone="emerald" />
 
               <div className="relative z-10 flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <span className="lobby-play-icon-badge w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#2B9A5D] to-[#114B2C] dark:from-[#34D399] dark:to-[#16A34A] border-2 border-[#E2C276] dark:border-[#86EFAC]/90 flex items-center justify-center shrink-0 shadow-[inset_0_2px_4px_rgba(255,255,255,0.35),0_4px_14px_rgba(4,28,16,0.45)]">
+                <span className="lobby-play-icon-badge w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#2B9A5D] to-[#114B2C] dark:from-[#2ECC85] dark:to-[#137C49] border-2 border-[#E2C276] dark:border-[#86EFAC]/80 flex items-center justify-center shrink-0 shadow-[inset_0_2px_4px_rgba(255,255,255,0.35),0_4px_14px_rgba(4,28,16,0.45)]">
                   <Play
                     className="w-5 h-5 sm:w-6 sm:h-6 fill-current text-[#FFFFFF] ml-0.5"
                     aria-hidden="true"
@@ -792,7 +867,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   <div className="text-xs sm:text-sm text-[#E0F5E9] dark:text-[#D1FAE5] leading-snug mt-0.5">
                     Browse, join or host public tables
                   </div>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <div className="mt-2 sm:mt-2.5 flex flex-wrap items-center gap-2">
                     <span className="lobby-popular-badge font-ribbon inline-flex items-center pl-2.5 py-0.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-[0.14em]">
                       POPULAR
                     </span>
@@ -815,14 +890,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </div>
             </button>
 
-            {/* Row 2: Locked 50% / 50% Equal-Width & Equal-Height Columns on Desktop (min-width: 640px) */}
+            {/* Row 2: Full-width vertical stack on Mobile Portrait; 50% / 50% Equal Columns on Desktop & Mobile Landscape */}
             <div className="lobby-mid-row">
               {/* Card 2: Play with Friends (Private Room Creation) */}
               <button
                 type="button"
                 data-testid="home-play-with-friends-btn"
                 onClick={() => onOpenCreateRoom(safeName(), chosenAvatarOrUndefined, 'private')}
-                className="card-friends group relative overflow-visible px-4 sm:px-4.5 py-4 sm:py-4.5 lobby-card-friends midnight-friends-btn lobby-card-hover text-left flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 cursor-pointer"
+                className="card-friends lobby-card-friends-root group relative overflow-visible px-4 sm:px-4.5 py-3.5 sm:py-4.5 lobby-card-friends midnight-friends-btn lobby-card-hover text-left flex flex-row items-center justify-between gap-3 cursor-pointer"
               >
                 {/* Inner clipped decor layer for Classic warm copper-brown diagonal strip behind Aces */}
                 <span
@@ -835,15 +910,15 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 <CardCornerRivets />
                 <MidnightSideEdgeFlares tone="amber" />
 
-                {/* Top/Left Icon Badge + Desktop Fanned Cards */}
-                <div className="relative z-10 flex items-center sm:items-start justify-between gap-2.5 min-w-0 sm:w-full">
-                  <div className="flex items-center gap-3.5 sm:block min-w-0">
-                    <span className="w-11 h-11 rounded-full sm:rounded-xl bg-[#FFF6DF]/45 dark:bg-[#9E4F1B]/75 border border-[#96681C]/40 dark:border-[#FBB26C]/55 flex items-center justify-center shrink-0 shadow-inner text-[#3A240B] dark:text-[#FFE4C4]">
+                {/* Top/Left Icon Badge + Split-View Fanned Cards */}
+                <div className="relative z-10 flex items-center justify-between gap-2.5 min-w-0 w-full">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <span className="w-11 h-11 rounded-full dark:rounded-xl bg-[#FFF6DF]/45 dark:bg-[#9E4F1B]/75 border border-[#96681C]/40 dark:border-[#FBB26C]/55 flex items-center justify-center shrink-0 shadow-inner text-[#3A240B] dark:text-[#FFE4C4]">
                       <Users className="w-5 h-5" aria-hidden="true" />
                     </span>
 
-                    {/* Mobile Inline Copy */}
-                    <div className="min-w-0 sm:hidden">
+                    {/* Mobile Portrait Inline Copy */}
+                    <div className="lobby-friends-portrait-layout flex-col min-w-0">
                       <div className="font-display text-xl font-bold text-[#2B2118] dark:text-[#FFFFFF] leading-tight">
                         Play with Friends
                       </div>
@@ -853,14 +928,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     </div>
                   </div>
 
-                  {/* Desktop Top-Right Fanned Ace Cards */}
-                  <div className="hidden sm:block -mr-1 -mt-1">
+                  {/* Desktop & Mobile Landscape Top-Right Fanned Ace Cards */}
+                  <div className="lobby-friends-split-layout -mr-1 -mt-1">
                     <PlayFriendsCardArt />
                   </div>
                 </div>
 
-                {/* Mobile Right Fanned Ace Cards + Share Icon */}
-                <div className="relative z-10 flex sm:hidden items-center gap-1.5 shrink-0">
+                {/* Mobile Portrait Right Fanned Ace Cards + Share Icon */}
+                <div className="lobby-friends-portrait-layout relative z-10 items-center gap-1.5 shrink-0">
                   <PlayFriendsCardArt />
                   <ExternalLink
                     className="w-4 h-4 text-[#4A3720] dark:text-[#FDE8D8] shrink-0"
@@ -868,8 +943,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   />
                 </div>
 
-                {/* Desktop Bottom Copy + External Share Icon */}
-                <div className="relative z-10 hidden sm:flex items-end justify-between gap-2 mt-auto pt-1.5">
+                {/* Desktop & Mobile Landscape Bottom Copy + External Share Icon */}
+                <div className="lobby-friends-split-layout relative z-10 items-end justify-between gap-2 mt-auto pt-1.5 w-full">
                   <div className="min-w-0">
                     <div className="font-display text-lg lg:text-xl font-bold text-[#2B2118] dark:text-[#FFFFFF] leading-tight">
                       Play with Friends
@@ -888,14 +963,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               {/* Card 3: Join by Code — Single Horizontal Row (repeat(6, minmax(0, 1fr)) + Join Room CTA) */}
               <div
                 data-testid="join-by-code-card"
-                className="card-join-code relative overflow-visible lobby-card-code midnight-specular-rim px-4 sm:px-4.5 py-4 sm:py-4.5 flex flex-col justify-center"
+                className="card-join-code relative overflow-visible lobby-card-code midnight-specular-rim px-4 sm:px-4.5 py-3.5 sm:py-4.5 flex flex-col justify-center"
               >
                 <CardCornerRivets />
                 <MidnightSideEdgeFlares tone="amber" />
 
                 <form
                   onSubmit={handleJoinSubmit}
-                  className="relative z-10 flex flex-col justify-center gap-3.5 h-full min-w-0"
+                  className="relative z-10 flex flex-col justify-center gap-3 h-full min-w-0"
                 >
                   <h2 className="font-display text-lg lg:text-xl font-bold text-[#2B2118] dark:text-[#FFFFFF] flex items-center gap-2 leading-tight">
                     <Lock
@@ -934,26 +1009,26 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </div>
             </div>
 
-            {/* Bottom 2-Column Row — Offline Modes (50/50 Split on Both Desktop & Mobile) */}
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 overflow-visible">
+            {/* Bottom 2-Column Row — Offline Modes (50/50 Split on Mobile Portrait, Mobile Landscape & Desktop) */}
+            <div className="lobby-offline-row grid grid-cols-2 gap-3 sm:gap-4 overflow-visible">
               <button
                 type="button"
                 data-testid="home-practice-bots-btn"
                 onClick={() => onOpenPractice(safeName(), chosenAvatarOrUndefined)}
-                className="group relative overflow-visible min-h-[64px] sm:min-h-[72px] px-3 sm:px-4 py-3 lobby-card-offline lobby-card-offline-bots lobby-card-hover flex items-center justify-between gap-2 text-left cursor-pointer"
+                className="group relative overflow-visible min-h-[64px] sm:min-h-[74px] px-3.5 sm:px-4.5 py-2.5 lobby-card-offline lobby-card-offline-bots lobby-card-hover flex items-center justify-between gap-2 text-left cursor-pointer"
               >
                 <CardCornerRivets />
-                <MidnightSideEdgeFlares tone="emerald" />
+                <MidnightSideEdgeFlares tone="teal" />
 
                 <div className="relative z-10 flex items-center gap-2.5 sm:gap-3 min-w-0">
-                  <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#E7F4EC] dark:bg-[#133828] border border-[#B2D7BE] dark:border-[#34D399]/50 flex items-center justify-center shrink-0 text-[#165E3B] dark:text-[#4ADE80]">
-                    <Bot className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+                  <span className="lobby-offline-icon-bots w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0">
+                    <Bot className="w-5 h-5 sm:w-[22px] sm:h-[22px]" aria-hidden="true" />
                   </span>
-                  <span className="font-display font-bold text-[13px] sm:text-base text-[#2B2118] dark:text-[#FFFFFF] leading-tight">
+                  <span className="font-display font-bold text-[13.5px] sm:text-base text-[#2B2118] dark:text-[#FFFFFF] leading-tight">
                     Practice vs Bots
                   </span>
                 </div>
-                <span className="relative z-10 hidden xs:inline-flex sm:inline-flex text-[#165E3B] dark:text-[#6EE7B7] -mr-1.5">
+                <span className="relative z-10 hidden xs:inline-flex sm:inline-flex text-[#5EEAD4] -mr-1.5">
                   <BotsModeWatermark />
                 </span>
               </button>
@@ -962,20 +1037,20 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 type="button"
                 data-testid="home-pass-play-btn"
                 onClick={() => onOpenPassAndPlay(safeName(), chosenAvatarOrUndefined)}
-                className="group relative overflow-visible min-h-[64px] sm:min-h-[72px] px-3 sm:px-4 py-3 lobby-card-offline lobby-card-offline-pass lobby-card-hover flex items-center justify-between gap-2 text-left cursor-pointer"
+                className="group relative overflow-visible min-h-[64px] sm:min-h-[74px] px-3.5 sm:px-4.5 py-2.5 lobby-card-offline lobby-card-offline-pass lobby-card-hover flex items-center justify-between gap-2 text-left cursor-pointer"
               >
                 <CardCornerRivets />
-                <MidnightSideEdgeFlares tone="cyan" />
+                <MidnightSideEdgeFlares tone="sapphire" />
 
                 <div className="relative z-10 flex items-center gap-2.5 sm:gap-3 min-w-0">
-                  <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#E6F4F7] dark:bg-[#162945] border border-[#A7D3DE] dark:border-[#38BDF8]/50 flex items-center justify-center shrink-0 text-[#0E7490] dark:text-[#7DD3FC]">
-                    <Users className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+                  <span className="lobby-offline-icon-pass w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0">
+                    <Users className="w-5 h-5 sm:w-[22px] sm:h-[22px]" aria-hidden="true" />
                   </span>
-                  <span className="font-display font-bold text-[13px] sm:text-base text-[#2B2118] dark:text-[#FFFFFF] leading-tight">
+                  <span className="font-display font-bold text-[13.5px] sm:text-base text-[#2B2118] dark:text-[#FFFFFF] leading-tight">
                     Pass &amp; Play
                   </span>
                 </div>
-                <span className="relative z-10 hidden xs:inline-flex sm:inline-flex text-[#0E7490] dark:text-[#7DD3FC] -mr-1.5">
+                <span className="relative z-10 hidden xs:inline-flex sm:inline-flex text-[#93C5FD] -mr-1.5">
                   <PassPlayModeWatermark />
                 </span>
               </button>

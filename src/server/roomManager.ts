@@ -31,6 +31,7 @@ import {
   CHAT_MAX_HISTORY,
   CHAT_REPORT_RETENTION_MS,
   evaluateChatRateLimit,
+  isOnlineRoomChatAvailable,
   normalizeChatReportReason,
   sanitizeAndFilterChatMessage,
 } from '../lib/chatModeration.ts';
@@ -2121,6 +2122,8 @@ export class RoomManager {
     room.seats = seatsToPlay;
     room.removedPlayerIds.clear();
     room.departedSafePlayerIds.clear();
+    room.chatMessages = [];
+    room.chatReportedKeys.clear();
     room.rematch = null;
     room.status = 'playing';
     room.finishedAt = null;
@@ -3130,9 +3133,32 @@ export class RoomManager {
   // REAL-TIME ROOM TEXT CHAT & SAFETY MODERATION (Online Public & Private Rooms)
   // =========================================================================
 
-  public getChatHistory(roomCode: string): RoomChatMessage[] {
+  public isChatAvailable(
+    roomCodeOrRoom: string | InternalRoom,
+    viewerPlayerId?: string
+  ): boolean {
+    const room =
+      typeof roomCodeOrRoom === 'string' ? this.rooms.get(roomCodeOrRoom) : roomCodeOrRoom;
+    if (!room || room.status === 'closed') return false;
+    return isOnlineRoomChatAvailable({
+      status: room.status,
+      yourPlayerId: viewerPlayerId,
+      removedFromOngoingGame: viewerPlayerId
+        ? room.removedPlayerIds.has(viewerPlayerId)
+        : false,
+      seats: room.seats.map((s) => ({
+        playerId: s.playerId,
+        type: s.type,
+        removed: room.removedPlayerIds.has(s.playerId),
+        departedSafe: room.departedSafePlayerIds.has(s.playerId),
+      })),
+      gamePlayers: room.gameState?.players ?? null,
+    });
+  }
+
+  public getChatHistory(roomCode: string, viewerPlayerId?: string): RoomChatMessage[] {
     const room = this.rooms.get(roomCode);
-    if (!room || room.status === 'closed') return [];
+    if (!room || !this.isChatAvailable(room, viewerPlayerId)) return [];
     return [...room.chatMessages];
   }
 
@@ -3159,6 +3185,14 @@ export class RoomManager {
         ok: false,
         error: 'You must be connected in this room to send chat messages.',
         code: 'NOT_IN_ROOM',
+      };
+    }
+
+    if (!this.isChatAvailable(room, senderId)) {
+      return {
+        ok: false,
+        error: 'Room chat is only available during active gameplay with at least two human players.',
+        code: 'CHAT_UNAVAILABLE',
       };
     }
 
