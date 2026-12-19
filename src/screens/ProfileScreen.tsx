@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -325,7 +325,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [data, setData] = useState<ProfileWithAccount | null>(initialData);
   const [recoveryCode, setRecoveryCode] = useState<string>(initialRecoveryCode ?? '');
   const [showRecoveryCode, setShowRecoveryCode] = useState(false);
-  const [nicknameInput, setNicknameInput] = useState(initialData?.profile.nickname ?? '');
+  const normalizeEditableNickname = (raw: string): string =>
+    raw.trim().toLowerCase() === 'guest player' ? '' : raw;
+  const nicknameDirtyRef = useRef(false);
+  const nicknameFocusedRef = useRef(false);
+  const [nicknameInput, setNicknameInput] = useState(() =>
+    normalizeEditableNickname(initialData?.profile.nickname ?? '')
+  );
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -343,13 +349,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     Record<ProfileHistorySectionId, number>
   >(() => createInitialHistoryVisibleCounts(HISTORY_PAGE_SIZE));
 
+  const syncNicknameFromServer = (serverNickname: string, force = false) => {
+    if (!force && (nicknameDirtyRef.current || nicknameFocusedRef.current)) return;
+    nicknameDirtyRef.current = false;
+    setNicknameInput(normalizeEditableNickname(serverNickname));
+  };
+
   const refreshProfile = async () => {
     setLoading(true);
     const res = await fetchMyProfile();
     setLoading(false);
     if (res.ok) {
       setData(res.data);
-      setNicknameInput(res.data.profile.nickname);
+      syncNicknameFromServer(res.data.profile.nickname);
       if (res.cachedRecoveryCode) setRecoveryCode(res.cachedRecoveryCode);
       onProfileSynced(res.data, res.cachedRecoveryCode);
     } else {
@@ -385,9 +397,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleSaveNickname = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
+    const trimmed = nicknameInput.trim();
+    if (!trimmed) {
+      setFeedback({ kind: 'error', text: 'Please enter a player name before saving.' });
+      return;
+    }
     setSaving(true);
     setFeedback(null);
-    const res = await updateMyProfile({ nickname: nicknameInput });
+    const res = await updateMyProfile({ nickname: trimmed });
     setSaving(false);
     if (!res.ok) {
       setFeedback({ kind: 'error', text: res.error });
@@ -396,7 +413,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     if (data) {
       const next = { ...data, profile: res.profile };
       setData(next);
-      setNicknameInput(res.profile.nickname);
+      syncNicknameFromServer(res.profile.nickname, true);
       onProfileSynced(next, recoveryCode || undefined);
     }
     setFeedback({ kind: 'success', text: 'Profile nickname saved.' });
@@ -449,7 +466,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       return;
     }
     setData(res.data);
-    setNicknameInput(res.data.profile.nickname);
+    syncNicknameFromServer(res.data.profile.nickname, true);
     setRecoveryCode(res.recoveryCode);
     setHistoryVisibleCounts(createInitialHistoryVisibleCounts(HISTORY_PAGE_SIZE));
     setRecoverInput('');
@@ -491,7 +508,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         subtitle={
           data?.account?.isVerifiedRegistered
             ? 'Verified Player · Ranked Leaderboards & Cross-Device Sync'
-            : 'Guest profile · Sign in or create a profile for Ranked Leaderboards'
+            : 'Guest profile · Sign in with Google for Ranked Leaderboards'
         }
         onBack={onBack}
         backLabel="Back to home"
@@ -531,21 +548,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           initialMode={initialAuthMode}
           onAccountUpdated={(updated) => {
             setData(updated);
-            setNicknameInput(updated.profile.nickname);
+            syncNicknameFromServer(updated.profile.nickname, true);
             onProfileSynced(updated, recoveryCode || undefined);
           }}
           onSignedOutOrDeleted={async () => {
             const loaded = await fetchMyProfile();
             if (loaded.ok) {
               setData(loaded.data);
-              setNicknameInput(loaded.data.profile.nickname);
+              syncNicknameFromServer(loaded.data.profile.nickname, true);
               onProfileSynced(loaded.data, loaded.cachedRecoveryCode);
               return;
             }
             const guest = await ensureGuestProfile();
             if (guest.ok) {
               setData(guest.data);
-              setNicknameInput(guest.data.profile.nickname);
+              syncNicknameFromServer(guest.data.profile.nickname, true);
               setRecoveryCode(guest.recoveryCode ?? '');
               onProfileSynced(guest.data, guest.recoveryCode);
             }
@@ -632,9 +649,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               type="text"
               maxLength={20}
               value={nicknameInput}
-              onChange={(e) => setNicknameInput(e.target.value)}
+              onFocus={() => {
+                nicknameFocusedRef.current = true;
+              }}
+              onBlur={() => {
+                nicknameFocusedRef.current = false;
+              }}
+              onChange={(e) => {
+                nicknameDirtyRef.current = true;
+                setNicknameInput(e.target.value);
+              }}
               aria-label="Profile nickname"
-              placeholder="Your nickname"
+              placeholder="Guest Player"
               className="flex-1 min-h-[44px] px-4 rounded-xl skeuo-input text-sm font-semibold text-[#282119] dark:text-[#F4F6FA] focus:outline-none"
             />
             <button

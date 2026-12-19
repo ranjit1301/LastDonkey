@@ -609,7 +609,9 @@ async function startServer() {
       });
       if (!signInResult.ok) {
         res.setHeader('Set-Cookie', clearNonceCookies);
-        res.status(400).send(renderOAuthCallbackHtml({ ok: false, error: signInResult.message }));
+        res
+          .status(signInResult.status)
+          .send(renderOAuthCallbackHtml({ ok: false, error: signInResult.message }));
         return;
       }
 
@@ -706,8 +708,19 @@ async function startServer() {
     }
   });
 
+  const EMAIL_AUTH_DISABLED_PAYLOAD = {
+    ok: false,
+    code: 'EMAIL_AUTH_DISABLED',
+    error:
+      'Email registration and sign-in are temporarily disabled. Please continue with Google Sign-In or play as a Guest.',
+  } as const;
+
   app.post('/api/auth/register', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (!authService.isEmailAuthEnabled()) {
+      res.status(403).json(EMAIL_AUTH_DISABLED_PAYLOAD);
+      return;
+    }
     try {
       if (!allowAuthMutation(req)) {
         res.status(429).json({
@@ -745,6 +758,10 @@ async function startServer() {
 
   app.post('/api/auth/verify/email/send', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (!authService.isEmailAuthEnabled()) {
+      res.status(403).json(EMAIL_AUTH_DISABLED_PAYLOAD);
+      return;
+    }
     try {
       if (!allowVerificationSend(req)) {
         res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many verification requests.' });
@@ -765,6 +782,10 @@ async function startServer() {
 
   app.post('/api/auth/verify/email/confirm', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (!authService.isEmailAuthEnabled()) {
+      res.status(403).json(EMAIL_AUTH_DISABLED_PAYLOAD);
+      return;
+    }
     try {
       if (!allowAuthMutation(req)) {
         res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many verification attempts.' });
@@ -833,6 +854,10 @@ async function startServer() {
 
   app.post('/api/auth/signin', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (!authService.isEmailAuthEnabled()) {
+      res.status(403).json(EMAIL_AUTH_DISABLED_PAYLOAD);
+      return;
+    }
     try {
       if (!allowAuthMutation(req)) {
         res.status(429).json({
@@ -870,6 +895,10 @@ async function startServer() {
 
   app.post('/api/auth/recovery/request', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (!authService.isEmailAuthEnabled()) {
+      res.status(403).json(EMAIL_AUTH_DISABLED_PAYLOAD);
+      return;
+    }
     try {
       if (!allowRecovery(req)) {
         res.status(429).json({
@@ -895,6 +924,10 @@ async function startServer() {
 
   app.post('/api/auth/recovery/confirm', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (!authService.isEmailAuthEnabled()) {
+      res.status(403).json(EMAIL_AUTH_DISABLED_PAYLOAD);
+      return;
+    }
     try {
       if (!allowRecovery(req)) {
         res.status(429).json({

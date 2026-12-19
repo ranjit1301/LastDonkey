@@ -55,14 +55,14 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
     >
       <div
         className={`inline-flex flex-wrap items-center justify-center ${
-          compact ? 'gap-1 px-1.5 py-0.5 rounded-lg' : 'gap-1 sm:gap-1.5 px-2.5 py-0.5 rounded-xl'
+          compact ? 'gap-1 px-1.5 py-0.5 rounded-lg' : 'gap-1 sm:gap-1.5 px-2 py-0.5 rounded-xl'
         } skeuo-panel`}
       >
         <div
           data-testid="medium-total-counts"
           className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-md skeuo-recessed ${
             compact ? 'text-[9.5px]' : 'text-[10.5px]'
-          } font-bold tabular-nums`}
+          } font-bold tabular-nums shrink-0`}
           title={`Total remaining in play: ${totalRemaining}, permanently discarded: ${totalDiscarded}`}
         >
           <span
@@ -82,42 +82,49 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
           </span>
         </div>
 
-        {TRACKER_SUIT_ORDER.map((suit) => {
-          const red = isRedSuit(suit);
-          const remaining = remainingCounts[suit];
-          const discarded = discardedCounts[suit];
-          return (
-            <div
-              key={suit}
-              data-testid={`medium-suit-count-${suit}`}
-              aria-label={`${SUIT_NAMES[suit]}: ${remaining} remaining, ${discarded} discarded`}
-              title={`${SUIT_NAMES[suit]}: ${remaining} remaining · ${discarded} discarded`}
-              className={`inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded-md skeuo-recessed ${
-                compact ? 'text-[9.5px]' : 'text-[11px]'
-              } font-bold tabular-nums ${remaining === 0 ? 'opacity-55' : ''}`}
-            >
-              <span
-                className={
-                  red
-                    ? 'text-[#C62828] dark:text-[#F87171]'
-                    : 'text-[#1A1A1A] dark:text-[#F4F7FC]'
-                }
+        <div className="inline-flex flex-wrap items-center justify-center gap-1">
+          {TRACKER_SUIT_ORDER.map((suit) => {
+            const red = isRedSuit(suit);
+            const remaining = remainingCounts[suit];
+            const discarded = discardedCounts[suit];
+            return (
+              <div
+                key={suit}
+                data-testid={`medium-suit-count-${suit}`}
+                aria-label={`${SUIT_NAMES[suit]}: ${remaining} remaining, ${discarded} discarded`}
+                title={`${SUIT_NAMES[suit]}: ${remaining} remaining · ${discarded} discarded`}
+                className={`inline-flex items-center gap-[2px] px-1.5 py-[1px] rounded-md skeuo-recessed ${
+                  compact ? 'text-[9.5px]' : 'text-[10.5px]'
+                } font-bold tabular-nums whitespace-nowrap ${remaining === 0 ? 'opacity-60' : ''}`}
               >
-                {SUIT_SYMBOLS[suit]}
-              </span>
-              <span className="font-mono text-[#231D17] dark:text-[#E6EEF9]">{remaining}</span>
-              <span
-                data-testid={`medium-suit-discarded-${suit}`}
-                className={`${
-                  compact ? 'text-[8.5px]' : 'text-[9.5px]'
-                } font-mono font-semibold text-[#6D6052] dark:text-[#8E9BB2]`}
-              >
-                ·{discarded}
-                <span className="hidden sm:inline"> out</span>
-              </span>
-            </div>
-          );
-        })}
+                <span
+                  aria-hidden="true"
+                  className={
+                    red
+                      ? 'text-[#C62828] dark:text-[#F87171]'
+                      : 'text-[#1A1A1A] dark:text-[#F4F7FC]'
+                  }
+                >
+                  {SUIT_SYMBOLS[suit]}
+                </span>
+                <span className="font-mono text-[#17613D] dark:text-[#4ADE80]">
+                  {remaining}
+                  <span className="text-[8.5px] font-semibold opacity-85 ml-[1px]">in</span>
+                </span>
+                <span aria-hidden="true" className="text-[#9E8E7B] dark:text-[#5B6982] text-[8.5px]">
+                  ·
+                </span>
+                <span
+                  data-testid={`medium-suit-discarded-${suit}`}
+                  className="font-mono font-semibold text-[#645748] dark:text-[#9AA8BE]"
+                >
+                  {discarded}
+                  <span className="text-[8.5px] font-semibold opacity-85 ml-[1px]">out</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {hint && (

@@ -26,6 +26,7 @@ import {
   sortHand,
   SUIT_NAMES,
   SUIT_SYMBOLS,
+  TRACKER_SUIT_ORDER,
   type Card,
   type DifficultyMode,
   type GameState,
@@ -102,7 +103,6 @@ import {
   computePortraitBottomChatHeightPx,
   getOpponentBadgeAlignment,
 } from '../lib/tableSeatLayout';
-import { buildSuitJumpGroups } from '../lib/handLayout';
 import { deriveTableTurnState } from '../lib/tableTurnState';
 import {
   buildTurnKey,
@@ -1351,7 +1351,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         } flex items-center justify-between gap-1.5 sm:gap-2 z-30`}
       >
         {/* Left: Exit Button (Disabled Mid-Trick) + Room Code Plaque + Difficulty Badge */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <div className="flex items-center gap-1 sm:gap-2 min-w-0">
           <button
             type="button"
             disabled={!exitAllowedNow}
@@ -1362,21 +1362,22 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 ? 'Exit game between tricks'
                 : 'Wait for the current trick to finish before exiting'
             }
-            className={`w-9 h-9 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 ${
+            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 ${
               exitAllowedNow
                 ? 'skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] cursor-pointer'
                 : 'skeuo-recessed text-[#9A8C7B] dark:text-[#667389] opacity-60 cursor-not-allowed'
             }`}
           >
-            <LogOut className="w-4 h-4" aria-hidden="true" />
+            <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
           </button>
 
-          <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed font-mono font-bold tracking-[0.08em] sm:tracking-[0.12em] text-[11px] sm:text-xs text-[#1B4930] dark:text-[#DCE6F5] whitespace-nowrap shrink-0">
+          <span className="px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed font-mono font-bold tracking-[0.06em] sm:tracking-[0.12em] text-[10.5px] sm:text-xs text-[#1B4930] dark:text-[#DCE6F5] whitespace-nowrap shrink-0">
             {roomCode}
           </span>
 
           <span
-            className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tracking-wide border whitespace-nowrap ${
+            data-testid="gameplay-difficulty-badge"
+            className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold tracking-wide border whitespace-nowrap shrink-0 ${
               difficulty === 'easy'
                 ? 'bg-[#ECF8F0] text-[#154A2C] border-[#8EC8A3] dark:bg-[#132C21] dark:text-[#6EE7B7] dark:border-[#267A50]'
                 : difficulty === 'medium'
@@ -1388,27 +1389,26 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           </span>
         </div>
 
-        {/* Center/Right: Easy Mobile Discards Toggle + Out Count Pill + Brushed Silver Utility Icons */}
+        {/* Center/Right: Easy Mobile Discards Toggle + Easy Desktop Out Pill + Brushed Silver Utility Icons */}
         <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 overflow-x-auto sm:overflow-visible overflow-y-visible py-1 -my-1 no-scrollbar">
           {difficulty === 'easy' && (
             <button
               type="button"
               onClick={() => setDiscardDrawerOpen(true)}
               aria-label={`Open card tracker (${totalRemainingCards} in game, ${uniqueDiscardedCount} discarded)`}
-              className="lg:hidden min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full skeuo-btn-ivory text-[11px] font-bold text-[#231D17] dark:text-[#E6EEF9] inline-flex items-center gap-1 cursor-pointer tabular-nums whitespace-nowrap"
+              className="lg:hidden min-h-[32px] px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full skeuo-btn-ivory text-[10.5px] sm:text-[11px] font-bold text-[#231D17] dark:text-[#E6EEF9] inline-flex items-center gap-1 cursor-pointer tabular-nums whitespace-nowrap shrink-0"
             >
               <Layers className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
-              <span className="hidden min-[380px]:inline">Out:</span>
+              <span className="hidden min-[400px]:inline">Out:</span>
               <span>{uniqueDiscardedCount}</span>
             </button>
           )}
 
-          {difficulty !== 'hard' && (
+          {difficulty === 'easy' && (
             <div
+              data-testid="header-out-count-pill"
               title={`Still in game: ${totalRemainingCards} · Permanently discarded: ${uniqueDiscardedCount}`}
-              className={`${
-                difficulty === 'easy' ? 'hidden lg:inline-flex' : 'inline-flex'
-              } px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed text-[11px] sm:text-xs font-bold text-[#2D251C] dark:text-[#DCE6F5] items-center gap-1.5 tabular-nums whitespace-nowrap`}
+              className="hidden lg:inline-flex px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed text-[11px] sm:text-xs font-bold text-[#2D251C] dark:text-[#DCE6F5] items-center gap-1.5 tabular-nums whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5 text-[#8E6520] dark:text-[#F59E0B]" aria-hidden="true" />
               <span>Out: {uniqueDiscardedCount}</span>
@@ -1455,12 +1455,12 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             onClick={onToggleSound}
             aria-label={settings.soundEnabled ? 'Mute sound' : 'Unmute sound'}
             aria-pressed={settings.soundEnabled}
-            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer shrink-0"
           >
             {settings.soundEnabled ? (
-              <Volume2 className="w-4 h-4" aria-hidden="true" />
+              <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
             ) : (
-              <VolumeX className="w-4 h-4 opacity-55" aria-hidden="true" />
+              <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 opacity-55" aria-hidden="true" />
             )}
           </button>
 
@@ -1468,18 +1468,18 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             type="button"
             onClick={onOpenRules}
             aria-label="How to play"
-            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer shrink-0"
           >
-            <BookOpen className="w-4 h-4" aria-hidden="true" />
+            <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label="Settings"
-            className="w-9 h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer shrink-0"
           >
-            <Settings className="w-4 h-4" aria-hidden="true" />
+            <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -1825,10 +1825,10 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           className={`table-seat-player-name w-full ${
                             mobileLayout.isExpandedTable
                               ? mobileLayout.isCompactLandscape
-                                ? 'font-sans text-[9.5px] leading-[10.5px] tracking-[-0.02em]'
-                                : 'font-sans text-[9.5px] sm:text-[11.5px] leading-[11.5px] sm:leading-[13.5px] tracking-[-0.02em]'
-                              : 'font-display text-[10px] leading-[12px]'
-                          } font-bold text-[#231D17] dark:text-[#F4F7FC] truncate`}
+                                ? 'font-sans text-[9.5px] leading-[10.5px] tracking-[-0.02em] truncate'
+                                : 'font-sans text-[10px] sm:text-[11.5px] leading-[11px] sm:leading-[13px] tracking-[-0.015em] line-clamp-2 break-words min-h-[22px] sm:min-h-[26px]'
+                              : 'font-display text-[10px] leading-[12px] truncate'
+                          } font-bold text-[#231D17] dark:text-[#F4F7FC]`}
                           title={opp.name}
                         >
                           {opp.name}
@@ -1933,16 +1933,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               mobileLayout.isCompactLandscape
                 ? 'min-h-fit overflow-x-clip rounded-[16px] gap-0 px-2 py-0.5'
                 : mobileLayout.isTightExpandedPortrait
-                  ? 'min-h-[92px] overflow-hidden rounded-[18px] gap-0.5 px-2 py-0.5'
+                  ? 'min-h-[84px] overflow-hidden rounded-[18px] gap-0.5 px-2 py-1'
                   : mobileLayout.isCompactPortrait || effectiveChatTyping || viewport.keyboardOpen
                     ? `${
                         effectiveChatTyping || viewport.keyboardOpen
                           ? 'min-h-fit overflow-x-clip'
-                          : 'min-h-[100px] overflow-hidden'
-                      } rounded-[20px] gap-0.5 px-2.5 py-1`
+                          : 'min-h-[96px] overflow-hidden'
+                      } rounded-[20px] gap-1 px-2 py-1`
                     : mobileLayout.isExpandedTable
                       ? 'min-h-fit overflow-hidden rounded-[22px] sm:rounded-[24px] gap-1 px-2.5 sm:px-5 py-1.5 sm:py-2'
-                      : 'min-h-[176px] sm:min-h-[220px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5'
+                      : 'min-h-[136px] sm:min-h-[188px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1 sm:gap-2 px-2.5 sm:px-6 py-1.5 sm:py-3'
             } w-full max-w-5xl mx-auto skeuo-table-well flex flex-col items-center justify-between relative z-10`}
           >
             {/* Clipped decorative border/filigree wrapper so center felt never slices Zone 3 banners or CUT badges */}
@@ -2158,16 +2158,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       className={`${
                         mobileLayout.isExpandedTable
                           ? mobileLayout.isCompactLandscape
-                            ? 'max-w-[44px] px-0.5 py-0 text-[8px] leading-[10px]'
+                            ? 'max-w-[46px] px-0.5 py-0 text-[8px] leading-[10px]'
                             : mobileLayout.isMobile
-                              ? 'max-w-[48px] px-0.5 py-0 text-[8.5px] leading-tight'
+                              ? 'max-w-[54px] px-0.5 py-0 text-[8.5px] leading-tight'
                               : mobileLayout.isCompactDesktop
-                                ? 'max-w-[52px] px-0.5 py-0 text-[9px] leading-tight'
-                                : 'max-w-[68px] px-1 py-0 text-[10px] leading-tight'
+                                ? 'max-w-[60px] px-0.5 py-0 text-[9px] leading-tight'
+                                : 'max-w-[72px] px-1 py-0 text-[10px] leading-tight'
                           : `${
                               mobileLayout.playedCardSize === 'xs'
-                                ? 'text-[10px] sm:text-xs max-w-[54px] sm:max-w-[96px]'
-                                : 'text-[11px] sm:text-xs max-w-[74px] sm:max-w-[96px]'
+                                ? 'text-[10px] sm:text-xs max-w-[58px] sm:max-w-[96px]'
+                                : 'text-[11px] sm:text-xs max-w-[76px] sm:max-w-[96px]'
                             } ${
                               mobileLayout.isCompactLandscape
                                 ? 'px-1 py-0 text-[9px] leading-[11px]'
@@ -2338,23 +2338,21 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           {turnState.turnBanner.headline}
                         </span>
                         <span
-                          className={`${
-                            mobileLayout.isExpandedTable
-                              ? 'inline'
-                              : mobileLayout.isCompactPortrait
-                                ? 'hidden sm:inline'
-                                : 'inline'
-                          } ${
+                          className={`hidden sm:inline ${
                             mobileLayout.isCompactLandscape ? 'text-[10.5px]' : 'text-[10.5px] sm:text-xs'
-                          } font-semibold text-[#5A4D3F] dark:text-[#A4B2C7] truncate`}
+                          } font-semibold text-[#5A4D3F] dark:text-[#A4B2C7] leading-snug`}
                         >
                           · {turnState.turnBanner.subtext}
                         </span>
                       </div>
-                      {!mobileLayout.isCompactLandscape && !mobileLayout.isExpandedTable && (
-                        <p className="sm:hidden text-[11px] font-semibold mt-0.5 leading-snug text-[#5A4D3F] dark:text-[#A4B2C7] truncate">
+                      {!mobileLayout.isCompactLandscape ? (
+                        <p className="sm:hidden text-[10.5px] font-semibold mt-0.5 leading-tight text-[#5A4D3F] dark:text-[#A4B2C7] break-words">
                           {turnState.turnBanner.subtext}
                         </p>
+                      ) : (
+                        <span className="sm:hidden block text-[10px] font-semibold leading-tight text-[#5A4D3F] dark:text-[#A4B2C7] break-words">
+                          {turnState.turnBanner.subtext}
+                        </span>
                       )}
                     </div>
 
@@ -2423,23 +2421,21 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           {turnState.turnBanner.headline}
                         </span>
                         <span
-                          className={`${
-                            mobileLayout.isExpandedTable
-                              ? 'inline'
-                              : mobileLayout.isCompactPortrait
-                                ? 'hidden sm:inline'
-                                : 'inline'
-                          } ${
+                          className={`hidden sm:inline ${
                             mobileLayout.isCompactLandscape ? 'text-[10.5px]' : 'text-[10.5px] sm:text-xs'
-                          } text-[#645748] dark:text-[#A0AEBF] truncate`}
+                          } text-[#645748] dark:text-[#A0AEBF] leading-snug`}
                         >
                           · {turnState.turnBanner.subtext}
                         </span>
                       </div>
-                      {!mobileLayout.isCompactLandscape && !mobileLayout.isExpandedTable && (
-                        <p className="sm:hidden text-[11px] text-[#645748] dark:text-[#A0AEBF] mt-0.5 leading-snug truncate">
+                      {!mobileLayout.isCompactLandscape ? (
+                        <p className="sm:hidden text-[10.5px] text-[#645748] dark:text-[#A0AEBF] mt-0.5 leading-tight break-words">
                           {turnState.turnBanner.subtext}
                         </p>
+                      ) : (
+                        <span className="sm:hidden block text-[10px] text-[#645748] dark:text-[#A0AEBF] leading-tight break-words">
+                          {turnState.turnBanner.subtext}
+                        </span>
                       )}
                     </div>
                     {displaySecondsLeft !== null && activeTurnPlayer?.type === 'human' && (
@@ -2732,39 +2728,53 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         </div>
                         <div className="min-w-0 flex-1">
                           {(() => {
-                            const localSuitGroups = buildSuitJumpGroups(sortedHand, ledSuit);
-                            const renderLocalSuitCounts = () =>
-                              localSuitGroups.length > 0 ? (
-                                <span
-                                  data-testid="local-hand-suit-counts"
-                                  aria-label={`Your hand suits: ${localSuitGroups
-                                    .map((g) => `${g.count} ${SUIT_NAMES[g.suit]}`)
-                                    .join(', ')}`}
-                                  className="hidden sm:inline-flex items-center gap-1 ml-1.5 font-mono font-bold text-[10px] tabular-nums shrink-0"
-                                >
-                                  {localSuitGroups.map((g) => (
+                            const localSuitCounts: Record<keyof typeof SUIT_SYMBOLS, number> = {
+                              spades: 0,
+                              hearts: 0,
+                              clubs: 0,
+                              diamonds: 0,
+                            };
+                            for (const card of sortedHand) {
+                              localSuitCounts[card.suit] += 1;
+                            }
+                            const renderLocalSuitCounts = (inline = false) => (
+                              <span
+                                data-testid="local-hand-suit-counts"
+                                aria-label={`Your hand suits: ${TRACKER_SUIT_ORDER.map(
+                                  (suit) => `${localSuitCounts[suit]} ${SUIT_NAMES[suit]}`
+                                ).join(', ')}`}
+                                className={`${
+                                  inline ? 'inline-flex ml-1.5' : 'flex sm:inline-flex mt-0.5 sm:mt-0 sm:ml-1.5'
+                                } flex-wrap items-center gap-[3px] font-mono font-bold text-[10px] leading-tight tabular-nums shrink-0`}
+                              >
+                                {TRACKER_SUIT_ORDER.map((suit) => {
+                                  const count = localSuitCounts[suit];
+                                  return (
                                     <span
-                                      key={g.suit}
-                                      data-testid={`local-hand-suit-count-${g.suit}`}
-                                      className="inline-flex items-center gap-[1px] px-1 rounded bg-[#EFE7D8]/90 dark:bg-[#1E2738] border border-[#D4C7B2]/80 dark:border-[#3A465C]"
+                                      key={suit}
+                                      data-testid={`local-hand-suit-count-${suit}`}
+                                      className={`inline-flex items-center gap-[1px] px-1 py-0 rounded bg-[#EFE7D8]/90 dark:bg-[#1E2738] border border-[#D4C7B2]/80 dark:border-[#3A465C] ${
+                                        count === 0 ? 'opacity-55' : ''
+                                      }`}
                                     >
                                       <span
                                         aria-hidden="true"
                                         className={
-                                          isRedSuit(g.suit)
+                                          isRedSuit(suit)
                                             ? 'text-[#C62828] dark:text-[#F87171]'
                                             : 'text-[#1A1A1A] dark:text-[#F4F7FC]'
                                         }
                                       >
-                                        {SUIT_SYMBOLS[g.suit]}
+                                        {SUIT_SYMBOLS[suit]}
                                       </span>
                                       <span className="text-[#231D17] dark:text-[#DCE6F5]">
-                                        {g.count}
+                                        {count}
                                       </span>
                                     </span>
-                                  ))}
-                                </span>
-                              ) : null;
+                                  );
+                                })}
+                              </span>
+                            );
 
                             return mobileLayout.isCompactLandscape ? (
                               <div className="flex items-center gap-1.5 min-w-0 truncate leading-tight">
@@ -2786,7 +2796,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                     </span>
                                   )}
                                 </span>
-                                {renderLocalSuitCounts()}
+                                {renderLocalSuitCounts(true)}
                               </div>
                             ) : (
                               <>
@@ -2803,17 +2813,19 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center text-[11px] text-[#645748] dark:text-[#9AA8BE] tabular-nums truncate leading-tight">
-                                  <span className="font-mono font-bold text-[#231D17] dark:text-[#DCE6F5] shrink-0">
-                                    {perspectivePlayer.cardCount}{' '}
-                                    {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
-                                  </span>
-                                  {turnState.canActNow && (
-                                    <span className="ml-1 text-[#14683A] dark:text-[#4ADE80] font-bold shrink-0">
-                                      · {turnState.legalCards.length} playable
+                                <div className="flex flex-col sm:flex-row sm:items-center text-[10.5px] sm:text-[11px] text-[#645748] dark:text-[#9AA8BE] tabular-nums leading-tight">
+                                  <div className="flex items-center whitespace-nowrap">
+                                    <span className="font-mono font-bold text-[#231D17] dark:text-[#DCE6F5] shrink-0">
+                                      {perspectivePlayer.cardCount}{' '}
+                                      {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
                                     </span>
-                                  )}
-                                  {renderLocalSuitCounts()}
+                                    {turnState.canActNow && (
+                                      <span className="ml-1 text-[#14683A] dark:text-[#4ADE80] font-bold shrink-0">
+                                        · {turnState.legalCards.length} playable
+                                      </span>
+                                    )}
+                                  </div>
+                                  {renderLocalSuitCounts(false)}
                                 </div>
                               </>
                             );

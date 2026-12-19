@@ -554,17 +554,184 @@ describe('Final UI Fixes & Regression Checks (Items 1–7)', () => {
     assert.equal(medSrc.includes('TRACKER_RANK_ORDER'), false);
     assert.equal(medSrc.includes('formatRank'), false);
 
-    // Hard mode hides ALL global tracking
-    assert.ok(tableSrc.includes("difficulty !== 'hard' && ("));
+    // Hard mode hides ALL global tracking; Easy shows header Out pill on desktop only (not duplicated in Medium)
+    assert.ok(tableSrc.includes('data-testid="header-out-count-pill"'));
+    assert.equal(tableSrc.includes("difficulty !== 'hard' && ("), false);
     assert.ok(tableSrc.includes("difficulty === 'easy' && ("));
     assert.ok(tableSrc.includes("difficulty === 'medium' && ("));
     assert.ok(tableSrc.includes("difficulty === 'medium' ? getMediumStrategicHint("));
     assert.ok(tableSrc.includes('deckCount={deckCount}'));
 
-    // Local player's own hand suit counts are NOT gated by difficulty
+    // Local player's own hand suit counts are NOT gated by difficulty, show all 4 suits including 0, and stay visible on mobile
     assert.equal(handTraySrc.includes('difficulty'), false);
     assert.ok(handTraySrc.includes('suitGroups.length >= 1'));
     assert.ok(tableSrc.includes('data-testid="local-hand-suit-counts"'));
-    assert.ok(tableSrc.includes('data-testid={`local-hand-suit-count-${g.suit}`}'));
+    assert.ok(tableSrc.includes('data-testid={`local-hand-suit-count-${suit}`}'));
+    assert.ok(tableSrc.includes('TRACKER_SUIT_ORDER.map((suit) => {'));
+    assert.equal(
+      tableSrc.includes('hidden sm:inline-flex items-center gap-1 ml-1.5 font-mono font-bold'),
+      false,
+      'Local hand suit counts must remain visible on mobile portrait (<sm)'
+    );
+  });
+
+  it('8. Mobile gameplay, Guest Player inputs, Medium clarity, and email 403 diagnostics regressions', async () => {
+    const {
+      classifyEmailProviderHttpFailure,
+      createEnvVerificationTransport,
+    } = await import('../server/verificationProviders');
+
+    // A. Email auth defaults to disabled (even when provider vars are present)
+    const defaultDisabledStatus = createEnvVerificationTransport({
+      RESEND_API_KEY: 're_test_secret_123',
+      EMAIL_FROM: 'Last Donkey <onboarding@resend.dev>',
+    }).getStatus();
+    assert.equal(defaultDisabledStatus.emailAuthEnabled, false);
+    assert.equal(defaultDisabledStatus.emailConfigured, false);
+    assert.equal(defaultDisabledStatus.emailProviderName, null);
+    assert.equal(defaultDisabledStatus.emailUsingSandboxSender, false);
+
+    // When ENABLE_EMAIL_AUTH="true", provider 403/401/429 classification is actionable and never exposes secrets
+    const sandboxStatus = createEnvVerificationTransport({
+      ENABLE_EMAIL_AUTH: 'true',
+      RESEND_API_KEY: 're_test_secret_123',
+      EMAIL_FROM: 'Last Donkey <onboarding@resend.dev>',
+    }).getStatus();
+    assert.equal(sandboxStatus.emailAuthEnabled, true);
+    assert.equal(sandboxStatus.emailConfigured, true);
+    assert.equal(sandboxStatus.emailProviderName, 'Resend');
+    assert.equal(sandboxStatus.emailUsingSandboxSender, true);
+
+    const verifiedStatus = createEnvVerificationTransport({
+      ENABLE_EMAIL_AUTH: 'true',
+      RESEND_API_KEY: 're_test_secret_456',
+      EMAIL_FROM: 'noreply@lastdonkey.example',
+    }).getStatus();
+    assert.equal(verifiedStatus.emailUsingSandboxSender, false);
+
+    const sandbox403 = classifyEmailProviderHttpFailure({
+      provider: 'Resend',
+      status: 403,
+      errorHint: 'you can only send testing emails to your own email address',
+      isSandboxSender: true,
+    });
+    assert.equal(sandbox403.reason, 'sandbox_recipient_restricted');
+    assert.ok(sandbox403.message.includes('403'));
+    assert.ok(sandbox403.message.includes('Google Sign-In'));
+    assert.equal(sandbox403.message.includes('re_test_secret'), false);
+
+    const unverifiedDomain403 = classifyEmailProviderHttpFailure({
+      provider: 'Resend',
+      status: 403,
+      errorHint: 'the example.com domain is not verified',
+      isSandboxSender: false,
+    });
+    assert.equal(unverifiedDomain403.reason, 'sender_not_verified');
+    assert.ok(unverifiedDomain403.message.includes('EMAIL_FROM'));
+
+    const restrictedKey403 = classifyEmailProviderHttpFailure({
+      provider: 'Resend',
+      status: 403,
+      errorHint: 'this api key is restricted to only send emails',
+      isSandboxSender: false,
+    });
+    assert.equal(restrictedKey403.reason, 'api_key_forbidden');
+
+    const invalidKey401 = classifyEmailProviderHttpFailure({
+      provider: 'SendGrid',
+      status: 401,
+      errorHint: 'authorization required',
+      isSandboxSender: false,
+    });
+    assert.equal(invalidKey401.reason, 'api_key_invalid');
+
+    const rateLimit429 = classifyEmailProviderHttpFailure({
+      provider: 'Postmark',
+      status: 429,
+      errorHint: 'too many requests',
+      isSandboxSender: false,
+    });
+    assert.equal(rateLimit429.reason, 'rate_limited');
+
+    // B. Guest Player name inputs allow clearing completely and never auto-restore default value
+    const welcomeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/WelcomeScreen.tsx'), 'utf8');
+    const authPanelSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/components/AccountAuthPanel.tsx'), 'utf8');
+    const profileSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/ProfileScreen.tsx'), 'utf8');
+    const createSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/CreateGameScreen.tsx'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/App.tsx'), 'utf8');
+
+    assert.ok(welcomeSrc.includes('hasEditedNameRef'));
+    assert.ok(welcomeSrc.includes('placeholder="Guest Player"'));
+    assert.ok(authPanelSrc.includes('regNameTouchedRef'));
+    assert.ok(authPanelSrc.includes('emailResendCooldownSec'));
+    assert.ok(authPanelSrc.includes('emailUsingSandboxSender'));
+    assert.ok(profileSrc.includes('nicknameDirtyRef'));
+    assert.ok(profileSrc.includes('nicknameFocusedRef'));
+    assert.ok(profileSrc.includes('placeholder="Guest Player"'));
+    assert.ok(createSrc.includes('placeholder="Guest Player"'));
+    assert.equal(createSrc.includes("useState(initialPlayerName || 'Player')"), false);
+    assert.ok(appSrc.includes("res.data.profile.nickname.trim().toLowerCase() !== 'guest player'"));
+
+    // C. Gameplay header difficulty badge, opponent 2-line wrapping, turn instructions wrapping, Medium In/Out clarity
+    const tableSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/CardTableScreen.tsx'), 'utf8');
+    const medSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/components/MediumAssistBar.tsx'), 'utf8');
+
+    assert.ok(tableSrc.includes('data-testid="gameplay-difficulty-badge"'));
+    assert.equal(
+      tableSrc.includes('data-testid="gameplay-difficulty-badge"\n            className={`hidden sm:inline-flex'),
+      false,
+      'Difficulty badge must be visible on mobile screens'
+    );
+    assert.ok(tableSrc.includes('line-clamp-2 break-words'));
+    assert.ok(tableSrc.includes('break-words'));
+    assert.equal(
+      tableSrc.includes('text-[11px] font-semibold mt-0.5 leading-snug text-[#5A4D3F] dark:text-[#A4B2C7] truncate'),
+      false,
+      'Mobile YOUR TURN instructions must wrap instead of truncating'
+    );
+    assert.equal(medSrc.includes('<span className="hidden sm:inline"> out</span>'), false);
+    assert.ok(medSrc.includes('>in</span>'));
+    assert.ok(medSrc.includes('>out</span>'));
+
+    // D. Preview-only code remains completely removed
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'src/screens/MultiplayerPreviewScreen.tsx')), false);
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'src/lib/preview12PlayerMock.ts')), false);
+  });
+
+  it('9. Temporarily disabled email auth hides UI & Resend warnings and gates all server endpoints', () => {
+    const authPanelSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/components/AccountAuthPanel.tsx'), 'utf8');
+    const serverSrc = fs.readFileSync(path.join(ROOT_DIR, 'server.ts'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/App.tsx'), 'utf8');
+    const leaderboardSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/LeaderboardScreen.tsx'), 'utf8');
+    const resultsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/GameResultsScreen.tsx'), 'utf8');
+    const envExampleSrc = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
+
+    // UI hides email auth controls, verification inputs, and Resend warning unless emailAuthEnabled is true
+    assert.ok(authPanelSrc.includes('const emailAuthEnabled = Boolean(providers?.emailAuthEnabled);'));
+    assert.ok(authPanelSrc.includes('{emailAuthEnabled && effectiveMode === \'register\' && ('));
+    assert.ok(authPanelSrc.includes('{emailAuthEnabled && effectiveMode === \'signin\' && ('));
+    assert.ok(authPanelSrc.includes('{emailAuthEnabled && effectiveMode === \'recovery\' && ('));
+    assert.ok(authPanelSrc.includes('data-testid="email-auth-paused-notice"'));
+    assert.ok(authPanelSrc.includes('data-testid="auth-google-signin-button"'));
+    assert.ok(authPanelSrc.includes('data-testid="auth-continue-guest-button"'));
+
+    // Resend warning notice lives strictly inside the emailAuthEnabled-gated register form
+    const registerIdx = authPanelSrc.indexOf("{emailAuthEnabled && effectiveMode === 'register' && (");
+    const noticeIdx = authPanelSrc.indexOf('data-testid="provider-config-notice"');
+    assert.ok(registerIdx > 0 && noticeIdx > registerIdx);
+
+    // Server enforces EMAIL_AUTH_DISABLED across every email auth endpoint
+    assert.ok(serverSrc.includes('const EMAIL_AUTH_DISABLED_PAYLOAD ='));
+    const disabledChecks = serverSrc.match(/if \(!authService\.isEmailAuthEnabled\(\)\)/g) ?? [];
+    assert.equal(disabledChecks.length, 6, 'All 6 email auth routes must enforce ENABLE_EMAIL_AUTH');
+
+    // Leaderboard/Results CTAs open overview with Google Sign-In rather than email register mode
+    assert.equal(appSrc.includes("setProfileAuthMode('register')"), false);
+    assert.ok(leaderboardSrc.includes('Sign in with Google'));
+    assert.equal(resultsSrc.includes('Create Profile'), false);
+
+    // .env.example documents ENABLE_EMAIL_AUTH defaulted to false
+    assert.ok(envExampleSrc.includes('ENABLE_EMAIL_AUTH="false"'));
   });
 });
+

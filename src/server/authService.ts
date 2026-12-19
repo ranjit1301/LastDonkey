@@ -276,6 +276,20 @@ export class AuthService {
     return this.transport.getStatus();
   }
 
+  isEmailAuthEnabled(): boolean {
+    return this.transport.getStatus().emailAuthEnabled === true;
+  }
+
+  private emailAuthDisabledError(): AuthServiceError {
+    return {
+      ok: false,
+      status: 403,
+      code: 'EMAIL_AUTH_DISABLED',
+      message:
+        'Email registration and sign-in are temporarily disabled. Please continue with Google Sign-In or play as a Guest.',
+    };
+  }
+
   isMobileOtpEnabled(): boolean {
     return this.transport.getStatus().mobileOtpEnabled;
   }
@@ -396,6 +410,10 @@ export class AuthService {
   async registerAccount(
     input: RegisterAccountInput
   ): Promise<AuthSuccessWithSession | AuthServiceError> {
+    if (!this.isEmailAuthEnabled()) {
+      return this.emailAuthDisabledError();
+    }
+
     const displayName = sanitizeNickname(input.displayName, '');
     if (displayName.length < 2) {
       return {
@@ -627,17 +645,33 @@ export class AuthService {
       existingPlayerId = String((bySub.rows[0] as Record<string, unknown>).id);
     }
 
-    // 2. Existing active account with matching email (prevents duplicate accounts)
+    // 2. Existing active account with matching email:
+    //    - Reuse only if it is already the same Google-authenticated account.
+    //    - Never auto-merge/overwrite an existing email-only, email_phone, pending email, or reviewer account,
+    //      and never create a duplicate profile.
     if (!existingPlayerId) {
       const byEmail = await this.db.execute(
-        `SELECT id FROM players
+        `SELECT id, auth_provider, auth_subject FROM players
          WHERE email_normalized = ? AND deleted_at IS NULL
          ORDER BY email_verified_at DESC, updated_at DESC
          LIMIT 1`,
         [emailNormalized]
       );
       if (byEmail.rows.length > 0) {
-        existingPlayerId = String((byEmail.rows[0] as Record<string, unknown>).id);
+        const emailRow = byEmail.rows[0] as Record<string, unknown>;
+        const existingProvider = emailRow.auth_provider ? String(emailRow.auth_provider) : null;
+        const existingSubject = emailRow.auth_subject ? String(emailRow.auth_subject) : null;
+        if (existingProvider === 'google' && (!existingSubject || existingSubject === subject)) {
+          existingPlayerId = String(emailRow.id);
+        } else {
+          return {
+            ok: false,
+            status: 409,
+            code: 'EMAIL_ACCOUNT_EXISTS',
+            message:
+              'An existing email-based account already uses this email address. Your account, profile ID, match history, and rankings are preserved safely. Please sign in with a different Google account, play as a Guest, or contact lastdonkeygame@gmail.com for assistance.',
+          };
+        }
       }
     }
 
@@ -832,6 +866,10 @@ export class AuthService {
   }
 
   async sendEmailVerification(playerId: string): Promise<SimpleAuthSuccess | AuthServiceError> {
+    if (!this.isEmailAuthEnabled()) {
+      return this.emailAuthDisabledError();
+    }
+
     const res = await this.db.execute(
       `SELECT nickname, email_normalized, email_verified_at FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
       [playerId]
@@ -984,6 +1022,10 @@ export class AuthService {
     playerId: string,
     code: string
   ): Promise<SimpleAuthSuccess | AuthServiceError> {
+    if (!this.isEmailAuthEnabled()) {
+      return this.emailAuthDisabledError();
+    }
+
     const res = await this.db.execute(
       `SELECT email_normalized, phone_e164, phone_verified_at FROM players WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
       [playerId]
@@ -1135,6 +1177,10 @@ export class AuthService {
     password: string;
     userAgent?: string | null;
   }): Promise<AuthSuccessWithSession | AuthServiceError> {
+    if (!this.isEmailAuthEnabled()) {
+      return this.emailAuthDisabledError();
+    }
+
     const rawIdentifier = String(params.identifier ?? '').trim();
     const password = String(params.password ?? '');
     if (!rawIdentifier || !password) {
@@ -1208,6 +1254,10 @@ export class AuthService {
   }
 
   async requestAccountRecovery(identifier: string): Promise<SimpleAuthSuccess | AuthServiceError> {
+    if (!this.isEmailAuthEnabled()) {
+      return this.emailAuthDisabledError();
+    }
+
     const emailNorm = normalizeEmail(identifier);
     const phoneNorm = parseFullPhoneE164(identifier);
     if (!emailNorm && !phoneNorm) {
@@ -1288,6 +1338,10 @@ export class AuthService {
     newPassword: string;
     userAgent?: string | null;
   }): Promise<AuthSuccessWithSession | AuthServiceError> {
+    if (!this.isEmailAuthEnabled()) {
+      return this.emailAuthDisabledError();
+    }
+
     const emailNorm = normalizeEmail(params.identifier);
     const phoneNorm = parseFullPhoneE164(params.identifier);
     if (!emailNorm && !phoneNorm) {

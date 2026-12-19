@@ -53,7 +53,11 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   onCreateLocalLobby,
 }) => {
   const createMode = initialMode;
-  const [hostName, setHostName] = useState(initialPlayerName || 'Player');
+  const [hostName, setHostName] = useState(() =>
+    initialPlayerName && initialPlayerName.trim().toLowerCase() !== 'guest player'
+      ? initialPlayerName
+      : ''
+  );
   const [selectedAvatarId, setSelectedAvatarId] = useState(initialAvatarId);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [tableName, setTableName] = useState('');
@@ -81,7 +85,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = hostName.trim() || 'Player';
+    const cleanName = hostName.trim() || 'Guest Player';
     const cleanTable = tableName.trim() || `${cleanName}’s Table`;
     const chosenAvatarId = selectedAvatarProfile?.id;
 
@@ -199,7 +203,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                     maxLength={20}
                     value={hostName}
                     onChange={(e) => setHostName(e.target.value)}
-                    placeholder="Your nickname"
+                    placeholder="Guest Player"
                     className="w-full min-h-[48px] px-4 rounded-xl skeuo-input text-[#231D17] dark:text-[#F4F7FC] font-semibold"
                   />
                 </div>

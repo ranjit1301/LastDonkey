@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -102,8 +102,12 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [googleBusy, setGoogleBusy] = useState(false);
 
+  const normalizeEditableName = (raw: string): string =>
+    raw.trim().toLowerCase() === 'guest player' ? '' : raw;
+
   // Registration state
-  const [regName, setRegName] = useState(currentNickname || '');
+  const regNameTouchedRef = useRef(false);
+  const [regName, setRegName] = useState(() => normalizeEditableName(currentNickname || ''));
   const [regEmail, setRegEmail] = useState('');
   const [regCountryCode, setRegCountryCode] = useState('+91');
   const [regMobile, setRegMobile] = useState('');
@@ -111,9 +115,10 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
   const [regConfirm18, setRegConfirm18] = useState(false);
   const [regAcceptTerms, setRegAcceptTerms] = useState(false);
 
-  // Verification code inputs
+  // Verification code inputs & resend cooldown (seconds)
   const [emailCode, setEmailCode] = useState('');
   const [phoneCode, setPhoneCode] = useState('');
+  const [emailResendCooldownSec, setEmailResendCooldownSec] = useState(0);
 
   // Sign-in state
   const [signInIdentifier, setSignInIdentifier] = useState('');
@@ -130,16 +135,30 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
   }, []);
 
   useEffect(() => {
-    if (account?.accountStatus === 'pending_verification' && mode === 'overview') {
+    if (emailResendCooldownSec <= 0) return;
+    const id = window.setTimeout(() => {
+      setEmailResendCooldownSec((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [emailResendCooldownSec]);
+
+  useEffect(() => {
+    if (providers?.emailAuthEnabled && account?.accountStatus === 'pending_verification' && mode === 'overview') {
       setMode('verify');
+    } else if (
+      !providers?.emailAuthEnabled &&
+      (mode === 'register' || mode === 'signin' || mode === 'recovery')
+    ) {
+      setMode('overview');
     } else if (account?.isVerifiedRegistered && (mode === 'register' || mode === 'signin' || mode === 'verify')) {
       setMode('overview');
     }
-  }, [account?.accountStatus, account?.isVerifiedRegistered, mode]);
+  }, [account?.accountStatus, account?.isVerifiedRegistered, mode, providers?.emailAuthEnabled]);
 
   useEffect(() => {
-    if (!regName && currentNickname) {
-      setRegName(currentNickname);
+    if (!regNameTouchedRef.current && !regName) {
+      const candidate = normalizeEditableName(currentNickname || '');
+      if (candidate) setRegName(candidate);
     }
   }, [currentNickname, regName]);
 
@@ -207,8 +226,10 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
     if (warnings.length > 0) {
       setError(warnings.join(' '));
     } else if (providers?.mobileOtpEnabled && trimmedMobile) {
+      setEmailResendCooldownSec(30);
       setNotice('Account created! Enter the 6-digit verification codes sent to your email and mobile number.');
     } else {
+      setEmailResendCooldownSec(30);
       setNotice('Account created! Enter the 6-digit verification code sent to your email address.');
     }
   };
@@ -250,7 +271,11 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
     setBusy(false);
     if (!res.ok) {
       setError(res.error);
+      if (res.code === 'VERIFICATION_COOLDOWN') {
+        setEmailResendCooldownSec(30);
+      }
     } else {
+      setEmailResendCooldownSec(30);
       setNotice(res.message);
     }
   };
@@ -357,8 +382,13 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
   const isGuest = !account || account.accountStatus === 'guest';
   const isPending = account?.accountStatus === 'pending_verification';
   const isVerified = Boolean(account?.isVerifiedRegistered);
+  const emailAuthEnabled = Boolean(providers?.emailAuthEnabled);
   const mobileOtpEnabled = Boolean(providers?.mobileOtpEnabled);
   const showMobileVerificationCard = Boolean(mobileOtpEnabled && account?.phoneMasked);
+  const effectiveMode: AccountPanelMode =
+    !emailAuthEnabled && (mode === 'register' || mode === 'signin' || mode === 'recovery')
+      ? 'overview'
+      : mode;
 
   return (
     <SkeuoPanel
@@ -391,22 +421,28 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
               {isVerified
                 ? 'Verified Registered Account'
                 : isPending
-                  ? 'Complete Account Verification'
+                  ? emailAuthEnabled
+                    ? 'Complete Account Verification'
+                    : 'Existing Email Account Preserved'
                   : 'Player Account & Competitive Access'}
             </h2>
             <p className="text-xs text-[#645748] dark:text-[#9AA7BD]">
               {isVerified
                 ? 'Synced across devices · Eligible for Ranked Public Leaderboards'
                 : isPending
-                  ? showMobileVerificationCard
-                    ? 'Verify your email and mobile number to unlock Ranked Leaderboards.'
-                    : 'Verify your email address to unlock Ranked Leaderboards.'
-                  : 'Sign in with Google or verify an email profile for Ranked Leaderboards & cross-device sync, or play as Guest.'}
+                  ? emailAuthEnabled
+                    ? showMobileVerificationCard
+                      ? 'Verify your email and mobile number to unlock Ranked Leaderboards.'
+                      : 'Verify your email address to unlock Ranked Leaderboards.'
+                    : 'Email verification is temporarily unavailable. Your account and history remain safe.'
+                  : emailAuthEnabled
+                    ? 'Sign in with Google or verify an email profile for Ranked Leaderboards & cross-device sync, or play as Guest.'
+                    : 'Sign in with Google for Ranked Leaderboards & cross-device sync, or continue playing as Guest.'}
             </p>
           </div>
         </div>
 
-        {mode !== 'overview' && (
+        {effectiveMode !== 'overview' && (
           <button
             type="button"
             onClick={() => {
@@ -440,64 +476,93 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
         </div>
       )}
 
-      {/* GUEST OVERVIEW: Google Sign-In / Create Profile / Sign In / Continue as Guest */}
-      {isGuest && mode === 'overview' && (
+      {/* GUEST OVERVIEW: Google Sign-In & Continue as Guest (Email options shown only when ENABLE_EMAIL_AUTH is active) */}
+      {isGuest && effectiveMode === 'overview' && (
         <div data-testid="guest-auth-choices" className="space-y-2.5">
-          <button
-            type="button"
-            disabled={busy || googleBusy}
-            data-testid="auth-google-signin-button"
-            onClick={() => void handleGoogleSignIn()}
-            className="w-full min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-ivory text-sm font-display font-bold text-[#231D17] dark:text-[#F4F7FC] inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
-          >
-            <GoogleGIcon />
-            {googleBusy ? 'Connecting to Google...' : 'Continue with Google'}
-          </button>
+          {emailAuthEnabled ? (
+            <>
+              <button
+                type="button"
+                disabled={busy || googleBusy}
+                data-testid="auth-google-signin-button"
+                onClick={() => void handleGoogleSignIn()}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-ivory text-sm font-display font-bold text-[#231D17] dark:text-[#F4F7FC] inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
+              >
+                <GoogleGIcon />
+                {googleBusy ? 'Connecting to Google...' : 'Continue with Google'}
+              </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              disabled={busy || googleBusy}
-              data-testid="auth-create-profile-button"
-              onClick={() => {
-                clearAlerts();
-                setMode('register');
-              }}
-              className="min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-emerald midnight-action-orange text-sm font-display font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-              Create Profile
-            </button>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  disabled={busy || googleBusy}
+                  data-testid="auth-create-profile-button"
+                  onClick={() => {
+                    clearAlerts();
+                    setMode('register');
+                  }}
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-emerald midnight-action-orange text-sm font-display font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Create Profile
+                </button>
 
-            <button
-              type="button"
-              disabled={busy || googleBusy}
-              data-testid="auth-signin-button"
-              onClick={() => {
-                clearAlerts();
-                setMode('signin');
-              }}
-              className="min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-ivory text-sm font-display font-bold text-[#231D17] dark:text-[#EDF2F9] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              <LogIn className="w-4 h-4 shrink-0 text-[#1B4930] dark:text-[#4ADE80]" aria-hidden="true" />
-              Sign In
-            </button>
+                <button
+                  type="button"
+                  disabled={busy || googleBusy}
+                  data-testid="auth-signin-button"
+                  onClick={() => {
+                    clearAlerts();
+                    setMode('signin');
+                  }}
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-ivory text-sm font-display font-bold text-[#231D17] dark:text-[#EDF2F9] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <LogIn className="w-4 h-4 shrink-0 text-[#1B4930] dark:text-[#4ADE80]" aria-hidden="true" />
+                  Sign In
+                </button>
 
-            <button
-              type="button"
-              disabled={busy || googleBusy}
-              data-testid="auth-continue-guest-button"
-              onClick={onContinueAsGuest}
-              className="min-h-[46px] px-4 py-2.5 rounded-xl skeuo-recessed text-sm font-semibold text-[#5A4D3F] dark:text-[#BCC7DA] hover:text-[#231D17] dark:hover:text-[#F4F7FC] inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              Continue as Guest
-            </button>
-          </div>
+                <button
+                  type="button"
+                  disabled={busy || googleBusy}
+                  data-testid="auth-continue-guest-button"
+                  onClick={onContinueAsGuest}
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl skeuo-recessed text-sm font-semibold text-[#5A4D3F] dark:text-[#BCC7DA] hover:text-[#231D17] dark:hover:text-[#F4F7FC] inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  Continue as Guest
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={busy || googleBusy}
+                data-testid="auth-google-signin-button"
+                onClick={() => void handleGoogleSignIn()}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-emerald midnight-action-orange text-sm font-display font-bold inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
+              >
+                <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0">
+                  <GoogleGIcon className="w-3.5 h-3.5" />
+                </span>
+                {googleBusy ? 'Connecting to Google...' : 'Continue with Google'}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || googleBusy}
+                data-testid="auth-continue-guest-button"
+                onClick={onContinueAsGuest}
+                className="min-h-[46px] px-4 py-2.5 rounded-xl skeuo-btn-ivory text-sm font-semibold text-[#3A2E25] dark:text-[#DCE5F4] hover:text-[#231D17] dark:hover:text-[#F4F7FC] inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                Continue as Guest
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* REGISTRATION FORM */}
-      {mode === 'register' && (
+      {/* REGISTRATION FORM (retained for future reactivation via ENABLE_EMAIL_AUTH) */}
+      {emailAuthEnabled && effectiveMode === 'register' && (
         <form
           onSubmit={handleRegisterSubmit}
           data-testid="auth-register-form"
@@ -519,20 +584,25 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
             <span className="flex-1 h-px bg-[#DFD2BA] dark:bg-[#2A3448]" />
           </div>
 
-          {providers && (!providers.emailConfigured || (providers.mobileOtpEnabled && !providers.smsConfigured)) && (
-            <div
-              data-testid="provider-config-notice"
-              className="rounded-xl bg-[#FFF6DF] border border-[#DEC077] text-[#6B4308] dark:bg-[#2E220F] dark:border-[#9A6F26] dark:text-[#FCD34D] px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2"
-            >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <div>
-                <strong>Email verification setup required:</strong>{' '}
-                {!providers.emailConfigured
-                  ? 'Email delivery credentials (Resend, SendGrid, or Postmark) are not configured on this server yet. You can still save your profile, or use Google Sign-In once configured.'
-                  : 'Mobile SMS OTP credentials are not configured on this server yet.'}
+          {providers &&
+            (!providers.emailConfigured ||
+              providers.emailUsingSandboxSender ||
+              (providers.mobileOtpEnabled && !providers.smsConfigured)) && (
+              <div
+                data-testid="provider-config-notice"
+                className="rounded-xl bg-[#FFF6DF] border border-[#DEC077] text-[#6B4308] dark:bg-[#2E220F] dark:border-[#9A6F26] dark:text-[#FCD34D] px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <strong>Email verification setup required:</strong>{' '}
+                  {!providers.emailConfigured
+                    ? 'Email delivery credentials (Resend, SendGrid, or Postmark) are not configured on this server yet. You can still save your profile, or use Google Sign-In once configured.'
+                    : providers.emailUsingSandboxSender
+                      ? 'The email sender is still using Resend’s testing domain, which can only send to the account owner. Verify your domain in Resend and update EMAIL_FROM on the server, or sign up with Google.'
+                      : 'Mobile SMS OTP credentials are not configured on this server yet.'}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -549,8 +619,11 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
                 minLength={2}
                 maxLength={20}
                 value={regName}
-                onChange={(e) => setRegName(e.target.value)}
-                placeholder="e.g. AcePlayer"
+                onChange={(e) => {
+                  regNameTouchedRef.current = true;
+                  setRegName(e.target.value);
+                }}
+                placeholder="Guest Player"
                 className="w-full min-h-[44px] px-3.5 rounded-xl skeuo-input text-sm font-semibold text-[#231D17] dark:text-[#F4F7FC]"
               />
             </div>
@@ -688,9 +761,31 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
         </form>
       )}
 
-      {/* VERIFICATION STEP (Email Verification; optional Mobile OTP only when feature flag enabled) */}
-      {account && (mode === 'verify' || isPending) && !isVerified && (
+      {/* VERIFICATION STEP (Email Verification retained behind ENABLE_EMAIL_AUTH; safe preservation notice shown when disabled) */}
+      {account && (effectiveMode === 'verify' || isPending) && !isVerified && (
         <div data-testid="auth-verification-panel" className="space-y-3">
+          {!emailAuthEnabled ? (
+            <div
+              data-testid="email-auth-paused-notice"
+              className="rounded-2xl skeuo-card-inset p-3.5 space-y-2 text-xs text-[#4F4336] dark:text-[#BCC7DA] leading-relaxed"
+            >
+              <p className="font-semibold text-[#231D17] dark:text-[#F4F7FC]">
+                Email sign-in and verification are temporarily disabled.
+              </p>
+              <p>
+                Your existing profile{account.emailMasked ? ` (${account.emailMasked})` : ''}, ID,
+                match history, and rankings are preserved safely. You can continue playing unranked
+                games right now, sign out to use Google Sign-In with a different account, or contact{' '}
+                <a
+                  href="mailto:lastdonkeygame@gmail.com"
+                  className="font-semibold underline text-[#1B663D] dark:text-[#4AD28A]"
+                >
+                  lastdonkeygame@gmail.com
+                </a>{' '}
+                for account help.
+              </p>
+            </div>
+          ) : (
           <div className={`grid grid-cols-1 ${showMobileVerificationCard ? 'sm:grid-cols-2' : ''} gap-3`}>
             {/* Email Verification Box */}
             <div className="rounded-2xl skeuo-card-inset p-3.5 space-y-2.5">
@@ -733,11 +828,14 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || emailResendCooldownSec > 0}
+                      data-testid="auth-resend-email-button"
                       onClick={() => void handleResendEmail()}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] dark:text-[#EDF2F9] cursor-pointer disabled:opacity-50"
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl skeuo-btn-ivory text-xs font-bold text-[#231D17] dark:text-[#EDF2F9] cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
-                      Send Code
+                      {emailResendCooldownSec > 0
+                        ? `Resend (${emailResendCooldownSec}s)`
+                        : 'Send Code'}
                     </button>
                   </div>
                 </form>
@@ -798,6 +896,7 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
               </div>
             )}
           </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <button
@@ -820,8 +919,8 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
         </div>
       )}
 
-      {/* SIGN IN FORM */}
-      {mode === 'signin' && (
+      {/* SIGN IN FORM (retained for future reactivation via ENABLE_EMAIL_AUTH) */}
+      {emailAuthEnabled && effectiveMode === 'signin' && (
         <form onSubmit={handleSignInSubmit} data-testid="auth-signin-form" className="space-y-3">
           <button
             type="button"
@@ -905,8 +1004,8 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
         </form>
       )}
 
-      {/* ACCOUNT RECOVERY FORM */}
-      {mode === 'recovery' && (
+      {/* ACCOUNT RECOVERY FORM (retained for future reactivation via ENABLE_EMAIL_AUTH) */}
+      {emailAuthEnabled && effectiveMode === 'recovery' && (
         <div data-testid="auth-recovery-form" className="space-y-3">
           {!recoveryCodeSent ? (
             <form onSubmit={handleRequestRecovery} className="space-y-3">
@@ -975,7 +1074,7 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
       )}
 
       {/* VERIFIED REGISTERED ACCOUNT SUMMARY + SIGN OUT / DELETE */}
-      {isVerified && account && mode === 'overview' && (
+      {isVerified && account && effectiveMode === 'overview' && (
         <div data-testid="verified-account-summary" className="space-y-3">
           <div className={`grid grid-cols-1 ${account.phoneMasked ? 'sm:grid-cols-2' : ''} gap-2.5 text-xs`}>
             <div className="rounded-xl skeuo-card-inset px-3.5 py-2.5 flex items-center justify-between gap-2">

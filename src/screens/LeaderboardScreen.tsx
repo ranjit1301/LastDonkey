@@ -260,8 +260,8 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   Compete on the Global Leaderboard
                 </div>
                 <p className="text-xs text-[#645748] dark:text-[#9AA7BD] leading-relaxed">
-                  Guests can browse standings and play all modes freely. Create and verify a player
-                  profile to earn ranking points in ranked public tables.
+                  Guests can browse standings and play all modes freely. Sign in with Google to
+                  earn ranking points in ranked public tables.
                 </p>
               </div>
             </div>
@@ -272,7 +272,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
               className="min-h-[40px] px-4 py-2 rounded-xl skeuo-btn-emerald midnight-action-orange text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-              Create Profile
+              Sign In
             </button>
           </SkeuoPanel>
         )}

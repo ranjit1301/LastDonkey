@@ -10,6 +10,7 @@ import {
 } from './roomManager';
 import { createMultiplayerRuntime } from './wsHandler';
 import type { RoomNotification, ServerMessage } from './roomTypes';
+import { getBotAvatarById } from '../lib/botAvatars';
 import { MultiplayerClient } from '../lib/multiplayerClient';
 
 function createTestManager(overrides = {}) {
@@ -5085,28 +5086,40 @@ describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)'
         assert.equal(botSeats.length, 2);
         const [bot1, bot2] = botSeats;
 
-        // Host selects specific characters for Bot 1 and Bot 2
+        // Host selects specific unused characters for Bot 1 and Bot 2 (avoiding random addBot collision)
+        const takenBeforePick = new Set(
+          host.room.seats.map((s) => s.avatarId ?? s.botAvatarId).filter(Boolean)
+        );
+        const candidatePool = [
+          'solar-knight',
+          'dark-empress',
+          'neon-phantom',
+          'forest-warden',
+          'cyber-mage',
+          'frost-valkyrie',
+        ].filter((id) => !takenBeforePick.has(id));
+        assert.ok(candidatePool.length >= 2);
+        const [char1, char2] = candidatePool;
+
         const pickBot1 = manager.updateBotCharacter(
           host.room.roomCode,
           host.playerId,
           bot1.playerId,
-          'solar-knight'
+          char1
         );
         assert.equal(pickBot1.ok, true);
-        assert.equal(bot1.avatarId, 'solar-knight');
-        assert.equal(bot1.botAvatarId, 'solar-knight');
-        assert.equal(bot1.name, 'Solar Knight');
+        assert.equal(bot1.avatarId, char1);
+        assert.equal(bot1.botAvatarId, char1);
 
         const pickBot2 = manager.updateBotCharacter(
           host.room.roomCode,
           host.playerId,
           bot2.playerId,
-          'dark-empress'
+          char2
         );
         assert.equal(pickBot2.ok, true);
-        assert.equal(bot2.avatarId, 'dark-empress');
-        assert.equal(bot2.botAvatarId, 'dark-empress');
-        assert.equal(bot2.name, 'Dark Empress');
+        assert.equal(bot2.avatarId, char2);
+        assert.equal(bot2.botAvatarId, char2);
 
         // Duplicate prevention: cannot assign host human's avatar, guest human's avatar, or another bot's avatar
         const dupHost = manager.updateBotCharacter(
@@ -5129,7 +5142,7 @@ describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)'
           host.room.roomCode,
           host.playerId,
           bot2.playerId,
-          'solar-knight'
+          char1
         );
         assert.equal(dupOtherBot.ok, false);
 
@@ -5157,16 +5170,19 @@ describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)'
         const preStartView = manager.buildClientView(host.room, host.playerId);
         assert.equal(preStartView.isRankedEligible, false);
 
+        const char1Name = getBotAvatarById(char1)!.name;
+        const char2Name = getBotAvatarById(char2)!.name;
+
         // Start game -> selected bot characters persist into gameplay
         assert.equal(manager.startGame(host.room.roomCode, host.playerId).ok, true);
         const inGameBot1 = host.room.gameState!.players.find((p) => p.id === bot1.playerId)!;
         const inGameBot2 = host.room.gameState!.players.find((p) => p.id === bot2.playerId)!;
-        assert.equal(inGameBot1.name, 'Solar Knight');
-        assert.equal(inGameBot1.avatarId, 'solar-knight');
-        assert.equal(inGameBot1.botAvatarId, 'solar-knight');
-        assert.equal(inGameBot2.name, 'Dark Empress');
-        assert.equal(inGameBot2.avatarId, 'dark-empress');
-        assert.equal(inGameBot2.botAvatarId, 'dark-empress');
+        assert.equal(inGameBot1.name, char1Name);
+        assert.equal(inGameBot1.avatarId, char1);
+        assert.equal(inGameBot1.botAvatarId, char1);
+        assert.equal(inGameBot2.name, char2Name);
+        assert.equal(inGameBot2.avatarId, char2);
+        assert.equal(inGameBot2.botAvatarId, char2);
 
         // Bot character selection is strictly rejected after the game starts
         const midGameAttempt = manager.updateBotCharacter(
@@ -5184,10 +5200,10 @@ describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)'
         const afterReconView = manager.buildClientView(host.room, guest.playerId);
         const reconBot1 = afterReconView.gameState!.players.find((p) => p.id === bot1.playerId)!;
         const reconBot2 = afterReconView.gameState!.players.find((p) => p.id === bot2.playerId)!;
-        assert.equal(reconBot1.name, 'Solar Knight');
-        assert.equal(reconBot1.avatarId, 'solar-knight');
-        assert.equal(reconBot2.name, 'Dark Empress');
-        assert.equal(reconBot2.avatarId, 'dark-empress');
+        assert.equal(reconBot1.name, char1Name);
+        assert.equal(reconBot1.avatarId, char1);
+        assert.equal(reconBot2.name, char2Name);
+        assert.equal(reconBot2.avatarId, char2);
         assert.equal(afterReconView.isRankedEligible, false);
       } finally {
         manager.disposeAll();

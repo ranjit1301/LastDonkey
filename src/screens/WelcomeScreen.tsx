@@ -133,7 +133,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   externalError,
   onDismissError,
 }) => {
-  const [name, setName] = useState(initialPlayerName);
+  const normalizeEditablePlayerName = (raw: string): string =>
+    raw.trim().toLowerCase() === 'guest player' ? '' : raw;
+  const hasEditedNameRef = useRef(false);
+  const [name, setName] = useState(() => normalizeEditablePlayerName(initialPlayerName));
   const [selectedAvatarId, setSelectedAvatarId] = useState(initialAvatarId);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
@@ -159,8 +162,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   }, [initialAvatarId]);
 
   useEffect(() => {
-    if (initialPlayerName && !name) {
-      setName(initialPlayerName);
+    if (!hasEditedNameRef.current && !name) {
+      const candidate = normalizeEditablePlayerName(initialPlayerName);
+      if (candidate) setName(candidate);
     }
   }, [initialPlayerName, name]);
 
@@ -328,6 +332,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   }, [externalError, loadPublic]);
 
   const persistName = (value: string) => {
+    hasEditedNameRef.current = true;
     setName(value);
     onSavePlayerName(value);
   };
@@ -1126,7 +1131,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 maxLength={20}
                 value={name}
                 onChange={(e) => persistName(e.target.value)}
-                placeholder="Enter your nickname"
+                placeholder="Guest Player"
                 className="w-full min-h-[46px] px-3.5 rounded-2xl skeuo-input text-sm sm:text-base font-semibold text-[#2B2118] dark:text-[#F4F7FC] placeholder:text-[#8E7F6F] dark:placeholder:text-[#7D8BA3]"
               />
             </div>

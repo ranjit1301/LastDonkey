@@ -32,12 +32,15 @@ import {
 import { parsePublicLegalRoute } from '../lib/publicRoutes.ts';
 import { shouldShowStartupSplash } from '../lib/startupSplash.ts';
 
-function createMemoryVerificationTransport(opts: { mobileOtpEnabled?: boolean } = {}): VerificationTransport & {
+function createMemoryVerificationTransport(
+  opts: { emailAuthEnabled?: boolean; mobileOtpEnabled?: boolean } = {}
+): VerificationTransport & {
   sentEmails: EmailDeliveryPayload[];
   sentSms: SmsDeliveryPayload[];
 } {
   const sentEmails: EmailDeliveryPayload[] = [];
   const sentSms: SmsDeliveryPayload[] = [];
+  const emailAuthEnabled = opts.emailAuthEnabled ?? true;
   const mobileOtpEnabled = Boolean(opts.mobileOtpEnabled);
   return {
     sentEmails,
@@ -45,8 +48,9 @@ function createMemoryVerificationTransport(opts: { mobileOtpEnabled?: boolean } 
     getStatus() {
       return {
         googleConfigured: true,
-        emailConfigured: true,
-        emailProviderName: 'TestEmailTransport',
+        emailAuthEnabled,
+        emailConfigured: emailAuthEnabled,
+        emailProviderName: emailAuthEnabled ? 'TestEmailTransport' : null,
         mobileOtpEnabled,
         smsConfigured: mobileOtpEnabled,
         smsProviderName: mobileOtpEnabled ? 'TestSmsTransport' : null,
@@ -139,7 +143,7 @@ function buildFinishedGameState(params: {
   };
 }
 
-test('zero Twilio vars required at startup: email fails closed (503) when unconfigured, mobile OTP disabled by default', async () => {
+test('zero Twilio vars required at startup: email auth disabled by default, fails closed (503) when ENABLE_EMAIL_AUTH=true without provider, mobile OTP disabled by default', async () => {
   const db = await createLastDonkeyDb({ url: ':memory:' });
   await db.init();
   try {
@@ -147,11 +151,18 @@ test('zero Twilio vars required at startup: email fails closed (503) when unconf
     const emptyEnvTransport = createEnvVerificationTransport({});
     const status = emptyEnvTransport.getStatus();
     assert.equal(status.googleConfigured, false);
+    assert.equal(status.emailAuthEnabled, false);
     assert.equal(status.emailConfigured, false);
+    assert.equal(status.emailUsingSandboxSender, false);
     assert.equal(status.mobileOtpEnabled, false);
     assert.equal(status.smsConfigured, false);
 
-    const auth = new AuthService(db, profileStore, emptyEnvTransport);
+    // When ENABLE_EMAIL_AUTH is explicitly enabled without email provider creds, it fails closed (503)
+    const reactivatedUnconfigured = createEnvVerificationTransport({ ENABLE_EMAIL_AUTH: 'true' });
+    assert.equal(reactivatedUnconfigured.getStatus().emailAuthEnabled, true);
+    assert.equal(reactivatedUnconfigured.getStatus().emailConfigured, false);
+
+    const auth = new AuthService(db, profileStore, reactivatedUnconfigured);
     // Registration succeeds without mobile number AND without any Twilio credentials
     const reg = await auth.registerAccount({
       displayName: 'Fail Closed',
@@ -975,10 +986,13 @@ test('Public external account deletion verifies ownership without Resend, scrubs
   await db.init();
   try {
     const profileStore = new ProfileStore(db);
-    // Simulate a completely failing email provider (Resend down/unconfigured)
+    // Seed an existing email account created while email auth was enabled, then verify
+    // permanent external deletion still works without Resend even when email auth is paused.
+    let emailAuthEnabled = true;
     const failingTransport: VerificationTransport = {
       getStatus: () => ({
         googleConfigured: true,
+        emailAuthEnabled,
         emailConfigured: false,
         emailProviderName: null,
         mobileOtpEnabled: false,
@@ -1016,6 +1030,8 @@ test('Public external account deletion verifies ownership without Resend, scrubs
     assert.equal(reg.ok, true);
     if (!reg.ok) return;
     const playerId = reg.account.playerId;
+    // Pause email auth now — existing email account deletion must still work cleanly
+    emailAuthEnabled = false;
 
     // Also create a second player (Google-only) and record a shared ranked match between them
     const opponent = await auth.completeGoogleSignIn({
@@ -1486,4 +1502,264 @@ test('Double Deck (7P–12P) ranked leaderboards stay cleanly separate from Sing
   }
 });
 
+test('ENABLE_EMAIL_AUTH defaults to false: blocks all email endpoints, preserves existing email accounts without auto-merge or duplicates, and keeps Google Sign-In + Guest active', async () => {
+  const db = await createLastDonkeyDb({ url: ':memory:' });
+  await db.init();
+  try {
+    const profileStore = new ProfileStore(db);
+    const leaderboard = new LeaderboardService(db);
 
+    // 1. Seed pre-existing email-only (verified), email-only (pending), and reviewer accounts
+    const seedTransport = createMemoryVerificationTransport({ emailAuthEnabled: true });
+    const seedAuth = new AuthService(db, profileStore, seedTransport);
+
+    const verifiedEmailUser = await createVerifiedPlayer(seedAuth, seedTransport, 99);
+    const pendingReg = await seedAuth.registerAccount({
+      displayName: 'PendingEmailUser',
+      email: 'pending.only@example.com',
+      password: 'PendingPassword123!',
+      ageConfirmed18Plus: true,
+      acceptedTermsAndPrivacy: true,
+    });
+    assert.equal(pendingReg.ok, true);
+    if (!pendingReg.ok) return;
+
+    const reviewer = await seedAuth.syncPlayReviewerAccountFromEnv({
+      PLAY_REVIEWER_EMAIL: 'reviewer.preserve@example.com',
+      PLAY_REVIEWER_PASSWORD: 'ReviewerPassword!2026',
+    });
+    assert.equal(reviewer.status, 'created');
+    if (reviewer.status !== 'created') return;
+
+    // Record match history & ranked leaderboard entry for the existing verified email account
+    const oppSeed = await seedAuth.completeGoogleSignIn({
+      googleSubject: 'google-sub-seed-opp',
+      email: 'seed.opp@gmail.com',
+      displayName: 'SeedOpponent',
+    });
+    assert.equal(oppSeed.ok, true);
+    if (!oppSeed.ok) return;
+
+    const matchId = 'match-preserve-email-history';
+    const baseState = createInitialGameState([
+      { id: 's-email', name: 'Player 99', type: 'human' },
+      { id: 's-opp', name: 'SeedOpponent', type: 'human' },
+    ]);
+    const finishedState: GameState = {
+      ...baseState,
+      phase: 'finished',
+      donkeyPlayerId: 's-opp',
+      players: baseState.players.map((p) =>
+        p.id === 's-email'
+          ? { ...p, hand: [], finished: true, finishOrder: 1 }
+          : { ...p, finished: false, finishOrder: null }
+      ),
+    };
+    const participantsMap = new Map([
+      ['s-email', verifiedEmailUser.playerId],
+      ['s-opp', oppSeed.account.playerId],
+    ]);
+    await profileStore.recordMatchStarted({
+      matchId,
+      mode: 'online',
+      roomCode: 'PRV999',
+      tableName: 'Preserved History Table',
+      difficulty: 'medium',
+      visibility: 'public',
+      isRanked: true,
+      rankedPlayerCount: 2,
+      rankedReason: 'Ranked 2P public match',
+      participants: [
+        {
+          seatPlayerId: 's-email',
+          profilePlayerId: verifiedEmailUser.playerId,
+          displayName: 'Player 99',
+          playerType: 'human',
+          seatIndex: 0,
+        },
+        {
+          seatPlayerId: 's-opp',
+          profilePlayerId: oppSeed.account.playerId,
+          displayName: 'SeedOpponent',
+          playerType: 'human',
+          seatIndex: 1,
+        },
+      ],
+    });
+    await profileStore.recordMatchCompleted({
+      matchId,
+      mode: 'online',
+      roomCode: 'PRV999',
+      tableName: 'Preserved History Table',
+      difficulty: 'medium',
+      gameState: finishedState,
+      participantProfiles: participantsMap,
+    });
+    await leaderboard.processRankedMatchCompletion({
+      matchId,
+      visibility: 'public',
+      isRankedMatch: true,
+      rankedPlayerCount: 2,
+      rankedReason: 'Ranked 2P public match',
+      gameState: finishedState,
+      participantProfiles: participantsMap,
+      verifiedRegisteredProfileIds: new Set([verifiedEmailUser.playerId, oppSeed.account.playerId]),
+    });
+
+    // 2. Verify env flag defaults strictly to disabled even when Resend env vars exist
+    const disabledEnvStatus = createEnvVerificationTransport({
+      RESEND_API_KEY: 're_fake_key_for_test',
+      EMAIL_FROM: 'Last Donkey <onboarding@resend.dev>',
+      GOOGLE_CLIENT_ID: 'fake-google-id',
+      GOOGLE_CLIENT_SECRET: 'fake-google-secret',
+    }).getStatus();
+    assert.equal(disabledEnvStatus.googleConfigured, true);
+    assert.equal(disabledEnvStatus.emailAuthEnabled, false);
+    assert.equal(disabledEnvStatus.emailConfigured, false);
+    assert.equal(disabledEnvStatus.emailProviderName, null);
+    assert.equal(disabledEnvStatus.emailUsingSandboxSender, false);
+
+    // 3. With ENABLE_EMAIL_AUTH disabled, EVERY email auth method returns 403 EMAIL_AUTH_DISABLED
+    const pausedTransport = createMemoryVerificationTransport({ emailAuthEnabled: false });
+    const pausedAuth = new AuthService(db, profileStore, pausedTransport);
+
+    const blockedMethods = await Promise.all([
+      pausedAuth.registerAccount({
+        displayName: 'Blocked Email',
+        email: 'blocked@example.com',
+        password: 'StrongPassword123!',
+        ageConfirmed18Plus: true,
+        acceptedTermsAndPrivacy: true,
+      }),
+      pausedAuth.sendEmailVerification(pendingReg.account.playerId),
+      pausedAuth.confirmEmailVerification(pendingReg.account.playerId, '123456'),
+      pausedAuth.signIn({ identifier: verifiedEmailUser.email, password: 'StrongPassword123!' }),
+      pausedAuth.requestAccountRecovery(verifiedEmailUser.email),
+      pausedAuth.completeAccountRecovery({
+        identifier: verifiedEmailUser.email,
+        code: '123456',
+        newPassword: 'NewPassword123!',
+      }),
+    ]);
+
+    for (const res of blockedMethods) {
+      assert.equal(res.ok, false);
+      if (!res.ok) {
+        assert.equal(res.status, 403);
+        assert.equal(res.code, 'EMAIL_AUTH_DISABLED');
+      }
+    }
+    assert.equal(pausedTransport.sentEmails.length, 0);
+
+    // 4. Existing email-only accounts, match history, and leaderboard rankings are completely preserved
+    const preservedVerified = await pausedAuth.getAccountDetails(verifiedEmailUser.playerId);
+    assert.equal(preservedVerified?.playerId, verifiedEmailUser.playerId);
+    assert.equal(preservedVerified?.authProvider, 'email');
+    assert.equal(preservedVerified?.isVerifiedRegistered, true);
+    const preservedHistory = await profileStore.getProfileWithHistory(verifiedEmailUser.playerId);
+    assert.equal(preservedHistory?.completedGames.length, 1);
+    const board = await leaderboard.getLeaderboard({
+      playerCount: 2,
+      period: 'all_time',
+      viewerPlayerId: verifiedEmailUser.playerId,
+    });
+    assert.ok(board.entries.some((entry) => entry.playerId === verifiedEmailUser.playerId));
+
+    // 5. Google Sign-In NEVER auto-merges or duplicates existing non-Google email accounts
+    const guestAttempt = await profileStore.createGuestProfile({ nickname: 'GuestNoClobber' });
+    const mergeVerifiedAttempt = await pausedAuth.completeGoogleSignIn({
+      googleSubject: 'google-sub-collision-verified',
+      email: verifiedEmailUser.email,
+      displayName: 'Google Collision',
+      existingGuestPlayerId: guestAttempt.profile.playerId,
+    });
+    assert.equal(mergeVerifiedAttempt.ok, false);
+    if (!mergeVerifiedAttempt.ok) {
+      assert.equal(mergeVerifiedAttempt.status, 409);
+      assert.equal(mergeVerifiedAttempt.code, 'EMAIL_ACCOUNT_EXISTS');
+    }
+
+    const mergePendingAttempt = await pausedAuth.completeGoogleSignIn({
+      googleSubject: 'google-sub-collision-pending',
+      email: 'pending.only@example.com',
+      displayName: 'Pending Collision',
+    });
+    assert.equal(mergePendingAttempt.ok, false);
+    if (!mergePendingAttempt.ok) {
+      assert.equal(mergePendingAttempt.status, 409);
+      assert.equal(mergePendingAttempt.code, 'EMAIL_ACCOUNT_EXISTS');
+    }
+
+    const mergeReviewerAttempt = await pausedAuth.completeGoogleSignIn({
+      googleSubject: 'google-sub-collision-reviewer',
+      email: 'reviewer.preserve@example.com',
+      displayName: 'Reviewer Collision',
+    });
+    assert.equal(mergeReviewerAttempt.ok, false);
+    if (!mergeReviewerAttempt.ok) {
+      assert.equal(mergeReviewerAttempt.status, 409);
+      assert.equal(mergeReviewerAttempt.code, 'EMAIL_ACCOUNT_EXISTS');
+    }
+
+    // Confirm zero duplicates and zero provider overwrites in DB
+    const verifiedCount = await db.execute(
+      `SELECT COUNT(*) AS cnt, auth_provider, auth_subject FROM players WHERE email_normalized = ? AND deleted_at IS NULL`,
+      [verifiedEmailUser.email]
+    );
+    assert.equal(Number(verifiedCount.rows[0]?.cnt), 1);
+    assert.equal(String(verifiedCount.rows[0]?.auth_provider), 'email');
+    assert.equal(verifiedCount.rows[0]?.auth_subject, null);
+
+    const pendingCount = await db.execute(
+      `SELECT COUNT(*) AS cnt, auth_provider, auth_subject FROM players WHERE email_normalized = ? AND deleted_at IS NULL`,
+      ['pending.only@example.com']
+    );
+    assert.equal(Number(pendingCount.rows[0]?.cnt), 1);
+    assert.equal(pendingCount.rows[0]?.auth_provider, null);
+    assert.equal(pendingCount.rows[0]?.auth_subject, null);
+
+    // 6. Fresh Google Sign-In succeeds immediately with ZERO email OTP & full ranked eligibility
+    const googleUser = await pausedAuth.completeGoogleSignIn({
+      googleSubject: 'google-sub-fresh-verified',
+      email: 'fresh.google@gmail.com',
+      displayName: 'Fresh Google Player',
+    });
+    assert.equal(googleUser.ok, true);
+    if (!googleUser.ok) return;
+    assert.equal(googleUser.account.authProvider, 'google');
+    assert.equal(googleUser.account.emailVerified, true);
+    assert.equal(googleUser.account.accountStatus, 'verified');
+    assert.equal(googleUser.account.isVerifiedRegistered, true);
+    assert.equal(pausedTransport.sentEmails.length, 0);
+
+    // Repeat sign-in keeps exact same Google player ID
+    const repeatGoogle = await pausedAuth.completeGoogleSignIn({
+      googleSubject: 'google-sub-fresh-verified',
+      email: 'fresh.google@gmail.com',
+      displayName: 'Fresh Google Player',
+    });
+    assert.equal(repeatGoogle.ok, true);
+    if (repeatGoogle.ok) {
+      assert.equal(repeatGoogle.account.playerId, googleUser.account.playerId);
+    }
+
+    // 7. Existing Google account seeded earlier continues signing in cleanly
+    const existingGoogleReturn = await pausedAuth.completeGoogleSignIn({
+      googleSubject: 'google-sub-seed-opp',
+      email: 'seed.opp@gmail.com',
+      displayName: 'SeedOpponent',
+    });
+    assert.equal(existingGoogleReturn.ok, true);
+    if (existingGoogleReturn.ok) {
+      assert.equal(existingGoogleReturn.account.playerId, oppSeed.account.playerId);
+      assert.equal(existingGoogleReturn.account.isVerifiedRegistered, true);
+    }
+
+    // 8. Guest gameplay works freely without registration
+    const guest = await profileStore.createGuestProfile({ nickname: 'NoRegGuest' });
+    assert.equal(guest.profile.isGuest, true);
+    assert.ok(guest.profile.playerId.startsWith('ply_'));
+  } finally {
+    await db.close();
+  }
+});

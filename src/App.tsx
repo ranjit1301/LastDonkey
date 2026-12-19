@@ -1299,7 +1299,10 @@ export default function App() {
       if (res.recoveryCode) setProfileRecoveryCode(res.recoveryCode);
       // If user has no local avatar/name yet, adopt the server-persisted profile defaults
       const curr = settingsRef.current;
-      const shouldAdoptName = !curr.playerName.trim() && Boolean(res.data.profile.nickname);
+      const shouldAdoptName =
+        !curr.playerName.trim() &&
+        Boolean(res.data.profile.nickname) &&
+        res.data.profile.nickname.trim().toLowerCase() !== 'guest player';
       const shouldAdoptAvatar = !curr.selectedAvatarId && Boolean(res.data.profile.avatarId);
       if (shouldAdoptName || shouldAdoptAvatar) {
         updateSettings({
@@ -2232,7 +2235,7 @@ export default function App() {
         <LeaderboardScreen
           account={profileData?.account ?? null}
           onOpenRegistration={() => {
-            setProfileAuthMode('register');
+            setProfileAuthMode('overview');
             setReturnScreen('leaderboard');
             setScreen('profile');
           }}

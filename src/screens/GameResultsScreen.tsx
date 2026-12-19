@@ -148,7 +148,7 @@ const PostGameRankingCard: React.FC<{
             onClick={onViewProfile}
             className="self-start sm:self-center shrink-0 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-emerald text-[11px] font-bold cursor-pointer"
           >
-            Create Profile
+            Sign In
           </button>
         )}
       </div>
