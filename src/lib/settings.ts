@@ -118,7 +118,20 @@ export interface LocalLobbyConfig {
 }
 
 export const BOT_NAMES: readonly string[] = BOT_AVATAR_NAMES;
-export const AVATAR_COLORS = ['#E59A00', '#2E6340', '#D95732', '#3A6B8A', '#8B5E83', '#B57435'];
+export const AVATAR_COLORS = [
+  '#E59A00',
+  '#2E6340',
+  '#D95732',
+  '#3A6B8A',
+  '#8B5E83',
+  '#B57435',
+  '#0D9488',
+  '#7C3AED',
+  '#DB2777',
+  '#4F46E5',
+  '#65A30D',
+  '#0284C7',
+];
 
 export function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -137,7 +150,7 @@ export function buildDefaultPlayers(
   hostPreferredAvatarId?: string | null
 ): PlayerConfig[] {
   const safeHost = hostName.trim() || 'You';
-  const clampedCount = Math.max(2, Math.min(6, count));
+  const clampedCount = Math.max(2, Math.min(12, count));
   const usedAvatarIds = new Set<string>();
   const usedNames = new Set<string>([safeHost.toLowerCase()]);
 
@@ -196,7 +209,7 @@ export function buildDefaultPlayers(
 }
 
 export const MIN_LOCAL_PLAYERS = 2;
-export const MAX_LOCAL_PLAYERS = 6;
+export const MAX_LOCAL_PLAYERS = 12;
 
 /**
  * Authoritative local mode derived from seat player types:
@@ -211,7 +224,7 @@ export function deriveLocalMode(players: readonly PlayerConfig[]): LocalMode {
 /**
  * Enforces Local Mode invariants on any LocalLobbyConfig:
  * - Seat 0 is ALWAYS a human player (cannot be converted to a bot).
- * - Capacity always matches players.length (clamped to 2–6).
+ * - Capacity always matches players.length (clamped to 2–12).
  * - Mode is synchronized with the actual number of human seats.
  */
 export function sanitizeLocalLobbyConfig(config: LocalLobbyConfig): LocalLobbyConfig {
@@ -280,7 +293,7 @@ export function sanitizeLocalLobbyConfig(config: LocalLobbyConfig): LocalLobbyCo
 /**
  * Updates a seat in a local lobby while enforcing the Seat-0 guardrail:
  * - Seat 0 (index 0) cannot be converted into a bot; only name/avatar updates are allowed.
- * - Seats 1..5 may be switched between Human and Bot, keeping `mode` synchronized.
+ * - Seats 1..11 may be switched between Human and Bot, keeping `mode` synchronized.
  */
 export function updateLocalLobbyPlayer(
   config: LocalLobbyConfig,
@@ -415,7 +428,7 @@ export function updateLocalLobbyPlayer(
 }
 
 /**
- * Adds a new seat to a local lobby (up to 6 players) and synchronizes mode/capacity.
+ * Adds a new seat to a local lobby (up to 12 players) and synchronizes mode/capacity.
  */
 export function addLocalLobbySeat(config: LocalLobbyConfig): LocalLobbyConfig {
   const safe = sanitizeLocalLobbyConfig(config);
@@ -506,7 +519,7 @@ export function validateLocalLobbyConfig(
     config.players.length < MIN_LOCAL_PLAYERS ||
     config.players.length > MAX_LOCAL_PLAYERS
   ) {
-    return { ok: false, error: 'Local games require between 2 and 6 players.' };
+    return { ok: false, error: 'Local games require between 2 and 12 players.' };
   }
 
   const seat0 = config.players[0];

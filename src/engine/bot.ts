@@ -1,4 +1,4 @@
-import { RANKS, SUITS } from './deck.ts';
+import { getDeckCountForPlayerCount, RANKS, SUITS } from './deck.ts';
 import { getLegalCards } from './rules.ts';
 import type {
   BotPublicObservation,
@@ -106,13 +106,35 @@ export interface PublicMemory {
 
 export function buildPublicMemory(obs: BotPublicObservation): PublicMemory {
   const accountedIds = new Set<string>();
+  let hasSecondDeckCard = false;
 
   // 1. Permanently discarded cards (ONLY from successful tricks!)
-  for (const c of obs.removedCards) accountedIds.add(c.id);
+  for (const c of obs.removedCards) {
+    accountedIds.add(c.id);
+    if (c.id.startsWith('d2-')) hasSecondDeckCard = true;
+  }
   // 2. Bot's own hand
-  for (const c of obs.ownHand) accountedIds.add(c.id);
+  for (const c of obs.ownHand) {
+    accountedIds.add(c.id);
+    if (c.id.startsWith('d2-')) hasSecondDeckCard = true;
+  }
   // 3. Cards currently face-up on the table in this unresolved trick
-  for (const tp of obs.currentTrick.plays) accountedIds.add(tp.card.id);
+  for (const tp of obs.currentTrick.plays) {
+    accountedIds.add(tp.card.id);
+    if (tp.card.id.startsWith('d2-')) hasSecondDeckCard = true;
+  }
+  if (!hasSecondDeckCard) {
+    for (const outcome of obs.trickHistory) {
+      if (outcome.plays.some((tp) => tp.card.id.startsWith('d2-'))) {
+        hasSecondDeckCard = true;
+        break;
+      }
+    }
+  }
+
+  const deckCount =
+    getDeckCountForPlayerCount(obs.players.length) === 2 || hasSecondDeckCard ? 2 : 1;
+  const deckIndices: readonly (1 | 2)[] = deckCount === 2 ? [1, 2] : [1];
 
   const unseenRanksBySuit: Record<Suit, Rank[]> = {
     spades: [],
@@ -130,11 +152,13 @@ export function buildPublicMemory(obs: BotPublicObservation): PublicMemory {
   let totalUnseenCards = 0;
   for (const suit of SUITS) {
     for (const rank of RANKS) {
-      const id = `${suit}-${rank}`;
-      if (!accountedIds.has(id)) {
-        unseenRanksBySuit[suit].push(rank);
-        unseenCountBySuit[suit]++;
-        totalUnseenCards++;
+      for (const deckIdx of deckIndices) {
+        const id = deckIdx === 2 ? `d2-${suit}-${rank}` : `${suit}-${rank}`;
+        if (!accountedIds.has(id)) {
+          unseenRanksBySuit[suit].push(rank);
+          unseenCountBySuit[suit]++;
+          totalUnseenCards++;
+        }
       }
     }
   }

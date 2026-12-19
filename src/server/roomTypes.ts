@@ -171,7 +171,7 @@ export interface ClientRoomState {
   stateVersion?: number;
   /** True when this room/match is eligible for competitive Ranked leaderboard points */
   isRankedEligible?: boolean;
-  /** Locked starting player count category (2–6) for ranked scoring */
+  /** Locked starting player count category (2–12) for ranked scoring */
   rankedPlayerCount?: number | null;
   /** Human-readable explanation of Ranked or Unranked status */
   rankedStatusReason?: string;

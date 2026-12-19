@@ -6,10 +6,12 @@ import {
   RANKING_POLICY,
   calculateMatchRankingAwards,
   compareLeaderboardRows,
+  getDeckModeForPlayerCount,
   getMonthlyPeriodKey,
   getPeriodKeyForFilter,
   getWeeklyPeriodKey,
   isRankedPlayerCount,
+  type DeckMode,
   type LeaderboardPeriod,
   type RankedParticipantOutcomeInput,
   type RankedPlayerCount,
@@ -41,6 +43,7 @@ export interface LeaderboardEntry {
 
 export interface LeaderboardPageResponse {
   playerCount: RankedPlayerCount;
+  deckMode: DeckMode;
   period: LeaderboardPeriod;
   periodKey: string;
   page: number;
@@ -55,6 +58,7 @@ export interface PostGameRankingSummary {
   matchId: string;
   status: 'ranked_awarded' | 'pending' | 'unranked' | 'guest_ineligible';
   playerCountCategory: RankedPlayerCount | null;
+  deckMode?: DeckMode;
   reason?: string;
   finalPositionLabel?: string;
   finishRank?: number | null;
@@ -131,7 +135,7 @@ export class LeaderboardService {
         playerCountCategory: null,
         verifiedRegisteredCount,
         botCount,
-        reason: 'Only 2 to 6 player public tables are eligible for ranked play.',
+        reason: 'Only 2 to 12 player public tables are eligible for ranked play.',
       };
     }
 
@@ -244,6 +248,7 @@ export class LeaderboardService {
 
     return {
       playerCount: params.playerCount,
+      deckMode: getDeckModeForPlayerCount(params.playerCount),
       period: params.period,
       periodKey,
       page,
@@ -334,10 +339,12 @@ export class LeaderboardService {
         const playerId = String(row.player_id);
         const prevRank = row.rank_before_all_time !== null ? Number(row.rank_before_all_time) : null;
         const nextRank = row.rank_after_all_time !== null ? Number(row.rank_after_all_time) : null;
+        const category = Number(row.player_count_category) as RankedPlayerCount;
         summaries.set(playerId, {
           matchId: input.matchId,
           status: 'ranked_awarded',
-          playerCountCategory: Number(row.player_count_category) as RankedPlayerCount,
+          playerCountCategory: category,
+          deckMode: getDeckModeForPlayerCount(category),
           finalPositionLabel: String(row.finish_label),
           finishRank: row.finish_rank !== null ? Number(row.finish_rank) : null,
           isSafe: Number(row.is_safe) === 1,
@@ -525,6 +532,7 @@ export class LeaderboardService {
         matchId: input.matchId,
         status: 'ranked_awarded',
         playerCountCategory: category,
+        deckMode: getDeckModeForPlayerCount(category),
         finalPositionLabel: item.award.finishLabel,
         finishRank: item.award.finishRank,
         isSafe: item.award.isSafe,
@@ -561,10 +569,12 @@ export class LeaderboardService {
       const row = txRes.rows[0] as Record<string, unknown>;
       const prevRank = row.rank_before_all_time !== null ? Number(row.rank_before_all_time) : null;
       const nextRank = row.rank_after_all_time !== null ? Number(row.rank_after_all_time) : null;
+      const cat = Number(row.player_count_category) as RankedPlayerCount;
       return {
         matchId,
         status: 'ranked_awarded',
-        playerCountCategory: Number(row.player_count_category) as RankedPlayerCount,
+        playerCountCategory: cat,
+        deckMode: getDeckModeForPlayerCount(cat),
         finalPositionLabel: String(row.finish_label),
         finishRank: row.finish_rank !== null ? Number(row.finish_rank) : null,
         isSafe: Number(row.is_safe) === 1,

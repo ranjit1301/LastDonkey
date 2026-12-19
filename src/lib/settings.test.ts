@@ -132,35 +132,33 @@ describe('Local Lobby Seat-0 Guardrail & Mode Synchronization', () => {
     assert.equal(deriveLocalMode(lobby.players), 'bots');
   });
 
-  it('preserves valid multi-human Pass-and-Play configurations and allows bots in seats 1..5 within 2–6 player limits', () => {
+  it('preserves valid multi-human Pass-and-Play configurations and allows bots in seats 1..11 within 2–12 player limits', () => {
     let lobby = makeLocalLobby('pass-and-play', 2);
     assert.equal(lobby.mode, 'pass-and-play');
 
-    // Add seats up to 6
-    lobby = addLocalLobbySeat(lobby); // 3
-    lobby = addLocalLobbySeat(lobby); // 4
-    lobby = addLocalLobbySeat(lobby); // 5
-    lobby = addLocalLobbySeat(lobby); // 6
-    assert.equal(lobby.players.length, 6);
-    assert.equal(lobby.capacity, 6);
+    // Add seats up to 12
+    for (let target = 3; target <= 12; target++) {
+      lobby = addLocalLobbySeat(lobby);
+    }
+    assert.equal(lobby.players.length, 12);
+    assert.equal(lobby.capacity, 12);
     assert.equal(lobby.mode, 'pass-and-play');
 
-    // Cannot exceed 6 seats
+    // Cannot exceed 12 seats
     const capped = addLocalLobbySeat(lobby);
-    assert.equal(capped.players.length, 6);
+    assert.equal(capped.players.length, 12);
 
-    // Convert seats 2..5 into bots while keeping Seat 0 and Seat 1 human -> still Pass-and-Play!
-    lobby = updateLocalLobbyPlayer(lobby, 2, { type: 'bot' });
-    lobby = updateLocalLobbyPlayer(lobby, 3, { type: 'bot' });
-    lobby = updateLocalLobbyPlayer(lobby, 4, { type: 'bot' });
-    lobby = updateLocalLobbyPlayer(lobby, 5, { type: 'bot' });
+    // Convert seats 2..11 into bots while keeping Seat 0 and Seat 1 human -> still Pass-and-Play!
+    for (let idx = 2; idx < 12; idx++) {
+      lobby = updateLocalLobbyPlayer(lobby, idx, { type: 'bot' });
+    }
     assert.equal(lobby.mode, 'pass-and-play');
 
     const validation = validateLocalLobbyConfig(lobby);
     assert.equal(validation.ok, true);
     if (validation.ok) {
       assert.equal(validation.config.mode, 'pass-and-play');
-      assert.equal(validation.config.players.length, 6);
+      assert.equal(validation.config.players.length, 12);
     }
 
     // Cannot remove below 2 players

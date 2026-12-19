@@ -16,8 +16,11 @@ import { HowPointsWorkModal } from '../components/HowPointsWorkModal';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import { fetchLeaderboard } from '../lib/profileClient';
 import {
-  RANKED_PLAYER_COUNTS,
+  DOUBLE_DECK_PLAYER_COUNTS,
+  SINGLE_DECK_PLAYER_COUNTS,
   formatSignedPoints,
+  getDeckModeForPlayerCount,
+  type DeckMode,
   type LeaderboardPeriod,
   type RankedPlayerCount,
 } from '../lib/rankingConfig';
@@ -174,7 +177,12 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   onOpenRegistration,
   onBack,
 }) => {
-  const [playerCount, setPlayerCount] = useState<RankedPlayerCount>(4);
+  const [deckMode, setDeckMode] = useState<DeckMode>('single');
+  const [singlePlayerCount, setSinglePlayerCount] = useState<RankedPlayerCount>(4);
+  const [doublePlayerCount, setDoublePlayerCount] = useState<RankedPlayerCount>(7);
+  const playerCount = deckMode === 'single' ? singlePlayerCount : doublePlayerCount;
+  const visiblePlayerCounts =
+    deckMode === 'single' ? SINGLE_DECK_PLAYER_COUNTS : DOUBLE_DECK_PLAYER_COUNTS;
   const [period, setPeriod] = useState<LeaderboardPeriod>('weekly');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -269,13 +277,18 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           </SkeuoPanel>
         )}
 
-        {/* Controls Panel: Player-Count Category Tabs (2P–6P) + Time Period Filters */}
+        {/* Controls Panel: Deck Mode + Player-Count Category Tabs + Time Period Filters */}
         <SkeuoPanel screws className="p-3.5 sm:p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Trophy className="w-4 h-4 text-[#A6781E] dark:text-[#FBBF24]" aria-hidden="true" />
               <span className="font-display text-sm sm:text-base font-bold text-[#231D17] dark:text-[#F4F7FC]">
                 {playerCount}-Player Rankings
+              </span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md skeuo-recessed text-[#1B4930] dark:text-[#5EEAD4]">
+                {getDeckModeForPlayerCount(playerCount) === 'double'
+                  ? 'Double Deck · 2 Decks'
+                  : 'Single Deck'}
               </span>
               {data && (
                 <span className="text-xs font-mono text-[#645748] dark:text-[#9AA7BD] tabular-nums">
@@ -295,13 +308,50 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             </button>
           </div>
 
-          {/* 2P–6P Category Selector */}
+          {/* Single Deck (2–6P) vs Double Deck (7–12P) Switcher */}
+          <div
+            role="tablist"
+            aria-label="Deck category"
+            className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl skeuo-segment-track"
+          >
+            {(
+              [
+                { id: 'single', label: 'Single Deck (2–6P)' },
+                { id: 'double', label: 'Double Deck (7–12P)' },
+              ] as const
+            ).map((modeOption) => {
+              const active = deckMode === modeOption.id;
+              return (
+                <button
+                  key={modeOption.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`leaderboard-deck-${modeOption.id}`}
+                  onClick={() => {
+                    setDeckMode(modeOption.id);
+                    setPage(1);
+                  }}
+                  className={`min-h-[38px] px-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                    active
+                      ? 'skeuo-option-selected'
+                      : 'text-[#645748] dark:text-[#9AA7BD] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
+                  }`}
+                >
+                  {active && <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />}
+                  <span>{modeOption.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Player Count Category Selector */}
           <div
             role="tablist"
             aria-label="Player count category"
-            className="grid grid-cols-5 gap-1.5"
+            className={`grid gap-1.5 ${deckMode === 'double' ? 'grid-cols-6' : 'grid-cols-5'}`}
           >
-            {RANKED_PLAYER_COUNTS.map((count) => {
+            {visiblePlayerCounts.map((count) => {
               const active = playerCount === count;
               return (
                 <button
@@ -311,7 +361,11 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   aria-selected={active}
                   data-testid={`leaderboard-tab-${count}p`}
                   onClick={() => {
-                    setPlayerCount(count);
+                    if (deckMode === 'single') {
+                      setSinglePlayerCount(count);
+                    } else {
+                      setDoublePlayerCount(count);
+                    }
                     setPage(1);
                   }}
                   className={`min-h-[40px] px-1.5 rounded-xl text-xs sm:text-sm font-display font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${

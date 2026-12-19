@@ -1,12 +1,14 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Award, CheckCircle2, Info, ShieldAlert, Trophy, Users, X } from 'lucide-react';
 import { SkeuoPanel } from './SkeuoUI';
 import {
+  DOUBLE_DECK_PLAYER_COUNTS,
   PERIOD_WINDOW_EXPLANATIONS,
-  RANKED_PLAYER_COUNTS,
   RANKING_POLICY,
+  SINGLE_DECK_PLAYER_COUNTS,
   TIE_BREAKING_RULES_SUMMARY,
   formatSignedPoints,
+  type DeckMode,
 } from '../lib/rankingConfig';
 
 interface HowPointsWorkModalProps {
@@ -19,6 +21,7 @@ interface HowPointsWorkModalProps {
  * the documented scoring matrix and rules always match live server calculations.
  */
 export const HowPointsWorkModal: React.FC<HowPointsWorkModalProps> = ({ open, onClose }) => {
+  const [matrixDeckMode, setMatrixDeckMode] = useState<DeckMode>('single');
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -75,56 +78,93 @@ export const HowPointsWorkModal: React.FC<HowPointsWorkModalProps> = ({ open, on
 
         {/* Scoring Matrix Table */}
         <section className="rounded-2xl skeuo-card-inset p-3.5 sm:p-4 space-y-2.5">
-          <div className="flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-[#A6781E] dark:text-[#FBBF24] shrink-0" aria-hidden="true" />
-            <h3 className="font-display text-sm sm:text-base font-bold text-[#231D17] dark:text-[#F4F7FC]">
-              Official 2P–6P Scoring Matrix
-            </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-[#A6781E] dark:text-[#FBBF24] shrink-0" aria-hidden="true" />
+              <h3 className="font-display text-sm sm:text-base font-bold text-[#231D17] dark:text-[#F4F7FC]">
+                Official {matrixDeckMode === 'single' ? '2P–6P (Single Deck)' : '7P–12P (Double Deck)'} Scoring Matrix
+              </h3>
+            </div>
+            <div className="inline-flex gap-1 p-0.5 rounded-xl skeuo-segment-track">
+              <button
+                type="button"
+                onClick={() => setMatrixDeckMode('single')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                  matrixDeckMode === 'single'
+                    ? 'skeuo-option-selected'
+                    : 'text-[#645748] dark:text-[#9AA7BD]'
+                }`}
+              >
+                Single (2–6P)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMatrixDeckMode('double')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                  matrixDeckMode === 'double'
+                    ? 'skeuo-option-selected'
+                    : 'text-[#645748] dark:text-[#9AA7BD]'
+                }`}
+              >
+                Double (7–12P)
+              </button>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs sm:text-sm tabular-nums">
-              <thead>
-                <tr className="border-b border-[#DDD0B8] dark:border-[#2C374C] text-[#645748] dark:text-[#9AA7BD]">
-                  <th className="py-2 pr-2 font-bold">Mode</th>
-                  <th className="py-2 px-1.5 font-bold">Safe #1</th>
-                  <th className="py-2 px-1.5 font-bold">Safe #2</th>
-                  <th className="py-2 px-1.5 font-bold">Safe #3</th>
-                  <th className="py-2 px-1.5 font-bold">Safe #4</th>
-                  <th className="py-2 px-1.5 font-bold">Safe #5</th>
-                  <th className="py-2 pl-1.5 font-bold text-right">Donkey</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E7DCC8]/75 dark:divide-[#252E40]">
-                {RANKED_PLAYER_COUNTS.map((count) => {
-                  const rule = RANKING_POLICY.scoringMatrix[count];
-                  return (
-                    <tr key={count} data-testid={`scoring-matrix-row-${count}p`}>
-                      <td className="py-2 pr-2 font-display font-bold text-[#231D17] dark:text-[#F4F7FC] whitespace-nowrap">
-                        {count}P
-                      </td>
-                      {[1, 2, 3, 4, 5].map((rank) => {
-                        const pts = rule.safeRankPoints[rank];
-                        return (
-                          <td key={rank} className="py-2 px-1.5 font-mono font-bold">
-                            {pts !== undefined ? (
-                              <span className="text-[#166534] dark:text-[#4ADE80]">
-                                {formatSignedPoints(pts)}
-                              </span>
-                            ) : (
-                              <span className="text-[#9E907E] dark:text-[#55627A]">—</span>
-                            )}
-                          </td>
-                        );
-                      })}
-                      <td className="py-2 pl-1.5 font-mono font-bold text-right text-[#B91C1C] dark:text-[#F87171]">
-                        {formatSignedPoints(rule.donkeyPoints)}
-                      </td>
+
+          {(() => {
+            const counts =
+              matrixDeckMode === 'single' ? SINGLE_DECK_PLAYER_COUNTS : DOUBLE_DECK_PLAYER_COUNTS;
+            const rankCols =
+              matrixDeckMode === 'single'
+                ? [1, 2, 3, 4, 5]
+                : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+            return (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm tabular-nums">
+                  <thead>
+                    <tr className="border-b border-[#DDD0B8] dark:border-[#2C374C] text-[#645748] dark:text-[#9AA7BD]">
+                      <th className="py-2 pr-2 font-bold whitespace-nowrap">Mode</th>
+                      {rankCols.map((rank) => (
+                        <th key={rank} className="py-2 px-1.5 font-bold whitespace-nowrap">
+                          #{rank}
+                        </th>
+                      ))}
+                      <th className="py-2 pl-1.5 font-bold text-right whitespace-nowrap">Donkey</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#E7DCC8]/75 dark:divide-[#252E40]">
+                    {counts.map((count) => {
+                      const rule = RANKING_POLICY.scoringMatrix[count];
+                      return (
+                        <tr key={count} data-testid={`scoring-matrix-row-${count}p`}>
+                          <td className="py-2 pr-2 font-display font-bold text-[#231D17] dark:text-[#F4F7FC] whitespace-nowrap">
+                            {count}P
+                          </td>
+                          {rankCols.map((rank) => {
+                            const pts = rule.safeRankPoints[rank];
+                            return (
+                              <td key={rank} className="py-2 px-1.5 font-mono font-bold whitespace-nowrap">
+                                {pts !== undefined ? (
+                                  <span className="text-[#166534] dark:text-[#4ADE80]">
+                                    {formatSignedPoints(pts)}
+                                  </span>
+                                ) : (
+                                  <span className="text-[#9E907E] dark:text-[#55627A]">—</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td className="py-2 pl-1.5 font-mono font-bold text-right text-[#B91C1C] dark:text-[#F87171] whitespace-nowrap">
+                            {formatSignedPoints(rule.donkeyPoints)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
           <p className="text-xs text-[#5E5244] dark:text-[#A4B1C6] leading-relaxed">
             <strong>Shared Safe Ranks:</strong> When multiple players empty their hands on the same
             trick and share a Safe rank (for example, two players tied for Safe #1), every tied
@@ -146,8 +186,9 @@ export const HowPointsWorkModal: React.FC<HowPointsWorkModalProps> = ({ open, on
                 and <strong>zero bot-filled seats</strong> at match start.
               </li>
               <li>
-                • Each player-count category (<strong>2P, 3P, 4P, 5P, 6P</strong>) has its own
-                independent leaderboard locked to the table&apos;s starting player count.
+                • <strong>Single Deck (2P–6P)</strong> and <strong>Double Deck (7P–12P)</strong>{' '}
+                each keep completely separate leaderboards locked to the table&apos;s starting player
+                count.
               </li>
               <li>
                 • Points are calculated exclusively on the server after a match finishes legitimately.

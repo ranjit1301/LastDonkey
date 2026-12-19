@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Lightbulb } from 'lucide-react';
 import {
+  getPublicDiscardedSuitCounts,
   getPublicRemainingSuitCounts,
   isRedSuit,
   SUIT_NAMES,
@@ -13,18 +14,39 @@ interface MediumAssistBarProps {
   removedCards: readonly Card[];
   hint: string | null;
   compact?: boolean;
+  deckCount?: 1 | 2;
 }
 
 export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
   removedCards,
   hint,
   compact = false,
+  deckCount = 1,
 }) => {
-  const counts = useMemo(() => getPublicRemainingSuitCounts(removedCards), [removedCards]);
+  const remainingCounts = useMemo(
+    () => getPublicRemainingSuitCounts(removedCards, deckCount),
+    [removedCards, deckCount]
+  );
+  const discardedCounts = useMemo(
+    () => getPublicDiscardedSuitCounts(removedCards, deckCount),
+    [removedCards, deckCount]
+  );
+
+  const totalRemaining =
+    remainingCounts.spades +
+    remainingCounts.hearts +
+    remainingCounts.clubs +
+    remainingCounts.diamonds;
+  const totalDiscarded =
+    discardedCounts.spades +
+    discardedCounts.hearts +
+    discardedCounts.clubs +
+    discardedCounts.diamonds;
 
   return (
     <div
-      aria-label="Remaining cards in play by suit"
+      data-testid="medium-assist-bar"
+      aria-label="Suit-wise and total remaining and discarded card counts"
       className={`relative z-20 shrink-0 w-full mx-auto flex ${
         compact
           ? 'max-w-3xl flex-row flex-wrap items-center justify-center gap-1'
@@ -33,24 +55,46 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
     >
       <div
         className={`inline-flex flex-wrap items-center justify-center ${
-          compact ? 'gap-1 px-2 py-0.5 rounded-lg' : 'gap-1 sm:gap-1.5 px-2.5 py-0.5 rounded-xl'
+          compact ? 'gap-1 px-1.5 py-0.5 rounded-lg' : 'gap-1 sm:gap-1.5 px-2.5 py-0.5 rounded-xl'
         } skeuo-panel`}
       >
-        <span className="text-[10px] font-bold uppercase tracking-wider text-[#645748] dark:text-[#9AA8BE] mr-0.5">
-          In Play:
-        </span>
+        <div
+          data-testid="medium-total-counts"
+          className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-md skeuo-recessed ${
+            compact ? 'text-[9.5px]' : 'text-[10.5px]'
+          } font-bold tabular-nums`}
+          title={`Total remaining in play: ${totalRemaining}, permanently discarded: ${totalDiscarded}`}
+        >
+          <span
+            data-testid="medium-total-remaining"
+            className="font-mono text-[#17613D] dark:text-[#4ADE80]"
+          >
+            In {totalRemaining}
+          </span>
+          <span aria-hidden="true" className="text-[#9E8E7B] dark:text-[#5B6982]">
+            ·
+          </span>
+          <span
+            data-testid="medium-total-discarded"
+            className="font-mono text-[#645748] dark:text-[#9AA8BE]"
+          >
+            Out {totalDiscarded}
+          </span>
+        </div>
+
         {TRACKER_SUIT_ORDER.map((suit) => {
           const red = isRedSuit(suit);
-          const count = counts[suit];
+          const remaining = remainingCounts[suit];
+          const discarded = discardedCounts[suit];
           return (
             <div
               key={suit}
-              title={`${SUIT_NAMES[suit]} remaining in play: ${count}`}
-              className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-md skeuo-recessed ${
-                compact ? 'text-[10px]' : 'text-[11px]'
-              } font-bold tabular-nums ${
-                count === 0 ? 'opacity-45' : ''
-              }`}
+              data-testid={`medium-suit-count-${suit}`}
+              aria-label={`${SUIT_NAMES[suit]}: ${remaining} remaining, ${discarded} discarded`}
+              title={`${SUIT_NAMES[suit]}: ${remaining} remaining · ${discarded} discarded`}
+              className={`inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded-md skeuo-recessed ${
+                compact ? 'text-[9.5px]' : 'text-[11px]'
+              } font-bold tabular-nums ${remaining === 0 ? 'opacity-55' : ''}`}
             >
               <span
                 className={
@@ -61,7 +105,16 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
               >
                 {SUIT_SYMBOLS[suit]}
               </span>
-              <span className="font-mono text-[#231D17] dark:text-[#E6EEF9]">{count}</span>
+              <span className="font-mono text-[#231D17] dark:text-[#E6EEF9]">{remaining}</span>
+              <span
+                data-testid={`medium-suit-discarded-${suit}`}
+                className={`${
+                  compact ? 'text-[8.5px]' : 'text-[9.5px]'
+                } font-mono font-semibold text-[#6D6052] dark:text-[#8E9BB2]`}
+              >
+                ·{discarded}
+                <span className="hidden sm:inline"> out</span>
+              </span>
             </div>
           );
         })}
@@ -84,3 +137,4 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
     </div>
   );
 };
+

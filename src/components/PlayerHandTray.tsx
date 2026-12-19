@@ -35,6 +35,10 @@ interface PlayerHandTrayProps {
   compactLandscape?: boolean;
   /** Compact mobile portrait sizing when viewport is short or bottom chat is expanded */
   compactPortrait?: boolean;
+  /** Expanded 7–12 player table flag for adaptive 15-card hand spacing */
+  isExpandedTable?: boolean;
+  /** Compact desktop (<860px height) flag on 7–12P tables to avoid vertical scrolling */
+  compactDesktop?: boolean;
 }
 
 interface ScrollMetrics {
@@ -64,6 +68,8 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
   compactMobile = false,
   compactLandscape = false,
   compactPortrait = false,
+  isExpandedTable = false,
+  compactDesktop = false,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
@@ -87,14 +93,26 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
   const layoutSpec = useMemo(() => getHandLayoutSpec(sortedHand.length), [sortedHand.length]);
   const effectiveCardSize: HandCardSize = mobileCardSizeOverride ?? layoutSpec.cardSize;
   const effectiveOverlapClass = compactLandscape
-    ? layoutSpec.tier === 'comfort'
-      ? '-space-x-2'
-      : layoutSpec.tier === 'medium'
-        ? '-space-x-2.5'
-        : '-space-x-3'
-    : mobileCardSizeOverride === 'sm' && layoutSpec.tier === 'medium'
-      ? '-space-x-[18px] sm:-space-x-5'
-      : layoutSpec.overlapClass;
+    ? sortedHand.length >= 52
+      ? '-space-x-[14px]'
+      : isExpandedTable && sortedHand.length >= 13
+        ? '-space-x-3'
+        : layoutSpec.tier === 'comfort'
+          ? '-space-x-2'
+          : layoutSpec.tier === 'medium'
+            ? '-space-x-2.5'
+            : '-space-x-3'
+    : sortedHand.length >= 52
+      ? compactPortrait && isExpandedTable
+        ? '-space-x-[16px] sm:-space-x-[32px]'
+        : layoutSpec.overlapClass
+      : isExpandedTable && sortedHand.length >= 11
+        ? compactPortrait
+          ? '-space-x-[16px] sm:-space-x-[30px]'
+          : '-space-x-[19px] sm:-space-x-[30px]'
+        : mobileCardSizeOverride === 'sm' && layoutSpec.tier === 'medium'
+          ? '-space-x-[18px] sm:-space-x-5'
+          : layoutSpec.overlapClass;
   const suitGroups = useMemo(
     () => buildSuitJumpGroups(sortedHand, ledSuit),
     [sortedHand, ledSuit]
@@ -309,7 +327,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
   );
 
   const showUtilityBar =
-    (layoutSpec.showSuitJumpBar && suitGroups.length > 1) || scrollMetrics.hasOverflow;
+    (layoutSpec.showSuitJumpBar && suitGroups.length >= 1) || scrollMetrics.hasOverflow;
 
   return (
     <div className="w-full">
@@ -321,7 +339,7 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
         >
           {/* Suit jump controls (interactive buttons, single-line) */}
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
-            {suitGroups.length > 1 &&
+            {suitGroups.length >= 1 &&
               suitGroups.map((group) => {
                 const red = isRedSuit(group.suit);
                 const highlightPlayableSuit = canActNow && group.isLedSuit;
@@ -437,10 +455,12 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
               compactLandscape
                 ? 'pt-2.5 pb-1'
                 : compactPortrait
-                  ? 'pt-2.5 pb-0'
-                  : compactMobile
-                    ? 'pt-4 pb-1 sm:pt-5 sm:pb-1.5'
-                    : 'pt-4 sm:pt-5 pb-1 sm:pb-1.5'
+                  ? 'pt-2.5 pb-0.5'
+                  : compactDesktop
+                    ? 'pt-4 pb-1'
+                    : compactMobile
+                      ? 'pt-4 pb-1 sm:pt-5 sm:pb-1.5'
+                      : 'pt-4 sm:pt-5 pb-1 sm:pb-1.5'
             } px-1.5 rounded-lg`}
           >
             <div
@@ -480,12 +500,15 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
                       highlighted={false}
                       onClick={() => handleCardClickSafe(card)}
                       compactLandscape={compactLandscape}
+                      compactPortrait={compactPortrait}
                       className={
                         compactLandscape
                           ? 'table-hand-card-compact-landscape'
                           : compactPortrait
                             ? 'table-hand-card-compact-portrait'
-                            : ''
+                            : compactDesktop
+                              ? 'table-hand-card-expanded-desktop'
+                              : ''
                       }
                     />
                   </div>

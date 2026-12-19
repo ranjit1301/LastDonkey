@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_TIME_PERIOD_KEY,
+  DOUBLE_DECK_PLAYER_COUNTS,
   RANKING_POLICY,
+  SINGLE_DECK_PLAYER_COUNTS,
   calculateMatchRankingAwards,
   compareLeaderboardRows,
+  getDeckModeForPlayerCount,
   getMonthlyPeriodKey,
   getPeriodKeyForFilter,
   getPointsForDonkey,
@@ -213,4 +216,38 @@ test('deterministic tie-breaking orders by points, safe %, fewer donkeys, games 
 
   const sorted = [...rows].sort(compareLeaderboardRows).map((r) => r.playerId);
   assert.deepEqual(sorted, ['p_high_pts', 'p_better_safe_pct', 'p_later', 'p_earlier']);
+});
+
+test('Double Deck (7P–12P) scoring matrix is strictly monotonic positive for safe ranks and separates deck modes', () => {
+  for (const c of SINGLE_DECK_PLAYER_COUNTS) {
+    assert.equal(getDeckModeForPlayerCount(c), 'single');
+  }
+  for (const c of DOUBLE_DECK_PLAYER_COUNTS) {
+    assert.equal(getDeckModeForPlayerCount(c), 'double');
+    assert.equal(getPointsForDonkey(c), -10);
+    let prevPts = Infinity;
+    for (let rank = 1; rank < c; rank++) {
+      const pts = getPointsForSafeRank(c, rank);
+      assert.ok(pts > 0, `${c}P rank #${rank} must be positive`);
+      assert.ok(pts < prevPts, `${c}P rank #${rank} (${pts}) must strictly decrease from ${prevPts}`);
+      prevPts = pts;
+    }
+  }
+
+  const awards12 = calculateMatchRankingAwards({
+    playerCountCategory: 12,
+    participants: Array.from({ length: 12 }, (_, idx) => ({
+      seatPlayerId: `s${idx + 1}`,
+      profilePlayerId: `u${idx + 1}`,
+      isVerifiedRegistered: true,
+      isBot: false,
+      finishOrder: idx === 11 ? null : idx < 2 ? 1 : idx + 1,
+      isDonkey: idx === 11,
+      removedForAbandonment: false,
+    })),
+  });
+  assert.equal(awards12.length, 12);
+  assert.equal(awards12[0].pointsDelta, awards12[1].pointsDelta);
+  assert.equal(awards12[0].pointsDelta, 15);
+  assert.equal(awards12[11].pointsDelta, -10);
 });

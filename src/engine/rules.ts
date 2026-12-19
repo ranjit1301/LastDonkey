@@ -1,4 +1,11 @@
-import { ACE_OF_SPADES_ID, createDeck, dealCards, shuffleDeck } from './deck.ts';
+import {
+  ACE_OF_SPADES_ID,
+  createDeckForPlayerCount,
+  dealCards,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  shuffleDeck,
+} from './deck.ts';
 import { chooseBotCard, chooseRandomLegalCard } from './bot.ts';
 import type {
   Card,
@@ -21,7 +28,25 @@ const DEFAULT_AVATAR_COLORS = [
   '#3A6B8A', // Slate Blue
   '#8B5E83', // Plum
   '#B57435', // Amber Bronze
+  '#2A7B76', // Deep Teal
+  '#B5495B', // Rose Crimson
+  '#6E7F3B', // Olive Sage
+  '#5A5D9E', // Indigo Slate
+  '#9C5230', // Copper Clay
+  '#3E7A5A', // Pine Emerald
 ];
+
+function isAceOfSpadesCard(card: Card): boolean {
+  return card.suit === 'spades' && card.rank === 14;
+}
+
+/**
+ * Deterministic comparator for led-suit trick plays:
+ * Highest rank first; when identical ranks tie in 2-deck games, earliest play (`order` ascending) wins.
+ */
+function compareLedPlaysHighestFirst(a: TrickPlay, b: TrickPlay): number {
+  return b.card.rank - a.card.rank || a.order - b.order;
+}
 
 export interface CreateGameOptions {
   rng?: () => number;
@@ -81,15 +106,15 @@ export function getNextClockwiseActivePlayerId(
 }
 
 /**
- * Creates a new Last Donkey (Rang Vapas) game state for 2 to 6 players.
+ * Creates a new Last Donkey (Rang Vapas) game state for 2 to 12 players.
  */
 export function createInitialGameState(
   playerConfigs: readonly PlayerConfig[],
   options: CreateGameOptions = {}
 ): GameState {
-  if (playerConfigs.length < 2 || playerConfigs.length > 6) {
+  if (playerConfigs.length < MIN_PLAYERS || playerConfigs.length > MAX_PLAYERS) {
     throw new Error(
-      `Last Donkey requires between 2 and 6 players (received ${playerConfigs.length}).`
+      `Last Donkey requires between ${MIN_PLAYERS} and ${MAX_PLAYERS} players (received ${playerConfigs.length}).`
     );
   }
 
@@ -100,7 +125,7 @@ export function createInitialGameState(
     }
     hands = options.customHands.map((h) => [...h]);
   } else {
-    const deck = shuffleDeck(createDeck(), options.rng);
+    const deck = shuffleDeck(createDeckForPlayerCount(playerConfigs.length), options.rng);
     hands = dealCards(deck, playerConfigs.length);
   }
 
@@ -124,10 +149,13 @@ export function createInitialGameState(
     };
   });
 
-  // Section 5: The player holding A♠ starts the game and must play A♠ first.
-  const starter = players.find((p) => p.hand.some((c) => c.id === ACE_OF_SPADES_ID));
+  // Designated starter: holder of the first deck's Ace of Spades (`spades-14`),
+  // with graceful fallback for custom hands that supply only the second-deck A♠.
+  const starter =
+    players.find((p) => p.hand.some((c) => c.id === ACE_OF_SPADES_ID)) ??
+    players.find((p) => p.hand.some(isAceOfSpadesCard));
   const startingPlayer = starter ?? players.find(isPlayerActive) ?? players[0];
-  const hasAceOfSpades = startingPlayer.hand.some((c) => c.id === ACE_OF_SPADES_ID);
+  const hasAceOfSpades = startingPlayer.hand.some(isAceOfSpadesCard);
 
   const expectedPlayerIds = getClockwiseActivePlayerIds(players, startingPlayer.id);
 
@@ -181,11 +209,11 @@ export function getLegalCards(state: LegalCardsStateView, playerId: string): Car
   const player = state.players.find((p) => p.id === playerId);
   if (!player || player.finished || player.removed || player.hand.length === 0) return [];
 
-  // Section 5: First turn of the game must be Ace of Spades.
+  // Opening turn must be an Ace of Spades (if starter holds both A♠ cards in 2-deck, either is legal).
   if (state.isFirstTurnOfGame) {
-    const aceOfSpades = player.hand.find((c) => c.id === ACE_OF_SPADES_ID);
-    if (aceOfSpades) {
-      return [aceOfSpades];
+    const acesOfSpades = player.hand.filter(isAceOfSpadesCard);
+    if (acesOfSpades.length > 0) {
+      return acesOfSpades;
     }
   }
 
@@ -277,7 +305,7 @@ function resolveSuccessfulTrick(
     state.finishOrder
   );
 
-  const sortedByRankDesc = [...updatedPlays].sort((a, b) => b.card.rank - a.card.rank);
+  const sortedByRankDesc = [...updatedPlays].sort(compareLedPlaysHighestFirst);
   const highestPlay = sortedByRankDesc[0];
 
   const activeNow = getActivePlayers(finalized.players);
@@ -430,7 +458,7 @@ export function playCard(
     // Section 8: No last-card protection! Even if that player played their last card, they collect all cards.
     const ledSuitPlays = updatedPlays
       .filter((tp) => tp.card.suit === ledSuit)
-      .sort((a, b) => b.card.rank - a.card.rank);
+      .sort(compareLedPlaysHighestFirst);
 
     const collectorPlay = ledSuitPlays[0];
     const collectorId = collectorPlay.playerId;
@@ -636,7 +664,7 @@ export function removePlayerAndRedistribute(
     state.players.length === 2 &&
     activePlayersBeforeExit.length === 2;
 
-  // Consistent final-two-player exit rule across 2P–6P games:
+  // Consistent final-two-player exit rule across 2P–12P games:
   // Whenever exactly two active players remain and one voluntarily exits while still competing
   // (or is removed for missed turns in a 2-player game), no cards are redistributed; the exiting
   // player is declared the Donkey (loser), the remaining active player is declared Safe (winner),
@@ -820,9 +848,9 @@ export function removePlayerAndRedistribute(
     let nextLeaderId: string;
     let isFirstTurnOfGame = state.isFirstTurnOfGame;
     if (state.isFirstTurnOfGame) {
-      const newAceHolder = updatedPlayers.find(
-        (p) => isPlayerActive(p) && p.hand.some((c) => c.id === ACE_OF_SPADES_ID)
-      );
+      const newAceHolder =
+        updatedPlayers.find((p) => isPlayerActive(p) && p.hand.some((c) => c.id === ACE_OF_SPADES_ID)) ??
+        updatedPlayers.find((p) => isPlayerActive(p) && p.hand.some(isAceOfSpadesCard));
       nextLeaderId = newAceHolder ? newAceHolder.id : recipientIds[0];
       isFirstTurnOfGame = Boolean(newAceHolder);
     } else if (state.currentTurnPlayerId === playerId) {
@@ -996,7 +1024,7 @@ export function getCurrentHighestLedPlay(state: GameState): TrickPlay | null {
 
   const ledPlays = plays
     .filter((tp) => tp.card.suit === ledSuit)
-    .sort((a, b) => b.card.rank - a.card.rank);
+    .sort(compareLedPlaysHighestFirst);
 
   return ledPlays[0] ?? null;
 }
@@ -1026,7 +1054,7 @@ export function resolveRemainingBotMatch(
   }
 
   let current = initialState;
-  const MAX_STEPS = 2000;
+  const MAX_STEPS = initialState.players.length > 6 ? 15000 : 2500;
 
   for (let step = 0; step < MAX_STEPS; step++) {
     if (current.phase === 'finished') {

@@ -989,7 +989,7 @@ export class ProfileStore {
       let finishOrder: number | null = p.finishOrder;
 
       if (isFinalTwoForfeit && p.id === gs.donkeyPlayerId) {
-        // Consistent final-two-player exit rule (2P–6P): exiting as one of the final 2 active players counts as a Donkey forfeit loss
+        // Consistent final-two-player exit rule (2P–12P): exiting as one of the final 2 active players counts as a Donkey forfeit loss
         status = 'exited_forfeit';
         finishOrder = null;
         isWin = 0;
@@ -1087,10 +1087,10 @@ export class ProfileStore {
     if (!UUID_OR_ID_REGEX.test(input.matchId)) {
       return { ok: false, error: 'Invalid match ID.' };
     }
-    if (!Number.isInteger(input.playerCount) || input.playerCount < 2 || input.playerCount > 6) {
+    if (!Number.isInteger(input.playerCount) || input.playerCount < 2 || input.playerCount > 12) {
       return { ok: false, error: 'Invalid player count.' };
     }
-    if (!Number.isInteger(input.tricksPlayed) || input.tricksPlayed < 0 || input.tricksPlayed > 500) {
+    if (!Number.isInteger(input.tricksPlayed) || input.tricksPlayed < 0 || input.tricksPlayed > 2000) {
       return { ok: false, error: 'Invalid trick count.' };
     }
 
@@ -1120,7 +1120,7 @@ export class ProfileStore {
       isLoss = 0;
     }
 
-    const sanitizedStandings: MatchStandingEntry[] = input.standings.slice(0, 6).map((s) => ({
+    const sanitizedStandings: MatchStandingEntry[] = input.standings.slice(0, 12).map((s) => ({
       seatPlayerId: String(s.seatPlayerId ?? '').slice(0, 64),
       name: sanitizeNickname(s.name, 'Player'),
       type: s.type === 'bot' ? 'bot' : 'human',

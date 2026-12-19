@@ -43,15 +43,21 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
     assert.equal(onePlusLandscape.isCompactLandscape, true);
     assert.equal(onePlusLandscape.dockedChatWidthPx, 232);
 
-    // Tablet portrait (768x1024) & Desktop (1440x900) -> dedicated right-docked chat
+    // Tablet portrait (768x1024), Laptop (1024x768) & Desktop (1440x900) -> ~25% right-docked chat
     const tabletPortrait = computeViewportOrientationState(768, 1024, 1024);
     assert.equal(tabletPortrait.chatDockMode, 'right');
     assert.equal(tabletPortrait.isCompactLandscape, false);
+    assert.equal(tabletPortrait.dockedChatWidthPx, 192);
+
+    const laptop = computeViewportOrientationState(1024, 640, 640);
+    assert.equal(laptop.isDesktop, true);
+    assert.equal(laptop.chatDockMode, 'right');
+    assert.equal(laptop.dockedChatWidthPx, 256);
 
     const desktop = computeViewportOrientationState(1440, 900, 900);
     assert.equal(desktop.isDesktop, true);
     assert.equal(desktop.chatDockMode, 'right');
-    assert.equal(desktop.dockedChatWidthPx, 332);
+    assert.equal(desktop.dockedChatWidthPx, 360);
   });
 
   it('keeps 2–6 player card table geometry free of horizontal overflow in mobile landscape (with and without docked chat)', () => {
@@ -383,17 +389,42 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
     assert.ok(tableSrc.includes('<ChatSpeechBubble'));
     assert.ok(tableSrc.includes('sideOfSeat={opponents.length === 1}'));
 
-    // 2. Quick replies & emojis accessible without opening the keyboard (no focus() hijack; landscape emoji popover never clipped)
-    assert.ok(chatSrc.includes('data-testid="room-chat-quick-bar-collapsed"'));
-    assert.ok(chatSrc.includes('data-testid="collapsed-chat-emoji-btn"'));
-    assert.ok(chatSrc.includes('data-testid="collapsed-chat-emoji-tray"'));
+    // 2. Consolidated bottom emoji next to Chat (no duplicate header smiley; no permanently visible quick replies on gameplay screen; quick replies retained in expanded chat)
+    const voiceSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/VoiceChatControls.tsx'),
+      'utf8'
+    );
+    const headerSlice = tableSrc.slice(
+      tableSrc.indexOf('<header'),
+      tableSrc.indexOf('</header>')
+    );
+    assert.equal(headerSlice.includes('<TableEmojiPickerButton'), false, 'Duplicate header smiley must be removed');
+    assert.equal(headerSlice.includes('<RoomChatToggleButton'), false, 'Chat toggle moves to bottom next to consolidated smiley');
+    assert.ok(headerSlice.includes('<VoiceChatControls'));
+
+    assert.equal(chatSrc.includes('room-chat-quick-bar-collapsed'), false, 'Permanently visible quick replies bar must be removed');
+    assert.equal(chatSrc.includes('collapsed-chat-emoji-btn'), false, 'Duplicate collapsed emoji button must be consolidated');
+    assert.equal(chatSrc.includes('collapsed-chat-emoji-tray'), false);
+    assert.equal(chatSrc.includes('collapsedLeadingControl'), false, 'Smiley icon must not render inside RoomChatPanel or its header');
+    assert.ok(chatSrc.includes('data-testid="room-chat-quick-replies"'), 'Predefined quick replies must remain inside expanded chat');
     assert.equal(
       chatSrc.includes('inputRef.current?.focus()'),
       false,
       'Tapping emojis must not force the software keyboard open'
     );
-    assert.ok(tableSrc.includes('sm:overflow-visible'));
-    assert.ok(emojiBarSrc.includes('fixed right-2 top-12 sm:absolute sm:right-0 sm:top-11'));
+    assert.ok(tableSrc.includes('data-testid="bottom-comm-controls"'));
+    assert.ok(emojiBarSrc.includes("position: 'fixed'"));
+    assert.ok(emojiBarSrc.includes('computeEmojiPopoverCoords'));
+    assert.ok(emojiBarSrc.includes('data-testid="table-emoji-recipients"'));
+
+    // Single Mic ON/OFF toggle with no separate voice chat window and private-room restriction preserved
+    assert.ok(voiceSrc.includes('data-testid="voice-mic-toggle"'));
+    assert.equal(voiceSrc.includes('voice-chat-popover'), false, 'Separate voice chat window must be removed');
+    assert.equal(voiceSrc.includes('Headphones'), false, 'Headphone icon must be replaced with mic toggle');
+    assert.equal(voiceSrc.includes('HeadphoneOff'), false);
+    assert.ok(voiceSrc.includes('onJoinVoice'));
+    assert.ok(voiceSrc.includes('onLeaveVoice'));
+    assert.ok(appSrc.includes("onlineRoom.visibility === 'private'"));
 
     // 3. Minimal typing mode above keyboard + autofill suppression + auto-dismiss on confirmed send + easy dismissal
     assert.ok(chatSrc.includes('data-typing-mode={isTypingMode'));
@@ -408,6 +439,51 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
     assert.ok(tableSrc.includes('bottomChatTyping: effectiveChatTyping'));
     assert.ok(tableSrc.includes('centerFeltRef.current?.scrollIntoView'));
     assert.ok(cssSrc.includes('[data-testid="room-chat-panel"][data-dock-mode="right"][data-typing-mode="true"]'));
+
+    // 4. Consolidated single smiley: NO emoji button/picker inside chat composer or header
+    assert.equal(chatSrc.includes('room-chat-emoji-toggle-btn'), false, 'Chat composer must not contain a duplicate smiley icon');
+    assert.equal(chatSrc.includes('room-chat-emoji-picker'), false, 'Chat composer must not contain a duplicate emoji picker');
+    assert.equal(chatSrc.includes('TableEmojiPickerButton'), false, 'Chat panel must never render a smiley icon');
+
+    // 5. 12P balanced 6+5 opponents, 6+6 played cards, and non-obscuring Row 1 detached callouts
+    assert.ok(tableSrc.includes('data-testid="opponents-row-1"'));
+    assert.ok(tableSrc.includes('data-testid="opponents-row-2"'));
+    assert.ok(tableSrc.includes('data-testid="played-cards-row-1"'));
+    assert.ok(tableSrc.includes('data-testid="played-cards-row-2"'));
+    assert.ok(tableSrc.includes('data-testid="row1-felt-callout-left"'));
+    assert.ok(tableSrc.includes('data-testid="row1-felt-callout-right"'));
+    assert.ok(tableSrc.includes('detachedInFelt'));
+    assert.ok(tableSrc.includes('mobileLayout.isExpandedTable ? null'));
+
+    // 6. Measured container sizing, Legacy white player names, compactPortrait lift clearance, and preview removal
+    assert.ok(tableSrc.includes('new ResizeObserver(updateMeasurement)'));
+    assert.ok(tableSrc.includes('data-measured-table-width={measuredMainWidth}'));
+    assert.equal(tableSrc.includes('fillContainer'), false);
+    assert.ok(tableSrc.includes('table-seat-player-name'));
+    assert.ok(
+      cssSrc.includes('[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .table-seat-player-name')
+    );
+    assert.ok(
+      cssSrc.includes('[data-theme="legacy"] [data-testid="local-player-footer"] .table-seat-player-name')
+    );
+    const playingCardSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/PlayingCard.tsx'),
+      'utf8'
+    );
+    const handTraySrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/PlayerHandTray.tsx'),
+      'utf8'
+    );
+    assert.ok(playingCardSrc.includes('compactPortrait = false'));
+    assert.ok(handTraySrc.includes("'pt-2.5 pb-0.5'"));
+
+    const welcomeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/WelcomeScreen.tsx'), 'utf8');
+    assert.equal(appSrc.includes('MultiplayerPreviewScreen'), false);
+    assert.equal(appSrc.includes('preview12PlayerMock'), false);
+    assert.equal(appSrc.includes('preview-12p'), false);
+    assert.ok(appSrc.includes("useState<AppScreen>('welcome')"));
+    assert.equal(welcomeSrc.includes('menu-preview-12p-button'), false);
+    assert.equal(welcomeSrc.includes('onOpenExpandedPreview'), false);
   });
 });
 

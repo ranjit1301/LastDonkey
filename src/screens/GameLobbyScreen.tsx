@@ -139,7 +139,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   const roomCode = onlineRoom ? onlineRoom.roomCode : localConfig?.roomCode ?? 'LOCAL1';
   const tableName = onlineRoom ? onlineRoom.tableName : localConfig?.tableName ?? 'Practice Lobby';
   const seatsCount = onlineRoom ? onlineRoom.seats.length : localConfig?.players.length ?? 0;
-  const dealingCounts = getDealingCounts(Math.max(2, Math.min(6, seatsCount)));
+  const dealingCounts = getDealingCounts(Math.max(2, Math.min(12, seatsCount)));
 
   const isHumanHost = onlineRoom
     ? !onlineRoom.aiHostActive && onlineRoom.hostPlayerId === onlineRoom.yourPlayerId
@@ -173,7 +173,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
   };
 
   const addLocalSeat = () => {
-    if (!localConfig || !onUpdateLocalConfig || localConfig.players.length >= 6) return;
+    if (!localConfig || !onUpdateLocalConfig || localConfig.players.length >= 12) return;
     onUpdateLocalConfig(addLocalLobbySeat(localConfig));
   };
 
@@ -222,7 +222,9 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
 
   const emptySlotsCount = isOnline
     ? Math.max(0, capacity - seatsCount)
-    : Math.max(0, 6 - seatsCount);
+    : seatsCount < 12
+      ? 1
+      : 0;
 
   const lobbyHeading = isOnline
     ? onlineRoom?.visibility === 'public'
@@ -331,7 +333,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   <Globe className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80]" />
                 )}
                 {onlineRoom.visibility === 'private' ? 'Private Room' : 'Public Room'} · Fixed{' '}
-                {onlineRoom.capacity} Players ·{' '}
+                {onlineRoom.capacity} Players · {onlineRoom.capacity <= 6 ? '1 Deck' : '2 Decks'} ·{' '}
                 {DIFFICULTY_META[onlineRoom.difficulty ?? 'easy'].shortTag}
               </span>
 
@@ -574,13 +576,13 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
         )}
 
         {/* Section Heading: Players · X/Y */}
-        <div className="flex items-baseline justify-between gap-2 px-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <h2 className="font-display text-xl font-bold text-[#1B4930] dark:text-[#F4F7FC] tabular-nums">
-            Players · {seatsCount}/{isOnline ? capacity : 6}
+            Players · {seatsCount}/{isOnline ? capacity : 12}
           </h2>
           {seatsCount >= 2 && (
             <span className="text-xs font-mono font-semibold text-[#645748] dark:text-[#9AA8BE] tabular-nums">
-              Deal: {dealingCounts.join(', ')}
+              {seatsCount <= 6 ? '1 Deck' : '2 Decks'} · Deal: {dealingCounts.join(', ')}
             </span>
           )}
         </div>
@@ -729,7 +731,11 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
           })()}
 
         {/* Tactile Seat Cards Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+        <div
+          className={`grid grid-cols-2 sm:grid-cols-3 gap-3.5 ${
+            seatsCount > 6 || capacity > 6 ? 'md:grid-cols-4' : ''
+          }`}
+        >
           {onlineRoom
             ? onlineRoom.seats.map((seat) => {
                 const isYou = seat.playerId === onlineRoom.yourPlayerId;
@@ -947,7 +953,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       <PlayerAvatar
                         name={player.name}
                         type={player.type}
-                        avatarColor={player.avatarColor ?? AVATAR_COLORS[index % 6]}
+                        avatarColor={player.avatarColor ?? AVATAR_COLORS[index % AVATAR_COLORS.length]}
                         avatarId={player.avatarId ?? player.botAvatarId}
                         botAvatarId={player.botAvatarId}
                         playerId={player.id}

@@ -7,7 +7,7 @@ export const OG_LOGO_HEIGHT = 512;
 
 export const DEFAULT_PAGE_TITLE = 'Last Donkey — Rang Vapas Card Game';
 export const DEFAULT_PAGE_DESCRIPTION =
-  'Play Last Donkey (Rang Vapas) — the classic Indian 2 to 6 player trick-taking shedding card game. Clear your hand and avoid becoming the Donkey.';
+  'Play Last Donkey (Rang Vapas) — the classic Indian 2 to 12 player trick-taking shedding card game. Clear your hand and avoid becoming the Donkey.';
 
 const ROOM_CODE_RE = /^[A-Z0-9]{4,10}$/;
 const INVITE_PATH_RE = /^\/invite\/([A-Za-z0-9]{4,10})\/?$/;

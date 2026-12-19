@@ -1,8 +1,13 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Palette, RotateCcw } from 'lucide-react';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import { ThemePreviewArtwork } from '../components/ThemeSelectorModal';
+import {
+  formatAppVersionLabel,
+  resolveAppVersionInfo,
+  type ResolvedAppVersionInfo,
+} from '../lib/appVersion';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -29,6 +34,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onBack,
   backLabel = 'Back',
 }) => {
+  const [versionInfo, setVersionInfo] = useState<ResolvedAppVersionInfo | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void resolveAppVersionInfo().then((resolved) => {
+      if (!cancelled) {
+        setVersionInfo(resolved);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const versionLabel = versionInfo ? formatAppVersionLabel(versionInfo) : null;
+
   const patch = (partial: Partial<AppSettings>) => {
     onUpdate({ ...settings, ...partial });
   };
@@ -430,6 +451,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             Reset to Defaults
           </button>
         </div>
+
+        {versionInfo && versionLabel && (
+          <footer
+            data-testid="settings-app-version"
+            data-version-platform={versionInfo.platform}
+            className="pt-1 pb-1 text-center text-[11px] font-medium tracking-wide text-[#6E6050]/85 dark:text-[#8A97AD]/85 select-text tabular-nums"
+          >
+            {versionLabel}
+          </footer>
+        )}
       </main>
     </div>
   );

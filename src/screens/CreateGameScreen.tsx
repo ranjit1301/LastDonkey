@@ -38,7 +38,7 @@ interface CreateGameScreenProps {
   onCreateLocalLobby: (config: LocalLobbyConfig) => void;
 }
 
-const PLAYER_COUNTS = [2, 3, 4, 5, 6] as const;
+const PLAYER_COUNTS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   initialMode,
@@ -124,9 +124,9 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const pageSubtitle =
     createMode === 'online'
       ? isPublicRoom
-        ? 'Listed in Public Rooms so players can join open seats (2–6 players)'
-        : 'Private invite-only room · share by 6-character code or link (2–6 players)'
-      : 'Choose room size (2–6 players), difficulty and table settings';
+        ? 'Listed in Public Rooms so players can join open seats (2–12 players)'
+        : 'Private invite-only room · share by 6-character code or link (2–12 players)'
+      : 'Choose room size (2–12 players), difficulty and table settings';
 
   return (
     <div
@@ -293,16 +293,18 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               </div>
             </div>
 
-            {/* Room Capacity (Fixed 2-6 Players) */}
+            {/* Room Capacity (Unified 2-12 Players with auto 1/2 decks) */}
             <div>
-              <div className="flex items-baseline justify-between gap-2 mb-2.5">
-                <span className="text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9]">Room Capacity</span>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
+                <span className="text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9]">
+                  Room Capacity · {capacity <= 6 ? '1 Deck (52 cards)' : '2 Decks (104 cards)'}
+                </span>
                 <span className="text-xs font-mono text-[#1E6B42] dark:text-[#4ADE80] font-bold tabular-nums">
                   Deal: {dealingCounts.join(' · ')} cards
                 </span>
               </div>
 
-              <div role="group" aria-label="Room capacity" className="grid grid-cols-5 gap-2">
+              <div role="group" aria-label="Room capacity" className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                 {PLAYER_COUNTS.map((count) => {
                   const active = capacity === count;
                   return (
@@ -311,7 +313,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                       type="button"
                       aria-pressed={active}
                       onClick={() => setCapacity(count)}
-                      className={`min-h-[50px] px-1.5 rounded-2xl font-display font-bold text-sm sm:text-base tabular-nums transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${
+                      className={`min-h-[46px] px-1.5 rounded-2xl font-display font-bold text-sm sm:text-base tabular-nums transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${
                         active
                           ? 'skeuo-option-selected'
                           : 'skeuo-btn-ivory text-[#2D251C] dark:text-[#E6EEF9]'
@@ -324,8 +326,10 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                 })}
               </div>
               <p className="mt-2 text-xs text-[#6E6051] dark:text-[#9AA8BE]">
-                Fixed room size: game starts once all {capacity} seats are filled. Extra cards
-                always go to the first seats clockwise.
+                {capacity <= 6
+                  ? `Fixed ${capacity}-seat room using 1 standard 52-card deck.`
+                  : `Fixed ${capacity}-seat room automatically using 2 shuffled 52-card decks (104 cards).`}{' '}
+                Extra cards always go to the first seats clockwise.
               </p>
             </div>
 

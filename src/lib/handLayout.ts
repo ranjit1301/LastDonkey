@@ -2,7 +2,7 @@ import { SUITS, type Card, type Suit } from '../engine/index.ts';
 
 export type HandCardSize = 'lg' | 'compact' | 'sm';
 
-export type HandDensityTier = 'comfort' | 'medium' | 'compact' | 'dense';
+export type HandDensityTier = 'comfort' | 'medium' | 'compact' | 'dense' | 'ultra-dense';
 
 export interface HandLayoutSpec {
   tier: HandDensityTier;
@@ -28,11 +28,11 @@ export interface SuitJumpGroup {
 }
 
 /**
- * Progressive hand layout tiers tuned for 1–51 cards across mobile and desktop.
+ * Progressive hand layout tiers tuned for 1–103 cards across mobile and desktop.
  * - Keeps 1–18 cards full 'lg' size (never universally shrinks normal hands).
- * - Steps down smoothly for 2-player 26-card opening hands ('compact') and
- *   extreme 29–51 card hands ('sm'), always preserving >= 38px exposed card width
- *   so rank/suit indices and tap/click targets remain accurate.
+ * - Steps down smoothly for 2-player 26-card opening hands ('compact'),
+ *   29–51 card hands ('dense'), and 52–103 two-deck stress hands ('ultra-dense'),
+ *   always keeping rank & suit indices completely uncovered and clickable.
  */
 export function getHandLayoutSpec(handSize: number): HandLayoutSpec {
   if (handSize <= 10) {
@@ -71,13 +71,25 @@ export function getHandLayoutSpec(handSize: number): HandLayoutSpec {
     };
   }
 
+  if (handSize <= 51) {
+    return {
+      tier: 'dense',
+      cardSize: 'sm',
+      overlapClass: '-space-x-[18px] sm:-space-x-[26px]',
+      cardWidthPx: { mobile: 56, desktop: 64 },
+      overlapPx: { mobile: 18, desktop: 26 },
+      exposedWidthPx: { mobile: 38, desktop: 38 },
+      showSuitJumpBar: true,
+    };
+  }
+
   return {
-    tier: 'dense',
+    tier: 'ultra-dense',
     cardSize: 'sm',
-    overlapClass: '-space-x-[18px] sm:-space-x-[26px]',
+    overlapClass: '-space-x-[26px] sm:-space-x-[32px]',
     cardWidthPx: { mobile: 56, desktop: 64 },
-    overlapPx: { mobile: 18, desktop: 26 },
-    exposedWidthPx: { mobile: 38, desktop: 38 },
+    overlapPx: { mobile: 26, desktop: 32 },
+    exposedWidthPx: { mobile: 30, desktop: 32 },
     showSuitJumpBar: true,
   };
 }

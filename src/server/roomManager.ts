@@ -54,7 +54,20 @@ import type {
   VoiceSignalPayload,
 } from './roomTypes.ts';
 
-const AVATAR_COLORS = ['#E59A00', '#2E6340', '#D95732', '#3A6B8A', '#8B5E83', '#B57435'];
+const AVATAR_COLORS = [
+  '#E59A00',
+  '#2E6340',
+  '#D95732',
+  '#3A6B8A',
+  '#8B5E83',
+  '#B57435',
+  '#0D9488',
+  '#7C3AED',
+  '#DB2777',
+  '#4F46E5',
+  '#65A30D',
+  '#0284C7',
+];
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -347,7 +360,7 @@ export class RoomManager {
     if (hasBots) {
       return {
         isRankedEligible: false,
-        rankedPlayerCount: seats.length >= 2 && seats.length <= 6 ? seats.length : null,
+        rankedPlayerCount: seats.length >= 2 && seats.length <= 12 ? seats.length : null,
         registeredPlayerCount,
         hasBots,
         reason: 'Unranked — bot-filled seats are not eligible for ranked play.',
@@ -686,8 +699,8 @@ export class RoomManager {
   }):
     | { ok: true; room: InternalRoom; playerId: string; sessionToken: string }
     | { ok: false; error: string } {
-    if (!Number.isInteger(params.capacity) || params.capacity < 2 || params.capacity > 6) {
-      return { ok: false, error: 'Room capacity must be between 2 and 6 players.' };
+    if (!Number.isInteger(params.capacity) || params.capacity < 2 || params.capacity > 12) {
+      return { ok: false, error: 'Room capacity must be between 2 and 12 players.' };
     }
 
     // Validate turnTimerSeconds authoritatively on room creation
@@ -1728,7 +1741,7 @@ export class RoomManager {
   }
 
   /**
-   * Host-only explicit room capacity change (2–6 players).
+   * Host-only explicit room capacity change (2–12 players).
    * Room capacity is NEVER reduced automatically; only the host may explicitly update it.
    */
   public updateRoomCapacity(
@@ -1746,8 +1759,8 @@ export class RoomManager {
     if (!this.isConnectedHost(room, requesterId)) {
       return { ok: false, error: 'Only the host can change the room player count.' };
     }
-    if (!Number.isInteger(newCapacity) || newCapacity < 2 || newCapacity > 6) {
-      return { ok: false, error: 'Room capacity must be between 2 and 6 players.' };
+    if (!Number.isInteger(newCapacity) || newCapacity < 2 || newCapacity > 12) {
+      return { ok: false, error: 'Room capacity must be between 2 and 12 players.' };
     }
     if (newCapacity < room.seats.length) {
       return {
@@ -2159,7 +2172,7 @@ export class RoomManager {
       room.matchIsRanked = false;
       room.matchRankedPlayerCount = startingSeatCount;
       room.matchRankedReason = 'Unranked — public match started with bot-filled seats.';
-    } else if (verifiedCountAtStart < 2 || startingSeatCount < 2 || startingSeatCount > 6) {
+    } else if (verifiedCountAtStart < 2 || startingSeatCount < 2 || startingSeatCount > 12) {
       room.matchIsRanked = false;
       room.matchRankedPlayerCount = startingSeatCount;
       room.matchRankedReason =

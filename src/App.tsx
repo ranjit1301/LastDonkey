@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { Clock, Home, Layers, Loader2, RefreshCw } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import {
@@ -212,7 +213,8 @@ export default function App() {
         }
       }
     };
-    const onAndroidBackButton = (event: Event) => {
+    let handledCapacitorBackAt = 0;
+    const handleSecondaryScreenBack = (): boolean => {
       if (
         screenRef.current === 'public-rooms' ||
         screenRef.current === 'create' ||
@@ -222,13 +224,47 @@ export default function App() {
         screenRef.current === 'rules' ||
         screenRef.current === 'tutorial'
       ) {
-        event.preventDefault();
         setScreen('welcome');
+        return true;
+      }
+      return false;
+    };
+    const onAndroidBackButton = (event: Event) => {
+      if (Date.now() - handledCapacitorBackAt < 100) {
+        return;
+      }
+      if (handleSecondaryScreenBack()) {
+        event.preventDefault();
       }
     };
+    let backListenerHandle: { remove: () => Promise<void> } | null = null;
+    let unmounted = false;
+    if (isCapacitorAndroidRuntime()) {
+      void CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+        handledCapacitorBackAt = Date.now();
+        if (handleSecondaryScreenBack()) {
+          return;
+        }
+        if (canGoBack) {
+          window.history.back();
+        }
+      })
+        .then((handle) => {
+          if (unmounted) {
+            void handle.remove();
+          } else {
+            backListenerHandle = handle;
+          }
+        })
+        .catch(() => {
+          // Fallback cleanly to document backbutton event when plugin is absent
+        });
+    }
     window.addEventListener('popstate', onPopState);
     document.addEventListener('backbutton', onAndroidBackButton);
     return () => {
+      unmounted = true;
+      void backListenerHandle?.remove();
       window.removeEventListener('popstate', onPopState);
       document.removeEventListener('backbutton', onAndroidBackButton);
     };
@@ -2649,7 +2685,9 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      {screen !== 'welcome' && <GlobalThemeBackdrop showClassicFrame={screen !== 'table'} />}
+      {screen !== 'welcome' && (
+        <GlobalThemeBackdrop showClassicFrame={screen !== 'table'} />
+      )}
       {renderCurrentScreen()}
       {globalOverlays}
       {showStartupSplash && (

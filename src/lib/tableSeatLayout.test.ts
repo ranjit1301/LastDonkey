@@ -472,5 +472,209 @@ describe('Flat Mobile Card-Table Shared Viewport Layout (2P–6P)', () => {
   });
 });
 
+describe('Expanded Multiplayer Card-Table Adaptive Layout (7P–12P)', () => {
+  it('uses balanced 2-row grids (3–6 columns) with wrapped played cards and micro sizing for 7–12 players while preserving 2–6P', () => {
+    const expectedCols: Record<number, number> = {
+      7: 3, // 6 opponents -> 3x2
+      8: 4, // 7 opponents -> 4+3
+      9: 4, // 8 opponents -> 4x2
+      10: 5, // 9 opponents -> 5+4
+      11: 5, // 10 opponents -> 5x2
+      12: 6, // 11 opponents -> 6+5
+    };
+
+    for (const totalPlayers of [7, 8, 9, 10, 11, 12]) {
+      const portrait = computeMobileTableLayout({
+        viewportWidth: 390,
+        viewportHeight: 844,
+        totalPlayers,
+        playedCardsCount: totalPlayers,
+        handSize: 15,
+        bottomChatCollapsed: true,
+      });
+      assert.equal(portrait.isExpandedTable, true);
+      assert.equal(portrait.opponentGridCols, expectedCols[totalPlayers]);
+      assert.equal(portrait.playedCardsWrap, true);
+      assert.equal(portrait.isMicroPlayedCards, true);
+      assert.match(portrait.opponentContainerClass, new RegExp(`\\bgrid-cols-${expectedCols[totalPlayers]}\\b`));
+
+      const landscape = computeMobileTableLayout({
+        viewportWidth: 794,
+        viewportHeight: 361,
+        totalPlayers,
+        playedCardsCount: totalPlayers,
+        handSize: 15,
+      });
+      assert.equal(landscape.isExpandedTable, true);
+      assert.equal(landscape.isCompactLandscape, true);
+      assert.equal(landscape.opponentGridCols, expectedCols[totalPlayers]);
+      assert.equal(landscape.playedCardsWrap, true);
+      assert.equal(landscape.isMicroPlayedCards, true);
+
+      const desktop = computeMobileTableLayout({
+        viewportWidth: 1280,
+        viewportHeight: 800,
+        totalPlayers,
+        playedCardsCount: totalPlayers,
+        handSize: 15,
+      });
+      assert.equal(desktop.isExpandedTable, true);
+      assert.equal(desktop.isMobile, false);
+      assert.equal(desktop.opponentGridCols, expectedCols[totalPlayers]);
+      assert.equal(desktop.playedCardsWrap, true);
+    }
+
+    // Double-check 6P stays single-row and non-expanded
+    const sixP = computeMobileTableLayout({
+      viewportWidth: 390,
+      viewportHeight: 844,
+      totalPlayers: 6,
+      playedCardsCount: 6,
+      handSize: 9,
+    });
+    assert.equal(sixP.isExpandedTable, false);
+    assert.equal(sixP.playedCardsWrap, false);
+    assert.equal(sixP.opponentGridCols, 5);
+  });
+
+  it('fits 7P–12P with 15–103 card stress hands and up to 12 played cards in Portrait, Compact Landscape, and Desktop without horizontal overflow', () => {
+    const portraitViewports = [
+      { name: '360×640', width: 360, height: 640 },
+      { name: '375×667', width: 375, height: 667 },
+      { name: '390×844', width: 390, height: 844 },
+      { name: '430×932', width: 430, height: 932 },
+    ];
+
+    for (const vp of portraitViewports) {
+      for (const totalPlayers of [7, 8, 9, 10, 11, 12]) {
+        for (const handSize of [15, 30, 50, 103]) {
+          for (const chatState of [
+            { label: 'chat collapsed', bottomChatCollapsed: true, bottomChatOpen: false },
+            { label: 'chat expanded', bottomChatCollapsed: false, bottomChatOpen: true },
+          ]) {
+            const budget = estimateFlatMobileViewportBudget({
+              viewportWidth: vp.width,
+              viewportHeight: vp.height,
+              totalPlayers,
+              playedCardsCount: totalPlayers,
+              handSize,
+              bottomChatCollapsed: chatState.bottomChatCollapsed,
+              bottomChatOpen: chatState.bottomChatOpen,
+            });
+            assert.equal(
+              budget.hasHorizontalOverflow,
+              false,
+              `7-12P portrait overflow (${chatState.label}, hand=${handSize}) at ${vp.name} (${totalPlayers}P): seat=${budget.opponentSeatWidthPx}, played=${budget.playedCardsRowWidthPx}`
+            );
+            assert.equal(
+              budget.fitsWithoutVerticalScroll,
+              true,
+              `7-12P portrait exceeded height (${chatState.label}, hand=${handSize}) at ${vp.name} (${totalPlayers}P): ${budget.estimatedTotalHeightPx}px > ${vp.height}px`
+            );
+            assert.equal(
+              budget.allowsFallbackScroll,
+              false,
+              `7-12P portrait unexpectedly enabled fallback scroll (${chatState.label}, hand=${handSize}) at ${vp.name} (${totalPlayers}P)`
+            );
+          }
+        }
+      }
+    }
+
+    const landscapeViewports = [
+      { name: '640×360 (chat closed)', width: 640, height: 360 },
+      { name: '794×361 (chat open)', width: 794 - 199, height: 361 },
+      { name: '844×390 (chat open)', width: 844 - 211, height: 390 },
+      { name: '927×421 (chat open)', width: 927 - 232, height: 421 },
+    ];
+
+    for (const vp of landscapeViewports) {
+      for (const totalPlayers of [7, 8, 9, 10, 11, 12]) {
+        for (const handSize of [15, 75, 103]) {
+          const budget = estimateFlatMobileViewportBudget({
+            viewportWidth: vp.width,
+            viewportHeight: vp.height,
+            totalPlayers,
+            playedCardsCount: totalPlayers,
+            handSize,
+          });
+          assert.equal(
+            budget.hasHorizontalOverflow,
+            false,
+            `7-12P landscape overflow (hand=${handSize}) at ${vp.name} (${totalPlayers}P): seat=${budget.opponentSeatWidthPx}, played=${budget.playedCardsRowWidthPx}`
+          );
+          assert.equal(
+            budget.fitsWithoutVerticalScroll,
+            true,
+            `7-12P landscape exceeded height (hand=${handSize}) at ${vp.name} (${totalPlayers}P): ${budget.estimatedTotalHeightPx}px > ${vp.height}px`
+          );
+        }
+      }
+    }
+
+    // Desktop & Laptop with ~25% right chat open (and Easy sidebar 288px) plus Medium suit counts across 7–12P
+    for (const desktopVp of [
+      { name: 'Laptop 1024×640 (Medium + 25% Chat)', width: 1024 - 256, height: 640, hasMediumAssist: true },
+      { name: 'Desktop 1024×768 (Easy + 25% Chat)', width: 1024 - 256 - 288, height: 768, hasMediumAssist: false },
+      { name: 'Desktop 1280×720 (Medium + 25% Chat)', width: 1280 - 320, height: 720, hasMediumAssist: true },
+      { name: 'Desktop 1280×800 (Easy + 25% Chat)', width: 1280 - 320 - 288, height: 800, hasMediumAssist: false },
+      { name: 'Desktop 1440×900 (Easy + 25% Chat)', width: 1440 - 360 - 288, height: 900, hasMediumAssist: false },
+    ]) {
+      for (const totalPlayers of [7, 8, 9, 10, 11, 12]) {
+        const budget = estimateFlatMobileViewportBudget({
+          viewportWidth: desktopVp.width,
+          viewportHeight: desktopVp.height,
+          totalPlayers,
+          playedCardsCount: totalPlayers,
+          handSize: 103,
+          hasMediumAssist: desktopVp.hasMediumAssist,
+        });
+        assert.equal(
+          budget.hasHorizontalOverflow,
+          false,
+          `Desktop overflow at ${desktopVp.name} (${totalPlayers}P): seat=${budget.opponentSeatWidthPx}, played=${budget.playedCardsRowWidthPx}`
+        );
+        assert.equal(
+          budget.fitsWithoutVerticalScroll,
+          true,
+          `Desktop vertical overflow at ${desktopVp.name} (${totalPlayers}P): ${budget.estimatedTotalHeightPx} > ${desktopVp.height}`
+        );
+      }
+    }
+  });
+
+  it('aligns Row 1 and Row 2 opponent badges inward in 7–12P balanced grids so zero edge clipping occurs', () => {
+    // 12 players -> 11 opponents in 6-column 2-row grid (Row 1: 0..5, Row 2: 6..10)
+    assert.equal(getOpponentBadgeAlignment(0, 11, 6), 'left');
+    assert.equal(getOpponentBadgeAlignment(5, 11, 6), 'right');
+    assert.equal(getOpponentBadgeAlignment(6, 11, 6), 'left');
+    assert.equal(getOpponentBadgeAlignment(10, 11, 6), 'right');
+    assert.equal(getOpponentBadgeAlignment(8, 11, 6), 'center');
+
+    // Verify all seats across 7–12P fit within viewport bounds on mobile & desktop
+    for (const viewportWidth of [360, 390, 768, 1280]) {
+      for (const totalPlayers of [7, 8, 9, 10, 11, 12]) {
+        const opponentCount = totalPlayers - 1;
+        const gridCols = Math.ceil(opponentCount / 2);
+        for (let seatIndex = 0; seatIndex < opponentCount; seatIndex += 1) {
+          const bounds = estimateOpponentBadgeBounds({
+            viewportWidth,
+            opponentCount,
+            seatIndex,
+            badgeWidthPx: 64,
+            gridCols,
+          });
+          assert.equal(
+            bounds.withinViewport,
+            true,
+            `2-row badge clipped at ${viewportWidth}px (${totalPlayers}P, seat ${seatIndex}): left=${bounds.badgeLeftPx}, right=${bounds.badgeRightPx}`
+          );
+        }
+      }
+    }
+  });
+});
+
+
 
 

@@ -41,12 +41,67 @@ function computeFoxyAudioCacheVersion(rootDir: string): string {
   return hash.digest('hex').slice(0, 10);
 }
 
+function computeWebBuildVersion(rootDir: string): string {
+  const explicit = (process.env.VITE_WEB_BUILD_VERSION || '').trim();
+  if (explicit) {
+    return explicit;
+  }
+
+  const buildDate = new Date().toISOString().slice(0, 10).replace(/-/g, '.');
+  const commitSha = (process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || '').trim();
+  if (commitSha) {
+    return `${buildDate} (${commitSha.slice(0, 7)})`;
+  }
+
+  const hash = crypto.createHash('sha256');
+  hash.update('last-donkey-web:');
+  for (const relFile of ['package.json', 'index.html']) {
+    const absFile = path.resolve(rootDir, relFile);
+    if (fs.existsSync(absFile)) {
+      hash.update(relFile);
+      hash.update(':');
+      hash.update(fs.readFileSync(absFile));
+      hash.update('\n');
+    }
+  }
+  const srcDir = path.resolve(rootDir, 'src');
+  if (fs.existsSync(srcDir)) {
+    const walkSrc = (dir: string): string[] => {
+      const entries = fs.readdirSync(dir, {withFileTypes: true});
+      const files: string[] = [];
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...walkSrc(full));
+        } else if (
+          entry.isFile() &&
+          !/\.(test|spec)\.[jt]sx?$/.test(entry.name)
+        ) {
+          files.push(full);
+        }
+      }
+      return files;
+    };
+    for (const filePath of walkSrc(srcDir).sort()) {
+      const rel = path.relative(rootDir, filePath).split(path.sep).join('/');
+      hash.update(rel);
+      hash.update(':');
+      hash.update(fs.readFileSync(filePath));
+      hash.update('\n');
+    }
+  }
+  return `${buildDate} (${hash.digest('hex').slice(0, 7)})`;
+}
+
 export default defineConfig(() => {
   const hmrEnabled = process.env.DISABLE_HMR !== 'true';
   const foxyAudioVersion = computeFoxyAudioCacheVersion(import.meta.dirname);
+  const webBuildVersion = computeWebBuildVersion(import.meta.dirname);
   return {
     define: {
       __FOXY_AUDIO_VERSION__: JSON.stringify(foxyAudioVersion),
+      __WEB_BUILD_VERSION__: JSON.stringify(webBuildVersion),
     },
     plugins: [
       react(),

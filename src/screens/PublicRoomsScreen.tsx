@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Bot,
   Check,
+  ChevronDown,
   Clock,
   Globe,
   Plus,
@@ -183,34 +184,39 @@ export const PublicRoomsScreen: React.FC<PublicRoomsScreenProps> = ({
           {/* Compact Top Action & Filter Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <div
-                role="group"
-                aria-label="Filter public rooms by player count"
-                className="skeuo-segment-track p-1 rounded-xl inline-flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar max-w-full"
-              >
-                {(['all', 2, 3, 4, 5, 6] as const).map((cap) => {
-                  const active = capacityFilter === cap;
-                  return (
-                    <button
+              <div className="relative inline-flex items-center shrink-0">
+                <select
+                  aria-label="All Player Counts"
+                  data-testid="public-rooms-capacity-select"
+                  value={capacityFilter === 'all' ? 'all' : String(capacityFilter)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCapacityFilter(val === 'all' ? 'all' : Number(val));
+                  }}
+                  className="appearance-none min-h-[36px] pl-3 pr-8 py-1 rounded-xl skeuo-input text-xs font-bold text-[#2B2118] dark:text-[#F4F7FC] cursor-pointer"
+                >
+                  <option value="all" className="bg-[#FFFDF8] text-[#2B2118] dark:bg-[#182032] dark:text-[#F4F7FC]">
+                    All Player Counts
+                  </option>
+                  {[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((cap) => (
+                    <option
                       key={cap}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setCapacityFilter(cap)}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
-                        active
-                          ? 'skeuo-option-selected'
-                          : 'text-[#5C4D3E] dark:text-[#94A3B8] hover:text-[#2B2118] dark:hover:text-[#FFFFFF]'
-                      }`}
+                      value={String(cap)}
+                      className="bg-[#FFFDF8] text-[#2B2118] dark:bg-[#182032] dark:text-[#F4F7FC]"
                     >
-                      {active && <Check className="w-3 h-3 stroke-[3] shrink-0" aria-hidden="true" />}
-                      <span>{cap === 'all' ? 'All' : `${cap}P`}</span>
-                    </button>
-                  );
-                })}
+                      {cap} Players
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="w-3.5 h-3.5 text-[#5C4D3E] dark:text-[#94A3B8] pointer-events-none absolute right-2.5"
+                  aria-hidden="true"
+                />
               </div>
 
               <button
                 type="button"
+                data-testid="public-rooms-status-filter-btn"
                 onClick={() => setOpenOnlyFilter((prev) => !prev)}
                 aria-pressed={openOnlyFilter}
                 className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
@@ -411,6 +417,16 @@ export const PublicRoomsScreen: React.FC<PublicRoomsScreenProps> = ({
                           <span className="font-semibold">
                             {DIFFICULTY_META[room.difficulty ?? 'easy'].shortTag}
                           </span>
+                          {room.capacity >= 7 && (
+                            <>
+                              <span aria-hidden="true" className="text-[#B8AA95] dark:text-[#475569]">
+                                ·
+                              </span>
+                              <span className="font-semibold text-[#145A38] dark:text-[#4ADE80]">
+                                2 Decks
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
 

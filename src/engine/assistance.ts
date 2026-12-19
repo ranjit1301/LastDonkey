@@ -1,4 +1,5 @@
-import type { Card, DifficultyMode, GameState, Suit } from './types.ts';
+import { formatRank, getDeckCountForPlayerCount } from './deck.ts';
+import type { Card, DifficultyMode, GameState, Rank, Suit } from './types.ts';
 
 export interface DifficultyMetadata {
   id: DifficultyMode;
@@ -16,7 +17,7 @@ export const DIFFICULTY_META: Record<DifficultyMode, DifficultyMetadata> = {
     subtitle: 'Beginner',
     shortTag: 'Easy · Beginner',
     botSummary: 'Random legal bot play',
-    assistSummary: 'Permanent discarded-card tracker visible',
+    assistSummary: 'Full card tracker (discarded & remaining)',
   },
   medium: {
     id: 'medium',
@@ -24,7 +25,7 @@ export const DIFFICULTY_META: Record<DifficultyMode, DifficultyMetadata> = {
     subtitle: 'Strategic Learning',
     shortTag: 'Medium · Strategic',
     botSummary: 'Smart bots tracking public suits',
-    assistSummary: 'Exact remaining suit counts + occasional hints',
+    assistSummary: 'Suit & total counts + occasional hints',
   },
   hard: {
     id: 'hard',
@@ -37,9 +38,36 @@ export const DIFFICULTY_META: Record<DifficultyMode, DifficultyMetadata> = {
 };
 
 export const TRACKER_SUIT_ORDER: readonly Suit[] = ['spades', 'hearts', 'clubs', 'diamonds'];
+export const TRACKER_RANK_ORDER: readonly Rank[] = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
 
 export type DiscardedBySuit = Record<Suit, Card[]>;
 export type RemainingSuitCounts = Record<Suit, number>;
+
+export interface RankTrackerEntry {
+  rank: Rank;
+  label: string;
+  totalCopies: 1 | 2;
+  discardedCount: number;
+  remainingCount: number;
+  status: 'in_game' | 'partial' | 'discarded';
+}
+
+export interface SuitTrackerSummary {
+  suit: Suit;
+  total: number;
+  discardedCount: number;
+  remainingCount: number;
+  ranks: RankTrackerEntry[];
+}
+
+export interface PublicCardTrackerSummary {
+  deckCount: 1 | 2;
+  totalDeckCards: number;
+  perSuitTotal: number;
+  totalDiscarded: number;
+  totalRemaining: number;
+  suits: Record<Suit, SuitTrackerSummary>;
+}
 
 export function isDifficultyMode(value: unknown): value is DifficultyMode {
   return value === 'easy' || value === 'medium' || value === 'hard';
@@ -70,25 +98,136 @@ export function getDiscardedCardsBySuit(removedCards: readonly Card[]): Discarde
 }
 
 /**
- * Medium Mode helper:
- * Calculates exact remaining cards still in play for each suit using strictly
- * public information (13 cards per suit minus permanently discarded successful-trick cards).
- * Cards returned to a player's hand after a failed trick are NOT in removedCards,
- * so they remain accurately counted as still in play without revealing any card ranks.
+ * Public discarded card counts per suit using strictly public information
+ * (permanently discarded successful-trick cards only; CUT cards stay in play).
  */
-export function getPublicRemainingSuitCounts(removedCards: readonly Card[]): RemainingSuitCounts {
+export function getPublicDiscardedSuitCounts(
+  removedCards: readonly Card[],
+  deckCount: 1 | 2 = 1
+): RemainingSuitCounts {
+  const perSuitMax = 13 * deckCount;
   const counts: RemainingSuitCounts = {
-    spades: 13,
-    hearts: 13,
-    clubs: 13,
-    diamonds: 13,
+    spades: 0,
+    hearts: 0,
+    clubs: 0,
+    diamonds: 0,
   };
+  const seenIds = new Set<string>();
 
   for (const card of removedCards) {
-    counts[card.suit] = Math.max(0, counts[card.suit] - 1);
+    if (seenIds.has(card.id)) continue;
+    seenIds.add(card.id);
+    counts[card.suit] = Math.min(perSuitMax, counts[card.suit] + 1);
   }
 
   return counts;
+}
+
+/**
+ * Medium Mode helper:
+ * Calculates exact remaining cards still in play for each suit using strictly
+ * public information (13 cards per suit per deck minus permanently discarded successful-trick cards).
+ * Cards returned to a player's hand after a failed trick are NOT in removedCards,
+ * so they remain accurately counted as still in play without revealing any card ranks.
+ */
+export function getPublicRemainingSuitCounts(
+  removedCards: readonly Card[],
+  deckCount: 1 | 2 = 1
+): RemainingSuitCounts {
+  const perSuitStart = 13 * deckCount;
+  const discarded = getPublicDiscardedSuitCounts(removedCards, deckCount);
+  return {
+    spades: Math.max(0, perSuitStart - discarded.spades),
+    hearts: Math.max(0, perSuitStart - discarded.hearts),
+    clubs: Math.max(0, perSuitStart - discarded.clubs),
+    diamonds: Math.max(0, perSuitStart - discarded.diamonds),
+  };
+}
+
+/**
+ * Easy Mode full tracker summary:
+ * Computes per-suit and per-rank discarded/remaining quantities for 1-deck (52)
+ * and 2-deck (104) games strictly from public `removedCards` without inspecting any player hand.
+ */
+export function getPublicCardTrackerSummary(
+  removedCards: readonly Card[],
+  deckCount: 1 | 2 = 1
+): PublicCardTrackerSummary {
+  const perSuitTotal = 13 * deckCount;
+  const totalDeckCards = 52 * deckCount;
+
+  const discardedRankCounts: Record<Suit, Map<Rank, number>> = {
+    spades: new Map(),
+    hearts: new Map(),
+    clubs: new Map(),
+    diamonds: new Map(),
+  };
+
+  const seenIds = new Set<string>();
+  for (const card of removedCards) {
+    if (seenIds.has(card.id)) continue;
+    seenIds.add(card.id);
+    const suitMap = discardedRankCounts[card.suit];
+    const current = suitMap.get(card.rank) ?? 0;
+    suitMap.set(card.rank, Math.min(deckCount, current + 1));
+  }
+
+  const buildSuitSummary = (suit: Suit): SuitTrackerSummary => {
+    const suitMap = discardedRankCounts[suit];
+    let suitDiscarded = 0;
+    const ranks: RankTrackerEntry[] = TRACKER_RANK_ORDER.map((rank) => {
+      const discardedCount = suitMap.get(rank) ?? 0;
+      const remainingCount = Math.max(0, deckCount - discardedCount);
+      suitDiscarded += discardedCount;
+      const status: RankTrackerEntry['status'] =
+        remainingCount === 0
+          ? 'discarded'
+          : remainingCount < deckCount
+            ? 'partial'
+            : 'in_game';
+      return {
+        rank,
+        label: formatRank(rank),
+        totalCopies: deckCount,
+        discardedCount,
+        remainingCount,
+        status,
+      };
+    });
+
+    const discardedCount = Math.min(perSuitTotal, suitDiscarded);
+    const remainingCount = Math.max(0, perSuitTotal - discardedCount);
+
+    return {
+      suit,
+      total: perSuitTotal,
+      discardedCount,
+      remainingCount,
+      ranks,
+    };
+  };
+
+  const suits: Record<Suit, SuitTrackerSummary> = {
+    spades: buildSuitSummary('spades'),
+    hearts: buildSuitSummary('hearts'),
+    clubs: buildSuitSummary('clubs'),
+    diamonds: buildSuitSummary('diamonds'),
+  };
+
+  const totalDiscarded = TRACKER_SUIT_ORDER.reduce(
+    (sum, suit) => sum + suits[suit].discardedCount,
+    0
+  );
+  const totalRemaining = Math.max(0, totalDeckCards - totalDiscarded);
+
+  return {
+    deckCount,
+    totalDeckCards,
+    perSuitTotal,
+    totalDiscarded,
+    totalRemaining,
+    suits,
+  };
 }
 
 interface PublicHintStateView {
@@ -130,7 +269,8 @@ export function getMediumStrategicHint(
   const plays = state.currentTrick.plays;
   const expected = state.currentTrick.expectedPlayerIds;
   const activeCount = state.players.filter((p) => !p.finished && !p.removed).length;
-  const remainingCounts = getPublicRemainingSuitCounts(state.removedCards);
+  const deckCount = getDeckCountForPlayerCount(state.players.length);
+  const remainingCounts = getPublicRemainingSuitCounts(state.removedCards, deckCount);
   const lastOutcome =
     state.trickHistory.length > 0 ? state.trickHistory[state.trickHistory.length - 1] : null;
 

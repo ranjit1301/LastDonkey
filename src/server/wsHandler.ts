@@ -14,6 +14,7 @@ export interface SocketMeta {
   createdRoomTimestamps: number[];
   authAttemptTimestamps: number[];
   messageTimestamps: number[];
+  voiceSignalTimestamps: number[];
 }
 
 export interface MultiplayerRuntimeOptions {
@@ -26,7 +27,8 @@ export interface MultiplayerRuntimeOptions {
   maxMissedPongs?: number; // Default: 2 (~50s tolerance so temporary latency never disconnects players)
   maxRoomCreatesPerMinute?: number; // Default: 6 per socket
   maxAuthAttemptsPerMinute?: number; // Default: 20 join/reconnect attempts per minute per socket
-  maxMessagesPer10Seconds?: number; // Default: 80 non-ping messages per 10 seconds per socket
+  maxMessagesPer10Seconds?: number; // Default: 80 non-ping gameplay/chat messages per 10 seconds per socket
+  maxVoiceSignalsPer10Seconds?: number; // Default: 300 voice_signal relays per 10 seconds per socket (supports 12P WebRTC mesh)
 }
 
 export interface MultiplayerRuntime {
@@ -50,6 +52,7 @@ export function createMultiplayerRuntime(
   const maxRoomCreatesPerMinute = options.maxRoomCreatesPerMinute ?? 6;
   const maxAuthAttemptsPerMinute = options.maxAuthAttemptsPerMinute ?? 20;
   const maxMessagesPer10Seconds = options.maxMessagesPer10Seconds ?? 80;
+  const maxVoiceSignalsPer10Seconds = options.maxVoiceSignalsPer10Seconds ?? 300;
 
   const socketsByPlayer = new Map<string, SocketMeta>();
   const metaBySocket = new WeakMap<WebSocket, SocketMeta>();
@@ -329,6 +332,7 @@ export function createMultiplayerRuntime(
         createdRoomTimestamps: [],
         authAttemptTimestamps: [],
         messageTimestamps: [],
+        voiceSignalTimestamps: [],
       };
       metaBySocket.set(ws, meta);
 
@@ -371,8 +375,21 @@ export function createMultiplayerRuntime(
             ...(typeof retryAfterMs === 'number' && retryAfterMs > 0 ? { retryAfterMs } : {}),
           });
 
-        // Per-socket sliding-window message flood protection (exclude lightweight heartbeat pings)
-        if (msg.type !== 'ping' && maxMessagesPer10Seconds > 0) {
+        // Per-socket sliding-window message flood protection:
+        // isolate WebRTC voice_signal relays in a dedicated burst bucket so 12-player ICE/SDP storms
+        // never starve card plays or chat messages.
+        if (msg.type === 'voice_signal') {
+          if (maxVoiceSignalsPer10Seconds > 0) {
+            const now = Date.now();
+            meta.voiceSignalTimestamps = meta.voiceSignalTimestamps.filter(
+              (ts) => now - ts < 10_000
+            );
+            if (meta.voiceSignalTimestamps.length >= maxVoiceSignalsPer10Seconds) {
+              return fail('Voice signaling burst limit exceeded. Please wait a moment.', 'RATE_LIMITED');
+            }
+            meta.voiceSignalTimestamps.push(now);
+          }
+        } else if (msg.type !== 'ping' && maxMessagesPer10Seconds > 0) {
           const now = Date.now();
           meta.messageTimestamps = meta.messageTimestamps.filter((ts) => now - ts < 10_000);
           if (meta.messageTimestamps.length >= maxMessagesPer10Seconds) {

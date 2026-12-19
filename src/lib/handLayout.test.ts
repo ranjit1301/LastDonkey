@@ -101,9 +101,18 @@ describe('Large-Hand Progressive Layout & Responsive Geometry (13, 26, 30, 40, 5
       assert.equal(spec.cardSize, 'sm');
       assert.equal(spec.showSuitJumpBar, true);
     }
+
+    for (const count of [52, 75, 103]) {
+      const spec = getHandLayoutSpec(count);
+      assert.equal(spec.tier, 'ultra-dense');
+      assert.equal(spec.cardSize, 'sm');
+      assert.equal(spec.showSuitJumpBar, true);
+      assert.ok(spec.exposedWidthPx.mobile >= 30);
+      assert.ok(spec.exposedWidthPx.desktop >= 30);
+    }
   });
 
-  it('maintains readable, accurately tappable exposed widths (>= 38px) across all hand sizes up to 51 cards', () => {
+  it('maintains readable, accurately tappable exposed widths (>= 38px up to 51 cards, >= 30px up to 103 cards)', () => {
     for (const count of [1, 10, 13, 20, 26, 30, 40, 51]) {
       const spec = getHandLayoutSpec(count);
       assert.ok(
@@ -115,9 +124,14 @@ describe('Large-Hand Progressive Layout & Responsive Geometry (13, 26, 30, 40, 5
         `Desktop exposed width for ${count} cards should be >= 38px (got ${spec.exposedWidthPx.desktop})`
       );
     }
+    for (const count of [52, 75, 103]) {
+      const spec = getHandLayoutSpec(count);
+      assert.ok(spec.exposedWidthPx.mobile >= 30);
+      assert.ok(spec.exposedWidthPx.desktop >= 30);
+    }
   });
 
-  it('fits 13 cards completely on 1280px desktop without scrolling and cuts 26–51 card strip widths dramatically across 375px, 430px, tablet, 1024px Easy, and 1280px viewports', () => {
+  it('fits 13 cards completely on 1280px desktop without scrolling and cuts 26–103 card strip widths cleanly', () => {
     // Track widths:
     // - Mobile 375px: ~317px
     // - Mobile 430px: ~372px
@@ -135,12 +149,14 @@ describe('Large-Hand Progressive Layout & Responsive Geometry (13, 26, 30, 40, 5
     assert.ok(estimateHandStripWidthPx(26, 'desktop') < 1200);
     assert.ok(estimateHandStripWidthPx(26, 'mobile') < 1100);
 
-    // 51-card maximum active hand reduced well below the legacy 3382px desktop / 2370px mobile
+    // 51-card and 103-card ultra-dense hands stay compact horizontally
     assert.ok(estimateHandStripWidthPx(51, 'desktop') < 2000);
     assert.ok(estimateHandStripWidthPx(51, 'mobile') < 2000);
+    assert.ok(estimateHandStripWidthPx(103, 'desktop') < 3400);
+    assert.ok(estimateHandStripWidthPx(103, 'mobile') < 3200);
   });
 
-  it('builds accurate suit-jump groups preserving sorted order and highlighting the active led suit', () => {
+  it('builds accurate suit-jump groups preserving sorted order for 51-card and 103-card two-deck hands', () => {
     const hand51 = makeHandOfSize(51);
     const groups = buildSuitJumpGroups(hand51, 'diamonds');
 
@@ -159,6 +175,22 @@ describe('Large-Hand Progressive Layout & Responsive Geometry (13, 26, 30, 40, 5
       assert.equal(hand51[g.firstIndex].suit, g.suit);
       assert.equal(hand51[g.firstIndex].id, g.firstCardId);
     }
+
+    const twoDeck103 = sortHand(
+      [
+        ...createDeck().map((c) => ({ ...c, id: `d1-${c.id}` })),
+        ...createDeck()
+          .slice(0, 51)
+          .map((c) => ({ ...c, id: `d2-${c.id}` })),
+      ],
+      'desc'
+    );
+    const groups103 = buildSuitJumpGroups(twoDeck103, 'spades');
+    assert.equal(
+      groups103.reduce((sum, g) => sum + g.count, 0),
+      103
+    );
+    assert.equal(groups103.length, 4);
   });
 });
 

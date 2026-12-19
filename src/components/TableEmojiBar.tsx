@@ -19,21 +19,88 @@ interface TableEmojiPickerButtonProps {
   onSendEmoji: (emojiId: TableEmojiId, targetPlayerId: string | 'all') => void;
   cooldownUntilMs: number;
   disabled?: boolean;
+  placement?: 'up' | 'down';
+  compact?: boolean;
+  tightPortrait?: boolean;
+}
+
+export interface EmojiPopoverCoords {
+  direction: 'up' | 'down';
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+}
+
+export function computeEmojiPopoverCoords(params: {
+  triggerRect: { top: number; bottom: number; left: number; right: number };
+  viewportWidth: number;
+  viewportHeight: number;
+  preferredPlacement?: 'up' | 'down';
+}): EmojiPopoverCoords {
+  const {
+    triggerRect,
+    viewportWidth,
+    viewportHeight,
+    preferredPlacement = 'up',
+  } = params;
+
+  const pad = 8;
+  const gap = 8;
+  const safeVw = Math.max(240, viewportWidth);
+  const safeVh = Math.max(240, viewportHeight);
+  const width = Math.min(304, Math.max(220, safeVw - pad * 2));
+  const desiredLeft = triggerRect.right - width;
+  const left = Math.round(Math.max(pad, Math.min(safeVw - pad - width, desiredLeft)));
+
+  const spaceAbove = Math.max(0, triggerRect.top - pad - gap);
+  const spaceBelow = Math.max(0, safeVh - triggerRect.bottom - pad - gap);
+  const minPreferredSpace = 168;
+
+  const openUp =
+    preferredPlacement === 'up'
+      ? spaceAbove >= minPreferredSpace || spaceAbove >= spaceBelow
+      : spaceBelow < minPreferredSpace && spaceAbove > spaceBelow;
+
+  if (openUp) {
+    return {
+      direction: 'up',
+      left,
+      width,
+      bottom: Math.round(Math.max(pad, safeVh - triggerRect.top + gap)),
+      maxHeight: Math.round(Math.max(120, Math.min(340, spaceAbove))),
+    };
+  }
+
+  return {
+    direction: 'down',
+    left,
+    width,
+    top: Math.round(Math.max(pad, triggerRect.bottom + gap)),
+    maxHeight: Math.round(Math.max(120, Math.min(340, spaceBelow))),
+  };
 }
 
 /**
- * Compact metallic header button opening a skeuomorphic ivory emoji reaction drawer.
+ * Compact metallic bottom communication button opening a viewport-aware skeuomorphic ivory emoji reaction popover.
  */
 export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
   targets,
   onSendEmoji,
   cooldownUntilMs,
   disabled = false,
+  placement = 'up',
+  compact = false,
+  tightPortrait = false,
 }) => {
   const [open, setOpen] = useState(false);
   const [selectedTarget, setSelectedTarget] = useState<string | 'all'>('all');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [popoverCoords, setPopoverCoords] = useState<EmojiPopoverCoords | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const remainingMs = Math.max(0, cooldownUntilMs - nowMs);
   const onCooldown = remainingMs > 0;
@@ -59,7 +126,29 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
   }, [selectedTarget, targets]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setPopoverCoords(null);
+      return;
+    }
+
+    const updatePosition = () => {
+      const triggerEl = triggerRef.current;
+      if (!triggerEl || typeof window === 'undefined') return;
+      const rect = triggerEl.getBoundingClientRect();
+      const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+      const vh = window.visualViewport?.height ?? window.innerHeight ?? 844;
+      setPopoverCoords(
+        computeEmojiPopoverCoords({
+          triggerRect: rect,
+          viewportWidth: vw,
+          viewportHeight: vh,
+          preferredPlacement: placement,
+        })
+      );
+    };
+
+    updatePosition();
+    const raf = window.requestAnimationFrame(updatePosition);
     const onPointerDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -68,13 +157,22 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    window.addEventListener('orientationchange', updatePosition);
+    window.visualViewport?.addEventListener('resize', updatePosition);
     window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      window.removeEventListener('orientationchange', updatePosition);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, placement]);
 
   const handlePickEmoji = (emojiId: TableEmojiId) => {
     if (disabled || onCooldown) return;
@@ -82,9 +180,17 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
     setOpen(false);
   };
 
+  const buttonSizeClass = compact
+    ? 'w-6 h-6'
+    : tightPortrait
+      ? 'w-7 h-7'
+      : 'w-9 h-9';
+  const iconSizeClass = compact || tightPortrait ? 'w-3.5 h-3.5' : 'w-4 h-4';
+
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative shrink-0">
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
@@ -92,13 +198,13 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
         aria-expanded={open}
         data-testid="table-emoji-trigger"
         title={onCooldown ? `Wait ${remainingSec}s before next emoji` : 'Send emoji reaction'}
-        className={`relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+        className={`relative ${buttonSizeClass} rounded-full flex items-center justify-center cursor-pointer ${
           open
             ? 'skeuo-btn-brass text-[#3A280A] dark:text-[#1C1306]'
             : 'skeuo-btn-silver text-[#6D532B] dark:text-[#E6ECF7]'
         } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
       >
-        <Smile className="w-4 h-4" aria-hidden="true" />
+        <Smile className={iconSizeClass} aria-hidden="true" />
         {onCooldown && (
           <span className="absolute -bottom-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#231D17] border border-[#D8B256] text-[9px] font-bold text-[#F5DC8B] flex items-center justify-center tabular-nums">
             {remainingSec}
@@ -107,16 +213,27 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
       </button>
 
       <AnimatePresence>
-        {open && (
+        {open && popoverCoords && (
           <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.96 }}
+            ref={popoverRef}
+            initial={{ opacity: 0, y: popoverCoords.direction === 'up' ? 6 : -6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.96 }}
+            exit={{ opacity: 0, y: popoverCoords.direction === 'up' ? 6 : -6, scale: 0.96 }}
             transition={{ duration: 0.14 }}
+            style={{
+              position: 'fixed',
+              left: `${popoverCoords.left}px`,
+              width: `${popoverCoords.width}px`,
+              maxHeight: `${popoverCoords.maxHeight}px`,
+              ...(typeof popoverCoords.bottom === 'number'
+                ? { bottom: `${popoverCoords.bottom}px` }
+                : { top: `${popoverCoords.top ?? 8}px` }),
+            }}
             role="dialog"
             aria-label="Send emoji reaction"
             data-testid="table-emoji-popover"
-            className="fixed right-2 top-12 sm:absolute sm:right-0 sm:top-11 z-50 w-[min(92vw,310px)] rounded-2xl skeuo-panel p-3 text-[#231D17] dark:text-[#F4F7FC]"
+            data-placement={popoverCoords.direction}
+            className="z-[60] overflow-y-auto overscroll-contain rounded-2xl skeuo-panel p-3 text-[#231D17] dark:text-[#F4F7FC] shadow-xl hand-scrollbar"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#1B4930] dark:text-[#F4F7FC]">
@@ -141,7 +258,10 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
 
             <div className="mb-2.5">
               <div className="text-[10px] font-bold text-[#645748] dark:text-[#9AA8BE] mb-1">Send to:</div>
-              <div className="flex flex-wrap gap-1">
+              <div
+                data-testid="table-emoji-recipients"
+                className="flex flex-wrap gap-1 max-h-24 overflow-y-auto overscroll-contain pr-0.5 hand-scrollbar"
+              >
                 <button
                   type="button"
                   onClick={() => setSelectedTarget('all')}
@@ -210,12 +330,18 @@ export const TableEmojiPickerButton: React.FC<TableEmojiPickerButtonProps> = ({
 interface EmojiReactionBubbleProps {
   reaction: TableEmojiEvent;
   placement?: 'top' | 'bottom';
+  align?: 'left' | 'center' | 'right';
+  compact?: boolean;
+  detachedInFelt?: boolean;
   animated?: boolean;
 }
 
 export const EmojiReactionBubble: React.FC<EmojiReactionBubbleProps> = ({
   reaction,
   placement = 'bottom',
+  align = 'center',
+  compact = false,
+  detachedInFelt = false,
   animated = true,
 }) => {
   const def = getTableEmojiById(reaction.emojiId);
@@ -224,36 +350,85 @@ export const EmojiReactionBubble: React.FC<EmojiReactionBubbleProps> = ({
   const targetText =
     reaction.targetPlayerId === 'all' ? 'All' : reaction.targetName;
 
+  if (detachedInFelt) {
+    return (
+      <motion.div
+        key={reaction.id}
+        data-testid="emoji-reaction-bubble"
+        initial={animated ? { opacity: 0, scale: 0.86, y: -4 } : false}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={animated ? { opacity: 0, scale: 0.86, y: -4 } : undefined}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        className="pointer-events-none select-none z-30 inline-flex items-center gap-1 rounded-full bg-[#FAF6ED]/96 dark:bg-[#171D28]/96 border border-[#C79A3F] dark:border-[#F59E0B]/70 px-1.5 py-[1px] shadow-md max-w-[152px]"
+      >
+        <span
+          className="w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 border"
+          style={{
+            backgroundColor: def.accentBg,
+            borderColor: def.accentBorder,
+          }}
+        >
+          <span className="text-xs leading-none" role="img" aria-label={def.label}>
+            {def.emoji}
+          </span>
+        </span>
+        <span className="text-[9px] sm:text-[10px] font-bold text-[#231D17] dark:text-[#F4F7FC] truncate">
+          {reaction.senderName} → {targetText}
+        </span>
+      </motion.div>
+    );
+  }
+
+  const anchorClass = `pointer-events-none select-none absolute z-40 flex flex-col ${
+    placement === 'top'
+      ? 'bottom-[calc(100%+4px)] left-0 items-start'
+      : `top-[calc(100%+4px)] ${
+          align === 'left'
+            ? 'left-0 items-start'
+            : align === 'right'
+              ? 'right-0 items-end'
+              : 'left-1/2 -translate-x-1/2 items-center'
+        }`
+  }`;
+
   return (
     <motion.div
       key={reaction.id}
       data-testid="emoji-reaction-bubble"
-      initial={animated ? { opacity: 0, scale: 0.5, y: placement === 'top' ? 12 : -10 } : false}
+      initial={animated ? { opacity: 0, scale: 0.5, y: placement === 'top' ? 10 : -8 } : false}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={animated ? { opacity: 0, scale: 0.78, y: placement === 'top' ? -14 : 8 } : undefined}
+      exit={animated ? { opacity: 0, scale: 0.78, y: placement === 'top' ? -10 : 6 } : undefined}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-40 flex flex-col items-center ${
-        placement === 'top' ? '-top-14 sm:-top-16' : 'top-1 sm:top-2'
-      }`}
+      className={anchorClass}
     >
       <motion.div
         animate={
           animated
-            ? { y: [0, -4, 0], rotate: [0, -6, 6, 0], scale: [1, 1.12, 1] }
+            ? { y: [0, -3, 0], rotate: [0, -6, 6, 0], scale: [1, 1.1, 1] }
             : undefined
         }
         transition={{ duration: 0.9, repeat: 2, ease: 'easeInOut' }}
-        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shadow-[0_8px_18px_rgba(38,29,18,0.35)] border-2"
+        className={`${
+          compact ? 'w-7 h-7 sm:w-8 sm:h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+        } rounded-full flex items-center justify-center shadow-[0_8px_18px_rgba(38,29,18,0.35)] border-2`}
         style={{
           backgroundColor: def.accentBg,
           borderColor: def.accentBorder,
         }}
       >
-        <span className="text-xl sm:text-2xl leading-none" role="img" aria-label={def.label}>
+        <span
+          className={`${compact ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'} leading-none`}
+          role="img"
+          aria-label={def.label}
+        >
           {def.emoji}
         </span>
       </motion.div>
-      <div className="mt-0.5 max-w-[148px] px-2 py-0.5 rounded-full bg-[#FAF6ED]/95 dark:bg-[#171D28]/95 border border-[#C79A3F] dark:border-[#F59E0B]/70 text-[9px] sm:text-[10px] font-bold text-[#231D17] dark:text-[#F4F7FC] whitespace-nowrap truncate shadow-md">
+      <div
+        className={`mt-0.5 ${
+          compact ? 'max-w-[120px] px-1.5 py-[1px] text-[8.5px] sm:text-[9.5px]' : 'max-w-[144px] px-2 py-0.5 text-[9px] sm:text-[10px]'
+        } rounded-full bg-[#FAF6ED]/95 dark:bg-[#171D28]/95 border border-[#C79A3F] dark:border-[#F59E0B]/70 font-bold text-[#231D17] dark:text-[#F4F7FC] whitespace-nowrap truncate shadow-md`}
+      >
         {reaction.senderName} → {targetText}
       </div>
     </motion.div>

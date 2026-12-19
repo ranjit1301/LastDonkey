@@ -104,7 +104,7 @@ export interface VoiceChatManagerOptions {
 }
 
 /**
- * Isolated WebRTC audio-only mesh manager for private multiplayer rooms (2-6 players).
+ * Isolated WebRTC audio-only mesh manager for private multiplayer rooms (2-12 players).
  * All media errors, ICE failures, and peer disconnects are caught internally so voice
  * chat can never disrupt gameplay state, timers, card plays, or WebSocket reconnection.
  */

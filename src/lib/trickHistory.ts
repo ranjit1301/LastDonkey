@@ -141,7 +141,7 @@ export function buildTrickHistoryView(
         ? outcome.highestPlay.card.id
         : sortedPlays
             .filter((tp) => tp.card.suit === outcome.ledSuit)
-            .sort((a, b) => b.card.rank - a.card.rank)[0]?.card.id ?? null;
+            .sort((a, b) => b.card.rank - a.card.rank || a.order - b.order)[0]?.card.id ?? null;
 
     const plays: TrickHistoryPlayEntry[] = sortedPlays.map((tp, idx) => ({
       playerId: tp.playerId,

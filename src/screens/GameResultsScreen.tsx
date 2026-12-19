@@ -201,7 +201,10 @@ const PostGameRankingCard: React.FC<{
               Competitive Ranking Update
             </h2>
             <p className="text-[11px] font-semibold text-[#6E6051] dark:text-[#9AA7BD]">
-              {summary.playerCountCategory ? `${summary.playerCountCategory}P Public Ranked` : 'Public Ranked'} · All Time Standing
+              {summary.playerCountCategory
+                ? `${summary.playerCountCategory}P ${summary.playerCountCategory >= 7 ? 'Double Deck' : 'Single Deck'} Ranked`
+                : 'Public Ranked'}{' '}
+              · All Time Standing
             </p>
           </div>
         </div>
@@ -1184,8 +1187,8 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   Room Size (Host Only):{' '}
                   <strong className="text-[#282119] dark:text-[#F4F6FA]">{onlineRoom.capacity} players</strong>
                 </span>
-                <div className="skeuo-segment-track rounded-xl p-1 inline-flex items-center gap-1">
-                  {[2, 3, 4, 5, 6].map((sizeOption) => {
+                <div className="skeuo-segment-track rounded-xl p-1 inline-flex flex-wrap items-center gap-1">
+                  {[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((sizeOption) => {
                     const isCurrent = sizeOption === onlineRoom.capacity;
                     const disabled =
                       isOnlineDisconnected ||
@@ -1506,18 +1509,25 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
               </dl>
             </div>
             <div className="pt-1 space-y-1.5">
-              <div className="flex items-center justify-between text-xs tabular-nums">
-                <span className="text-[#635648] dark:text-[#9AA5B8] font-semibold">Cards Cleared</span>
-                <span className="font-mono font-bold text-[#282119] dark:text-[#F4F6FA]">
-                  {gameState.removedCards.length} / 52
-                </span>
-              </div>
-              <TactileProgressBar
-                value={gameState.removedCards.length}
-                max={52}
-                tone="emerald"
-                ariaLabel="Cards cleared"
-              />
+              {(() => {
+                const totalDeckCards = gameState.players.length > 6 ? 104 : 52;
+                return (
+                  <>
+                    <div className="flex items-center justify-between text-xs tabular-nums">
+                      <span className="text-[#635648] dark:text-[#9AA5B8] font-semibold">Cards Cleared</span>
+                      <span className="font-mono font-bold text-[#282119] dark:text-[#F4F6FA]">
+                        {gameState.removedCards.length} / {totalDeckCards}
+                      </span>
+                    </div>
+                    <TactileProgressBar
+                      value={gameState.removedCards.length}
+                      max={totalDeckCards}
+                      tone="emerald"
+                      ariaLabel="Cards cleared"
+                    />
+                  </>
+                );
+              })()}
             </div>
           </SkeuoPanel>
         </div>

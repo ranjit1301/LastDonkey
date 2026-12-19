@@ -3130,7 +3130,8 @@ html.ld-boot-emerald body {
     0 0 18px rgba(240, 180, 41, 0.42);
 }
 
-[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .font-display {
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .font-display,
+[data-theme="legacy"] [data-testid="original-opponents-row"] [data-player-seat-id] .table-seat-player-name {
   color: #ffffff;
 }
 
@@ -3217,7 +3218,8 @@ html.ld-boot-emerald body {
   border-color: #f0b429;
 }
 
-[data-theme="legacy"] [data-testid="local-player-footer"] .font-display {
+[data-theme="legacy"] [data-testid="local-player-footer"] .font-display,
+[data-theme="legacy"] [data-testid="local-player-footer"] .table-seat-player-name {
   color: #ffffff;
 }
 
@@ -3585,6 +3587,163 @@ html.ld-boot-emerald body {
   height: 70px;
   border-radius: 8px;
   padding: 0.25rem 0.3rem;
+}
+
+/* Expanded 7–12 player table responsive micro-adjustments (2–6P untouched) */
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-opp-avatar-expanded-compact > div:first-child {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-opp-avatar-expanded-compact > div:first-child {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-opp-avatar-expanded-compact > div:first-child {
+  width: 1rem;
+  height: 1rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-portrait {
+  width: 38px;
+  height: 52px;
+  border-radius: 6px;
+  padding: 0.14rem 0.18rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-portrait > div.relative > span:first-child {
+  font-size: 0.65rem;
+  line-height: 1;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-portrait > div.relative > span:last-child {
+  font-size: 0.56rem;
+  line-height: 1;
+  margin-top: 0;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-portrait > div.pointer-events-none {
+  transform: scale(0.74);
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-played-card-expanded-portrait {
+  width: 36px;
+  height: 44px;
+  border-radius: 5px;
+  padding: 0.1rem 0.14rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-played-card-expanded-portrait > div:first-child {
+  display: none;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-played-card-expanded-portrait > div.relative > span:first-child {
+  font-size: 0.58rem;
+  line-height: 1;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-played-card-expanded-portrait > div.relative > span:last-child {
+  font-size: 0.5rem;
+  line-height: 1;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-played-card-expanded-portrait > div.pointer-events-none {
+  transform: scale(0.62);
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-hand-card-compact-portrait {
+  width: 44px;
+  height: 54px;
+  border-radius: 7px;
+  padding: 0.16rem 0.2rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-hand-card-compact-portrait > div.relative > span:first-child {
+  font-size: 0.72rem;
+  line-height: 1;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-hand-card-compact-portrait > div.relative > span:last-child {
+  font-size: 0.62rem;
+  line-height: 1;
+  margin-top: 0;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-hand-card-compact-portrait > div.pointer-events-none {
+  transform: scale(0.78);
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape {
+  width: 32px;
+  height: 34px;
+  border-radius: 5px;
+  padding: 0.08rem 0.12rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div:first-child {
+  display: none;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div.relative > span:first-child {
+  font-size: 0.54rem;
+  line-height: 1;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div.relative > span:last-child {
+  font-size: 0.46rem;
+  line-height: 1;
+  margin-top: 0;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div.pointer-events-none {
+  transform: scale(0.54);
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-hand-card-compact-landscape {
+  width: 42px;
+  height: 42px;
+  padding: 0.12rem 0.18rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-desktop {
+  width: 54px;
+  height: 70px;
+  border-radius: 8px;
+  padding: 0.22rem 0.26rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-desktop="true"] .table-played-card-expanded-desktop {
+  width: 48px;
+  height: 60px;
+  border-radius: 7px;
+  padding: 0.18rem 0.22rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-desktop > div.relative > span:first-child {
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-desktop > div.relative > span:last-child {
+  font-size: 0.625rem;
+  line-height: 1;
+  margin-top: 1px;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-desktop > div.pointer-events-none {
+  transform: scale(0.76);
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-desktop="true"] .table-hand-card-expanded-desktop {
+  width: 70px;
+  height: 88px;
+  border-radius: 10px;
+  padding: 0.28rem 0.32rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-desktop="true"] .table-hand-card-expanded-desktop > div.pointer-events-none {
+  transform: scale(0.86);
 }
 
 .chat-quick-scrollbar {

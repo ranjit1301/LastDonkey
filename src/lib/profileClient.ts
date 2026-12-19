@@ -1156,8 +1156,9 @@ export async function fetchLeaderboard(params: {
   pageSize?: number;
 }): Promise<{ ok: true; data: LeaderboardPageResponse } | { ok: false; error: string }> {
   const creds = readStoredProfileCredentials();
-  const qs = new URLSearchParams({
+    const qs = new URLSearchParams({
     playerCount: String(params.playerCount),
+    deckMode: params.playerCount >= 7 ? 'double' : 'single',
     period: params.period,
     page: String(params.page ?? 1),
     pageSize: String(params.pageSize ?? 25),
@@ -1180,6 +1181,7 @@ export async function fetchLeaderboard(params: {
       ok: true,
       data: {
         playerCount: json.playerCount,
+        deckMode: json.deckMode ?? (json.playerCount >= 7 ? 'double' : 'single'),
         period: json.period,
         periodKey: json.periodKey,
         page: json.page,

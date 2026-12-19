@@ -48,11 +48,7 @@ export function computeViewportOrientationState(
     chatDockMode === 'right'
       ? isCompactLandscape
         ? Math.max(168, Math.min(240, Math.round(safeW * 0.25)))
-        : safeW >= 1200
-          ? 332
-          : safeW >= 920
-            ? 300
-            : 280
+        : Math.max(192, Math.min(360, Math.round(safeW * 0.25)))
       : 0;
 
   return {

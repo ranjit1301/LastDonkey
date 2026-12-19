@@ -48,12 +48,16 @@ afterEach(() => {
 });
 
 describe('RoomManager — Multiplayer Rooms, Invitations, Host Ownership & Rematch', () => {
-  it('enforces fixed room capacities (2-6) and blocks 7th player or joining full room', () => {
+  it('enforces fixed room capacities (2-12) and blocks >12 capacity or joining full room', () => {
     const { manager } = createTestManager();
     activeManager = manager;
 
     assert.equal(
-      manager.createRoom({ playerName: 'A', capacity: 7, visibility: 'public' }).ok,
+      manager.createRoom({ playerName: 'A', capacity: 13, visibility: 'public' }).ok,
+      false
+    );
+    assert.equal(
+      manager.createRoom({ playerName: 'A', capacity: 1, visibility: 'public' }).ok,
       false
     );
 
@@ -4374,11 +4378,11 @@ describe('Rematch Seat Preservation, Home Navigation & Rejoin (2–6 Players)', 
     assert.equal(manager.replaceSeatWithBot(room.roomCode, p2.playerId, p3.playerId).ok, false);
     assert.equal(manager.updateRoomCapacity(room.roomCode, p2.playerId, 3).ok, false);
 
-    // Capacity cannot be reduced below current seated count (4) or outside 2..6
+    // Capacity cannot be reduced below current seated count (4) or outside 2..12
     const tooSmall = manager.updateRoomCapacity(room.roomCode, host.playerId, 3);
     assert.equal(tooSmall.ok, false);
     assert.equal(manager.updateRoomCapacity(room.roomCode, host.playerId, 1).ok, false);
-    assert.equal(manager.updateRoomCapacity(room.roomCode, host.playerId, 7).ok, false);
+    assert.equal(manager.updateRoomCapacity(room.roomCode, host.playerId, 13).ok, false);
 
     // Host replaces missing P3 with a bot -> preserves seat slot & capacity 4, revokes P3 token, bot auto-accepts!
     const repRes = manager.replaceSeatWithBot(room.roomCode, host.playerId, p3.playerId);
@@ -5800,6 +5804,110 @@ describe('Rematch Seating Randomization (Online 2–6 Players, Public & Private,
         wss.close();
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
+    }
+  });
+});
+
+describe('Phase 3 — 12-Player Double-Deck Room Sync & Voice Signaling Isolation', () => {
+  it('supports full 12-player room creation, bot fill, double-deck 104-card sync, hidden-hand isolation, and high-rate voice signaling bursts without starving gameplay', async () => {
+    const runtime = createMultiplayerRuntime({
+      roomManagerOptions: {
+        cleanupIntervalMs: 0,
+        botDelayMs: 60_000,
+        trickSuccessDelayMs: 60_000,
+        trickFailDelayMs: 60_000,
+      },
+      heartbeatIntervalMs: 0,
+      maxMessagesPer10Seconds: 20,
+      maxVoiceSignalsPer10Seconds: 250,
+    });
+    const server = http.createServer();
+    const wss = new WebSocketServer({ server, path: '/ws' });
+    runtime.attach(wss);
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+    const c1 = await openWsClient(wsUrl);
+    const c2 = await openWsClient(wsUrl);
+
+    try {
+      // Host creates 8-seat private room and resizes cleanly to 12 seats
+      c1.send({
+        type: 'create_room',
+        playerName: 'TwelveHost',
+        capacity: 8,
+        visibility: 'private',
+        turnTimerSeconds: 30,
+      });
+      const s1 = await c1.waitFor('session_established');
+      await c1.waitFor('room_state', (m) => m.room.capacity === 8);
+
+      c1.send({ type: 'update_room_capacity', capacity: 12 });
+      await c1.waitFor('room_state', (m) => m.room.capacity === 12);
+
+      // P2 joins over WS
+      c2.send({
+        type: 'join_room',
+        roomCode: s1.roomCode,
+        playerName: 'TwelvePeer',
+      });
+      const s2 = await c2.waitFor('session_established');
+      await Promise.all([
+        c1.waitFor('room_state', (m) => m.room.seats.length === 2),
+        c2.waitFor('room_state', (m) => m.room.seats.length === 2),
+      ]);
+
+      // Fill remaining 10 seats with bots (total 12 seats)
+      for (let i = 0; i < 10; i++) {
+        const res = runtime.roomManager.addBot(s1.roomCode, s1.playerId);
+        assert.equal(res.ok, true);
+      }
+
+      const preStartState = await c1.waitFor('room_state', (m) => m.room.seats.length === 12);
+      const uniqueAvatars = new Set(preStartState.room.seats.map((s) => s.avatarId ?? s.botAvatarId));
+      assert.equal(uniqueAvatars.size, 12);
+
+      // Voice signaling burst: P1 & P2 enable voice, then P1 sends 90 rapid voice_signal frames (> maxMessagesPer10Seconds=20!)
+      c1.send({ type: 'voice_state', enabled: true, micMuted: false, speaking: false });
+      c2.send({ type: 'voice_state', enabled: true, micMuted: false, speaking: false });
+      await c2.waitFor('voice_roster', (m) => m.participants.filter((p) => p.enabled).length === 2);
+
+      for (let i = 0; i < 90; i++) {
+        c1.send({
+          type: 'voice_signal',
+          targetPlayerId: s2.playerId,
+          signal: { kind: 'ice', candidate: `cand-${i}`, sdpMid: '0', sdpMLineIndex: 0 },
+        });
+      }
+      await c2.waitFor(
+        'voice_signal',
+        (m) => m.signal.kind === 'ice' && m.signal.candidate === 'cand-89'
+      );
+
+      // Gameplay start_game & chat right after voice burst MUST NOT be rate-limited!
+      c1.send({ type: 'start_game' });
+      const [g1, g2] = await Promise.all([
+        c1.waitFor('room_state', (m) => m.room.status === 'playing' && m.room.gameState !== null),
+        c2.waitFor('room_state', (m) => m.room.status === 'playing' && m.room.gameState !== null),
+      ]);
+
+      assert.equal(g1.room.gameState!.players.length, 12);
+      const totalDealt = g1.room.gameState!.players.reduce((sum, p) => sum + p.cardCount, 0);
+      assert.equal(totalDealt, 104);
+
+      // Zero hidden-hand leakage: opponents have 0 hand array items over the wire
+      const p2ViewOfHost = g2.room.gameState!.players.find((p) => p.id === s1.playerId)!;
+      assert.equal(p2ViewOfHost.hand.length, 0);
+      assert.ok(p2ViewOfHost.cardCount === 8 || p2ViewOfHost.cardCount === 9);
+    } finally {
+      await c1.close();
+      await c2.close();
+      runtime.dispose();
+      wss.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

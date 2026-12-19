@@ -9,15 +9,27 @@
  * Ranking points have zero monetary value and exist purely for friendly competition.
  */
 
-export type RankedPlayerCount = 2 | 3 | 4 | 5 | 6;
+export type RankedPlayerCount = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+export type DeckMode = 'single' | 'double';
 export type LeaderboardPeriod = 'weekly' | 'monthly' | 'all_time';
 
-export const RANKED_PLAYER_COUNTS: readonly RankedPlayerCount[] = [2, 3, 4, 5, 6] as const;
+export const SINGLE_DECK_PLAYER_COUNTS: readonly RankedPlayerCount[] = [2, 3, 4, 5, 6] as const;
+export const DOUBLE_DECK_PLAYER_COUNTS: readonly RankedPlayerCount[] = [
+  7, 8, 9, 10, 11, 12,
+] as const;
+export const RANKED_PLAYER_COUNTS: readonly RankedPlayerCount[] = [
+  ...SINGLE_DECK_PLAYER_COUNTS,
+  ...DOUBLE_DECK_PLAYER_COUNTS,
+] as const;
 export const LEADERBOARD_PERIODS: readonly LeaderboardPeriod[] = [
   'weekly',
   'monthly',
   'all_time',
 ] as const;
+
+export function getDeckModeForPlayerCount(playerCount: number): DeckMode {
+  return playerCount >= 7 ? 'double' : 'single';
+}
 
 export interface PlayerCountScoringRule {
   playerCount: RankedPlayerCount;
@@ -40,7 +52,7 @@ export interface RankingPolicyConfig {
   collusionWindowMs: number;
   /** Maximum ranked matches between the exact same pair of registered players within the rolling window before flagging for collusion guard */
   maxRankedMatchesPerPairInWindow: number;
-  /** Scoring matrix per original starting player count (2P–6P) */
+  /** Scoring matrix per original starting player count (2P–12P) */
   scoringMatrix: Readonly<Record<RankedPlayerCount, PlayerCountScoringRule>>;
 }
 
@@ -77,11 +89,41 @@ export const RANKING_POLICY: RankingPolicyConfig = {
       safeRankPoints: { 1: 10, 2: 8, 3: 6, 4: 4, 5: 2 },
       donkeyPoints: -10,
     },
+    7: {
+      playerCount: 7,
+      safeRankPoints: { 1: 12, 2: 10, 3: 8, 4: 6, 5: 4, 6: 2 },
+      donkeyPoints: -10,
+    },
+    8: {
+      playerCount: 8,
+      safeRankPoints: { 1: 12, 2: 10, 3: 8, 4: 6, 5: 5, 6: 3, 7: 2 },
+      donkeyPoints: -10,
+    },
+    9: {
+      playerCount: 9,
+      safeRankPoints: { 1: 13, 2: 11, 3: 9, 4: 8, 5: 6, 6: 5, 7: 3, 8: 2 },
+      donkeyPoints: -10,
+    },
+    10: {
+      playerCount: 10,
+      safeRankPoints: { 1: 14, 2: 12, 3: 10, 4: 8, 5: 7, 6: 5, 7: 4, 8: 3, 9: 2 },
+      donkeyPoints: -10,
+    },
+    11: {
+      playerCount: 11,
+      safeRankPoints: { 1: 14, 2: 12, 3: 11, 4: 9, 5: 8, 6: 6, 7: 5, 8: 4, 9: 3, 10: 2 },
+      donkeyPoints: -10,
+    },
+    12: {
+      playerCount: 12,
+      safeRankPoints: { 1: 15, 2: 13, 3: 12, 4: 10, 5: 9, 6: 8, 7: 6, 8: 5, 9: 4, 10: 3, 11: 2 },
+      donkeyPoints: -10,
+    },
   },
 } as const;
 
 export function isRankedPlayerCount(value: number): value is RankedPlayerCount {
-  return value === 2 || value === 3 || value === 4 || value === 5 || value === 6;
+  return Number.isInteger(value) && value >= 2 && value <= 12;
 }
 
 export function getScoringRuleForPlayerCount(playerCount: number): PlayerCountScoringRule | null {

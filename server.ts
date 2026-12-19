@@ -1020,8 +1020,11 @@ async function startServer() {
         res.status(429).json({ ok: false, error: 'Too many leaderboard requests. Please wait a moment.' });
         return;
       }
-      const rawCount = Number(req.query.playerCount ?? 4);
-      const playerCount = isRankedPlayerCount(rawCount) ? rawCount : 4;
+      const rawDeckMode = req.query.deckMode === 'double' ? 'double' : 'single';
+      const defaultCount = rawDeckMode === 'double' ? 7 : 4;
+      const rawCount =
+        req.query.playerCount !== undefined ? Number(req.query.playerCount) : defaultCount;
+      const playerCount = isRankedPlayerCount(rawCount) ? rawCount : defaultCount;
       const rawPeriod = typeof req.query.period === 'string' ? req.query.period : 'all_time';
       const period: LeaderboardPeriod =
         rawPeriod === 'weekly' || rawPeriod === 'monthly' || rawPeriod === 'all_time'

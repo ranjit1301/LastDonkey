@@ -9,11 +9,17 @@ interface HowToPlayScreenProps {
 }
 
 const DEAL_TABLE = [
-  { players: '2 Players', counts: '26, 26' },
-  { players: '3 Players', counts: '18, 17, 17' },
-  { players: '4 Players', counts: '13 each' },
-  { players: '5 Players', counts: '11, 11, 10, 10, 10' },
-  { players: '6 Players', counts: '9, 9, 9, 9, 8, 8' },
+  { players: '2 Players (1 Deck)', counts: '26, 26' },
+  { players: '3 Players (1 Deck)', counts: '18, 17, 17' },
+  { players: '4 Players (1 Deck)', counts: '13 each' },
+  { players: '5 Players (1 Deck)', counts: '11, 11, 10, 10, 10' },
+  { players: '6 Players (1 Deck)', counts: '9, 9, 9, 9, 8, 8' },
+  { players: '7 Players (2 Decks)', counts: '15 (x6), 14' },
+  { players: '8 Players (2 Decks)', counts: '13 each' },
+  { players: '9 Players (2 Decks)', counts: '12 (x5), 11 (x4)' },
+  { players: '10 Players (2 Decks)', counts: '11 (x4), 10 (x6)' },
+  { players: '11 Players (2 Decks)', counts: '10 (x5), 9 (x6)' },
+  { players: '12 Players (2 Decks)', counts: '9 (x8), 8 (x4)' },
 ];
 
 export const HowToPlayScreen: React.FC<HowToPlayScreenProps> = ({
@@ -24,7 +30,7 @@ export const HowToPlayScreen: React.FC<HowToPlayScreenProps> = ({
     <div className="min-h-dvh skeuo-canvas flex flex-col safe-px-screen">
       <SkeuoTopBar
         title="How to Play"
-        subtitle="Classic Rang Vapas rules · 2 to 6 players"
+        subtitle="Classic Rang Vapas rules · 2 to 12 players"
         onBack={onBack}
         backLabel={backLabel}
       />
@@ -33,8 +39,8 @@ export const HowToPlayScreen: React.FC<HowToPlayScreenProps> = ({
         <SkeuoPanel screws className="p-5 sm:p-6">
           <h2 className="font-display text-lg font-bold text-[#1B4930] dark:text-[#4ADE80]">Objective</h2>
           <p className="mt-2 text-sm sm:text-base text-[#3A2E25] dark:text-[#D5DFEE] leading-relaxed">
-            <strong className="dark:text-[#F4F7FC]">Last Donkey (Rang Vapas)</strong> is played with one standard 52-card deck (no
-            jokers) for <strong className="dark:text-[#F4F7FC]">2 to 6 players</strong>. Empty your hand before everyone else—the
+            <strong className="dark:text-[#F4F7FC]">Last Donkey (Rang Vapas)</strong> is played for{' '}
+            <strong className="dark:text-[#F4F7FC]">2 to 12 players</strong>: automatically 1 standard 52-card deck for 2–6 players, or 2 combined 52-card decks (104 cards, no jokers) for 7–12 players. Empty your hand before everyone else—the
             last player remaining with cards after trick resolution becomes the{' '}
             <strong className="dark:text-[#F4F7FC]">Donkey</strong>.
           </p>
@@ -65,8 +71,11 @@ export const HowToPlayScreen: React.FC<HowToPlayScreenProps> = ({
                 A &gt; K &gt; Q &gt; J &gt; 10 &gt; 9 &gt; 8 &gt; 7 &gt; 6 &gt; 5 &gt; 4 &gt; 3 &gt; 2
               </div>
               <p className="mt-3 text-xs sm:text-sm text-[#3A2E25] dark:text-[#D5DFEE] leading-relaxed">
-                The player holding <strong className="dark:text-[#F4F7FC]">A♠</strong> starts the game and must play{' '}
-                <strong className="dark:text-[#F4F7FC]">A♠</strong> first. Turns move clockwise, skipping finished players.
+                The player holding the designated first deck&apos;s{' '}
+                <strong className="dark:text-[#F4F7FC]">A♠</strong> starts the game and must open
+                with an <strong className="dark:text-[#F4F7FC]">A♠</strong> (if holding both A♠
+                cards in 7–12 player games, either may be played). Turns move clockwise, skipping
+                finished players.
               </p>
             </div>
             <div className="mt-3 flex justify-center">
@@ -91,7 +100,8 @@ export const HowToPlayScreen: React.FC<HowToPlayScreenProps> = ({
             </li>
             <li>
               The highest card of the led suit leads next (or the next-highest active led-suit
-              player if that player finished).
+              player if that player finished). In 7–12 player double-deck games, if identical
+              highest cards tie, the <strong className="dark:text-[#F4F7FC]">first played card wins</strong>.
             </li>
           </ul>
         </SkeuoPanel>

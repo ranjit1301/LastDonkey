@@ -8,6 +8,7 @@ import {
   PLAY_REVIEWER_AUTH_PROVIDER,
   hashPassword,
   isValidScryptPasswordHash,
+  type AuthenticatedAccountDetails,
 } from './authService.ts';
 import { LeaderboardService } from './leaderboardService.ts';
 import { RoomManager } from './roomManager.ts';
@@ -1339,6 +1340,150 @@ test('Public /delete-account and /privacy routes resolve metadata cleanly and by
     }),
     false
   );
+});
+
+test('Double Deck (7P–12P) ranked leaderboards stay cleanly separate from Single Deck (2P–6P) and practice stats accept 7–12 players', async () => {
+  const db = await createLastDonkeyDb({ url: ':memory:' });
+  await db.init();
+  try {
+    const profileStore = new ProfileStore(db);
+    const auth = new AuthService(db, profileStore, createMemoryVerificationTransport());
+    const leaderboard = new LeaderboardService(db);
+
+    const accounts: AuthenticatedAccountDetails[] = [];
+    for (let i = 1; i <= 8; i++) {
+      const res = await auth.completeGoogleSignIn({
+        googleSubject: `sub-8p-${i}`,
+        email: `player8p_${i}@example.com`,
+        displayName: `DoubleDeckHero${i}`,
+      });
+      assert.equal(res.ok, true);
+      if (!res.ok) return;
+      accounts.push(res.account);
+    }
+
+    // Eligibility check accepts 8P public room with verified players
+    const elig8 = leaderboard.evaluateEligibility({
+      visibility: 'public',
+      mode: 'online',
+      totalStartingSeats: 8,
+      verifiedRegisteredCount: 8,
+      botCount: 0,
+    });
+    assert.equal(elig8.isRanked, true);
+    assert.equal(elig8.playerCountCategory, 8);
+
+    // Record an 8-player ranked match completion
+    const players8 = accounts.map((acc, idx) => ({
+      id: `s${idx + 1}`,
+      name: acc.nickname,
+      type: 'human' as const,
+    }));
+    const state8 = createInitialGameState(players8);
+    const finished8: GameState = {
+      ...state8,
+      phase: 'finished',
+      donkeyPlayerId: 's8',
+      players: state8.players.map((p, idx) =>
+        idx === 7
+          ? { ...p, finished: false, finishOrder: null }
+          : { ...p, hand: [], finished: true, finishOrder: idx + 1 }
+      ),
+    };
+    const participantProfiles = new Map(accounts.map((acc, idx) => [`s${idx + 1}`, acc.playerId]));
+    const verifiedIds = new Set(accounts.map((acc) => acc.playerId));
+
+    await profileStore.recordMatchStarted({
+      matchId: 'match-8p-ranked',
+      mode: 'online',
+      roomCode: 'DBL888',
+      tableName: '8P Double Deck',
+      difficulty: 'medium',
+      visibility: 'public',
+      isRanked: true,
+      rankedPlayerCount: 8,
+      rankedReason: 'Ranked 8P public match',
+      participants: players8.map((p, idx) => ({
+        seatPlayerId: p.id,
+        profilePlayerId: accounts[idx].playerId,
+        displayName: p.name,
+        playerType: 'human',
+        seatIndex: idx,
+      })),
+    });
+    await profileStore.recordMatchCompleted({
+      matchId: 'match-8p-ranked',
+      mode: 'online',
+      roomCode: 'DBL888',
+      tableName: '8P Double Deck',
+      difficulty: 'medium',
+      gameState: finished8,
+      participantProfiles,
+    });
+
+    const awards = await leaderboard.processRankedMatchCompletion({
+      matchId: 'match-8p-ranked',
+      visibility: 'public',
+      isRankedMatch: true,
+      rankedPlayerCount: 8,
+      rankedReason: 'Ranked 8P public match',
+      gameState: finished8,
+      participantProfiles,
+      verifiedRegisteredProfileIds: verifiedIds,
+    });
+
+    assert.equal(awards.get(accounts[0].playerId)?.deckMode, 'double');
+    assert.equal(awards.get(accounts[0].playerId)?.pointsDelta, 12);
+    assert.equal(awards.get(accounts[7].playerId)?.pointsDelta, -10);
+
+    // 8P leaderboard shows the entries with deckMode === 'double'
+    const board8 = await leaderboard.getLeaderboard({
+      playerCount: 8,
+      period: 'all_time',
+      viewerPlayerId: accounts[0].playerId,
+    });
+    assert.equal(board8.deckMode, 'double');
+    assert.equal(board8.totalPlayers, 8);
+    assert.equal(board8.entries[0].playerId, accounts[0].playerId);
+    assert.equal(board8.entries[0].points, 12);
+
+    // Single Deck 4P leaderboard remains untouched / completely isolated
+    const board4 = await leaderboard.getLeaderboard({
+      playerCount: 4,
+      period: 'all_time',
+      viewerPlayerId: accounts[0].playerId,
+    });
+    assert.equal(board4.deckMode, 'single');
+    assert.equal(board4.totalPlayers, 0);
+
+    // Practice vs Bots 10P match saves cleanly without rejecting > 6 player counts
+    const practice10 = await profileStore.recordPracticeMatchCompleted(accounts[0].playerId, {
+      matchId: 'practice-10p-1',
+      difficulty: 'hard',
+      playerCount: 10,
+      yourSeatPlayerId: 'p1',
+      yourDisplayName: accounts[0].nickname,
+      yourFinishOrder: 2,
+      yourIsDonkey: false,
+      donkeySeatPlayerId: 'p10',
+      donkeyName: 'Bot 10',
+      endReason: 'completed',
+      tricksPlayed: 22,
+      standings: Array.from({ length: 10 }, (_, idx) => ({
+        seatPlayerId: `p${idx + 1}`,
+        name: idx === 0 ? accounts[0].nickname : `Bot ${idx + 1}`,
+        type: idx === 0 ? 'human' : 'bot',
+        finishOrder: idx === 9 ? null : idx + 1,
+        isDonkey: idx === 9,
+        removed: false,
+        departedSafe: false,
+        cardCount: idx === 9 ? 4 : 0,
+      })),
+    });
+    assert.equal(practice10.ok, true);
+  } finally {
+    db.close();
+  }
 });
 
 

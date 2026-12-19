@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   ACE_OF_SPADES_ID,
+  SECOND_ACE_OF_SPADES_ID,
   buildBotObservation,
   buildPublicMemory,
   canFinishPracticeSessionEarly,
@@ -10,6 +11,7 @@ import {
   chooseRandomLegalCard,
   continueAfterTrick,
   createDeck,
+  createDeckForPlayerCount,
   createInitialGameState,
   dealCards,
   getDiscardedCardsBySuit,
@@ -27,6 +29,7 @@ import {
   type GameState,
   type PlayerConfig,
 } from './index';
+import { buildTrickHistoryView } from '../lib/trickHistory';
 
 function makePlayers(count: number): PlayerConfig[] {
   return Array.from({ length: count }, (_, idx) => ({
@@ -1826,6 +1829,196 @@ describe('17. P1 Audit — Hard Bot Cut-Risk, Returned-Card Deduction, Endgame &
     assert.equal(totalCards, 52);
   });
 });
+
+describe('15. Double-Deck 7 to 12 Player Rules, Tie-Breaking & Bot Memory', () => {
+  it('deals 104 unique physical cards evenly across 7–12 players with expected counts', () => {
+    const expectedCounts: Record<number, number[]> = {
+      7: [15, 15, 15, 15, 15, 15, 14],
+      8: [13, 13, 13, 13, 13, 13, 13, 13],
+      9: [12, 12, 12, 12, 12, 11, 11, 11, 11],
+      10: [11, 11, 11, 11, 10, 10, 10, 10, 10, 10],
+      11: [10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 9],
+      12: [9, 9, 9, 9, 9, 9, 9, 9, 8, 8, 8, 8],
+    };
+
+    for (const playerCount of [7, 8, 9, 10, 11, 12] as const) {
+      const state = createInitialGameState(makePlayers(playerCount), {
+        rng: createSeededRng(700 + playerCount),
+      });
+      const counts = state.players.map((p) => p.hand.length);
+      assert.deepEqual(counts, expectedCounts[playerCount]);
+
+      const allIds = state.players.flatMap((p) => p.hand.map((c) => c.id));
+      assert.equal(allIds.length, 104);
+      assert.equal(new Set(allIds).size, 104);
+
+      const d2Count = allIds.filter((id) => id.startsWith('d2-')).length;
+      assert.equal(d2Count, 52);
+
+      // Starter must hold designated deck-1 Ace of Spades
+      const starter = state.players.find((p) => p.id === state.currentTurnPlayerId)!;
+      assert.ok(starter.hand.some((c) => c.id === ACE_OF_SPADES_ID));
+    }
+
+    const deck6 = createDeckForPlayerCount(6);
+    const deck7 = createDeckForPlayerCount(7);
+    assert.equal(deck6.length, 52);
+    assert.equal(deck7.length, 104);
+  });
+
+  it('allows opening with either A♠ when starter holds both, and rejects non-A♠ opening plays', () => {
+    const state = createInitialGameState(makePlayers(7), {
+      customHands: [
+        [
+          makeCard('spades', 14, 1),
+          makeCard('spades', 14, 2),
+          makeCard('hearts', 10, 1),
+        ],
+        [makeCard('spades', 9, 1), makeCard('hearts', 4, 1)],
+        [makeCard('spades', 8, 1)],
+        [makeCard('spades', 7, 1)],
+        [makeCard('spades', 6, 1)],
+        [makeCard('spades', 5, 1)],
+        [makeCard('spades', 4, 1)],
+      ],
+    });
+
+    assert.equal(state.currentTurnPlayerId, 'p1');
+    const legalIds = getLegalCards(state, 'p1').map((c) => c.id);
+    assert.deepEqual(legalIds.sort(), [ACE_OF_SPADES_ID, SECOND_ACE_OF_SPADES_ID].sort());
+
+    const rejectNonAce = playCard(state, 'p1', 'hearts-10');
+    assert.equal(rejectNonAce.ok, false);
+
+    // Starter may open with second deck's A♠ when holding both
+    const openSecondAce = playCard(state, 'p1', SECOND_ACE_OF_SPADES_ID);
+    assert.equal(openSecondAce.ok, true);
+    if (openSecondAce.ok) {
+      assert.equal(openSecondAce.state.isFirstTurnOfGame, false);
+      assert.equal(openSecondAce.state.currentTrick.ledSuit, 'spades');
+    }
+  });
+
+  it('breaks identical highest-card ties in favor of first played card on successful tricks, failed CUT tricks, and history display', () => {
+    // Case A: Successful trick tie -> p1 plays K♠ (deck 1), p2 plays K♠ (deck 2), p3 plays 3♠ -> p1 wins tie!
+    const successTie = createInitialGameState(makePlayers(3), {
+      customHands: [
+        [makeCard('spades', 13, 1), makeCard('hearts', 2, 1)],
+        [makeCard('spades', 13, 2), makeCard('hearts', 3, 1)],
+        [makeCard('spades', 3, 1), makeCard('hearts', 4, 1)],
+      ],
+    });
+    successTie.isFirstTurnOfGame = false;
+    successTie.currentTurnPlayerId = 'p1';
+    successTie.currentTrick = {
+      trickNumber: 2,
+      ledSuit: null,
+      plays: [],
+      expectedPlayerIds: ['p1', 'p2', 'p3'],
+    };
+
+    let s = (playCard(successTie, 'p1', 'spades-13') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p2', 'd2-spades-13') as { ok: true; state: GameState }).state;
+    s = (playCard(s, 'p3', 'spades-3') as { ok: true; state: GameState }).state;
+    assert.equal(s.lastOutcome?.type, 'success');
+    if (s.lastOutcome?.type === 'success') {
+      assert.equal(s.lastOutcome.highestPlay.playerId, 'p1');
+      assert.equal(s.lastOutcome.highestPlay.card.id, 'spades-13');
+      assert.equal(s.lastOutcome.nextLeaderId, 'p1');
+    }
+
+    // Case B: Failed CUT trick tie -> p1 leads K♦ (deck 2), p2 plays K♦ (deck 1), p3 cuts with 2♣ -> p1 collects!
+    const failTie = createInitialGameState(makePlayers(3), {
+      customHands: [
+        [makeCard('diamonds', 13, 2), makeCard('hearts', 2, 1)],
+        [makeCard('diamonds', 13, 1), makeCard('hearts', 3, 1)],
+        [makeCard('clubs', 2, 1), makeCard('hearts', 4, 1)],
+      ],
+    });
+    failTie.isFirstTurnOfGame = false;
+    failTie.currentTurnPlayerId = 'p1';
+    failTie.currentTrick = {
+      trickNumber: 2,
+      ledSuit: null,
+      plays: [],
+      expectedPlayerIds: ['p1', 'p2', 'p3'],
+    };
+
+    let f = (playCard(failTie, 'p1', 'd2-diamonds-13') as { ok: true; state: GameState }).state;
+    f = (playCard(f, 'p2', 'diamonds-13') as { ok: true; state: GameState }).state;
+    f = (playCard(f, 'p3', 'clubs-2') as { ok: true; state: GameState }).state;
+    assert.equal(f.lastOutcome?.type, 'failed');
+    if (f.lastOutcome?.type === 'failed') {
+      assert.equal(f.lastOutcome.collectorId, 'p1');
+      assert.equal(f.lastOutcome.nextLeaderId, 'p1');
+      assert.equal(f.players[0].hand.length, 4); // kept 2♥ + collected 3 cards
+      assert.equal(f.players[1].hand.length, 1);
+    }
+
+    // TrickHistory view must highlight ONLY the first-played winning tied card (p1's d2-diamonds-13)
+    const historyView = buildTrickHistoryView(f.trickHistory, f.players);
+    const plays = historyView.entries[0].plays;
+    assert.equal(plays[0].card.id, 'd2-diamonds-13');
+    assert.equal(plays[0].isHighestLed, true);
+    assert.equal(plays[1].card.id, 'diamonds-13');
+    assert.equal(plays[1].isHighestLed, false);
+  });
+
+  it('tracks 2-deck remaining suit counts (26 per suit) and completes full 7–12 player games across Easy/Medium/Hard with 104-card conservation', () => {
+    const state12 = createInitialGameState(makePlayers(12), {
+      difficulty: 'medium',
+      rng: createSeededRng(1201),
+    });
+    const fullCounts = getPublicRemainingSuitCounts(state12.removedCards, 2);
+    assert.deepEqual(fullCounts, { spades: 26, hearts: 26, diamonds: 26, clubs: 26 });
+
+    const obs12 = buildBotObservation(state12, 'p1');
+    const mem12 = buildPublicMemory(obs12);
+    assert.equal(mem12.totalUnseenCards, 104 - state12.players[0].hand.length);
+
+    // Non-first-turn Medium hint with a valid off-suit cut situation
+    const hintState: GameState = {
+      ...state12,
+      isFirstTurnOfGame: false,
+      currentTurnPlayerId: 'p1',
+      currentTrick: {
+        trickNumber: 2,
+        ledSuit: 'clubs',
+        plays: [{ playerId: 'p2', card: makeCard('clubs', 10), order: 0 }],
+        expectedPlayerIds: state12.players.map((p) => p.id),
+      },
+      players: state12.players.map((p, idx) =>
+        idx === 0
+          ? { ...p, hand: [makeCard('hearts', 4), makeCard('spades', 5)] }
+          : p
+      ),
+    };
+    const hint = getMediumStrategicHint(hintState, 'p1');
+    assert.equal(hint, 'An off-suit play will end this trick.');
+
+    for (const count of [7, 8, 9, 10, 11, 12] as const) {
+      for (const diff of ['easy', 'medium', 'hard'] as const) {
+        const players: PlayerConfig[] = Array.from({ length: count }, (_, i) => ({
+          id: `b${i + 1}`,
+          name: `Bot ${i + 1}`,
+          type: 'bot',
+        }));
+        const rng = createSeededRng(count * 100 + diff.length);
+        const init = createInitialGameState(players, { difficulty: diff, rng });
+        const res = resolveRemainingBotMatch(init, rng);
+        assert.equal(res.ok, true, `${count}P ${diff} match must resolve cleanly`);
+        if (!res.ok) continue;
+        const finalState = res.state;
+        assert.equal(finalState.phase, 'finished', `${count}P ${diff} match must finish cleanly`);
+        const total =
+          finalState.removedCards.length +
+          finalState.players.reduce((sum, p) => sum + p.hand.length, 0);
+        assert.equal(total, 104, `${count}P ${diff} must conserve all 104 cards`);
+      }
+    }
+  });
+});
+
 
 
 

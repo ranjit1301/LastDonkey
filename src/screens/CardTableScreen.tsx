@@ -19,7 +19,9 @@ import {
   canFinishPracticeSessionEarly,
   DIFFICULTY_META,
   formatCard,
+  getDeckCountForPlayerCount,
   getMediumStrategicHint,
+  getTotalCardCountForPlayerCount,
   isRedSuit,
   sortHand,
   SUIT_NAMES,
@@ -100,6 +102,7 @@ import {
   computePortraitBottomChatHeightPx,
   getOpponentBadgeAlignment,
 } from '../lib/tableSeatLayout';
+import { buildSuitJumpGroups } from '../lib/handLayout';
 import { deriveTableTurnState } from '../lib/tableTurnState';
 import {
   buildTurnKey,
@@ -297,9 +300,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   const lastCelebratedKeyRef = useRef<string | null>(null);
   const [isChatTyping, setIsChatTyping] = useState(false);
   const centerFeltRef = useRef<HTMLElement | null>(null);
+  const tableViewportRef = useRef<HTMLDivElement | null>(null);
+  const tableMainRef = useRef<HTMLElement | null>(null);
+  const [measuredContainerSize, setMeasuredContainerSize] = useState<{
+    mainWidth: number;
+    viewportWidth: number;
+    viewportHeight: number;
+  } | null>(null);
 
   const difficulty: DifficultyMode = gameState.difficulty ?? 'easy';
   const players = useMemo(() => normalizePlayers(gameState), [gameState]);
+  const deckCount = getDeckCountForPlayerCount(players.length);
+  const totalDeckCards = getTotalCardCountForPlayerCount(players.length);
+  const uniqueDiscardedCount = useMemo(
+    () => Math.min(totalDeckCards, new Set(gameState.removedCards.map((c) => c.id)).size),
+    [gameState.removedCards, totalDeckCards]
+  );
+  const totalRemainingCards = Math.max(0, totalDeckCards - uniqueDiscardedCount);
   const humanPlayers = useMemo(() => players.filter((p) => p.type === 'human'), [players]);
   const isPassAndPlay = !isOnline && humanPlayers.length > 1;
 
@@ -448,11 +465,56 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           : 0)
   );
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof ResizeObserver === 'undefined') return;
+    const viewportEl = tableViewportRef.current;
+    const mainEl = tableMainRef.current;
+    if (!viewportEl && !mainEl) return;
+
+    const updateMeasurement = () => {
+      const vpW = Math.round(viewportEl?.clientWidth ?? 0);
+      const vpH = Math.round(viewportEl?.clientHeight ?? 0);
+      const mainW = Math.round(mainEl?.clientWidth ?? 0);
+      if (vpH < 200 || (vpW < 200 && mainW < 200)) return;
+      setMeasuredContainerSize((prev) => {
+        if (
+          prev &&
+          prev.mainWidth === mainW &&
+          prev.viewportWidth === vpW &&
+          prev.viewportHeight === vpH
+        ) {
+          return prev;
+        }
+        return { mainWidth: mainW, viewportWidth: vpW, viewportHeight: vpH };
+      });
+    };
+
+    updateMeasurement();
+    const observer = new ResizeObserver(updateMeasurement);
+    if (viewportEl) observer.observe(viewportEl);
+    if (mainEl && mainEl !== viewportEl) observer.observe(mainEl);
+    return () => observer.disconnect();
+  }, [hasOnlineChat, isChatRightDocked, roomChat?.isOpen, difficulty]);
+
+  const isExpandedTable = players.length >= 7;
+  const fallbackLayoutWidth =
+    isExpandedTable && difficulty === 'easy' && viewport.width >= 1024
+      ? Math.max(320, effectiveTableWidth - 288)
+      : effectiveTableWidth;
+  const measuredMainWidth =
+    measuredContainerSize && measuredContainerSize.mainWidth >= 240
+      ? measuredContainerSize.mainWidth
+      : fallbackLayoutWidth;
+  const measuredViewportHeight =
+    measuredContainerSize && measuredContainerSize.viewportHeight >= 220
+      ? measuredContainerSize.viewportHeight
+      : viewport.visualHeight;
+
   const mobileLayout = useMemo(
     () =>
       computeMobileTableLayout({
-        viewportWidth: effectiveTableWidth,
-        viewportHeight: viewport.visualHeight,
+        viewportWidth: measuredMainWidth,
+        viewportHeight: measuredViewportHeight,
         totalPlayers: players.length,
         playedCardsCount: gameState.currentTrick.plays.length,
         handSize: perspectivePlayer.hand.length,
@@ -463,8 +525,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         keyboardOpen: viewport.keyboardOpen,
       }),
     [
-      effectiveTableWidth,
-      viewport.visualHeight,
+      measuredMainWidth,
+      measuredViewportHeight,
       players.length,
       gameState.currentTrick.plays.length,
       perspectivePlayer.hand.length,
@@ -689,7 +751,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     return (
       plays
         .filter((tp) => tp.card.suit === ledSuit)
-        .sort((a, b) => b.card.rank - a.card.rank)[0] ?? null
+        .sort((a, b) => b.card.rank - a.card.rank || a.order - b.order)[0] ?? null
     );
   }, [gameState.currentTrick]);
 
@@ -1260,10 +1322,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
   return (
     <div
+      ref={tableViewportRef}
       data-testid="card-table-viewport"
       data-game-speed={effectiveGameSpeed}
+      data-expanded-table={isExpandedTable ? 'true' : 'false'}
       data-compact-landscape={mobileLayout.isCompactLandscape ? 'true' : 'false'}
       data-compact-portrait={mobileLayout.isCompactPortrait ? 'true' : 'false'}
+      data-tight-expanded-portrait={mobileLayout.isTightExpandedPortrait ? 'true' : 'false'}
+      data-compact-desktop={mobileLayout.isCompactDesktop ? 'true' : 'false'}
+      data-measured-table-width={measuredMainWidth}
+      data-measured-table-height={measuredViewportHeight}
       className="h-[min(100dvh,var(--table-viewport-h,100dvh))] max-h-[min(100dvh,var(--table-viewport-h,100dvh))] flex flex-col skeuo-canvas overflow-hidden overscroll-none safe-px-screen"
     >
       {/* Top Brushed Silver-Linen Header Bar */}
@@ -1271,11 +1339,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         className={`shrink-0 walnut-rail px-2 sm:px-5 ${
           mobileLayout.isCompactLandscape
             ? 'pt-[max(env(safe-area-inset-top,0px),0.0625rem)] pb-[2px]'
-            : mobileLayout.isCompactPortrait
-              ? 'pt-[calc(env(safe-area-inset-top,0px)+0.2rem)] pb-1'
-              : `pt-[calc(env(safe-area-inset-top,0px)+0.35rem)] ${
-                  mobileLayout.density === 'ultra' ? 'pb-1' : 'pb-1.5'
-                } sm:pt-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:pb-1.5`
+            : mobileLayout.isExpandedTable && mobileLayout.isMobile
+              ? 'pt-[calc(env(safe-area-inset-top,0px)+0.15rem)] pb-0.5'
+              : mobileLayout.isCompactDesktop
+                ? 'pt-[calc(env(safe-area-inset-top,0px)+0.25rem)] pb-1'
+                : mobileLayout.isCompactPortrait
+                  ? 'pt-[calc(env(safe-area-inset-top,0px)+0.2rem)] pb-1'
+                  : `pt-[calc(env(safe-area-inset-top,0px)+0.35rem)] ${
+                      mobileLayout.density === 'ultra' ? 'pb-1' : 'pb-1.5'
+                    } sm:pt-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:pb-1.5`
         } flex items-center justify-between gap-1.5 sm:gap-2 z-30`}
       >
         {/* Left: Exit Button (Disabled Mid-Trick) + Room Code Plaque + Difficulty Badge */}
@@ -1322,23 +1394,24 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             <button
               type="button"
               onClick={() => setDiscardDrawerOpen(true)}
-              aria-label={`Open discarded cards tracker (${gameState.removedCards.length} discarded)`}
+              aria-label={`Open card tracker (${totalRemainingCards} in game, ${uniqueDiscardedCount} discarded)`}
               className="lg:hidden min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full skeuo-btn-ivory text-[11px] font-bold text-[#231D17] dark:text-[#E6EEF9] inline-flex items-center gap-1 cursor-pointer tabular-nums whitespace-nowrap"
             >
               <Layers className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
               <span className="hidden min-[380px]:inline">Out:</span>
-              <span>{gameState.removedCards.length}</span>
+              <span>{uniqueDiscardedCount}</span>
             </button>
           )}
 
           {difficulty !== 'hard' && (
             <div
+              title={`Still in game: ${totalRemainingCards} · Permanently discarded: ${uniqueDiscardedCount}`}
               className={`${
                 difficulty === 'easy' ? 'hidden lg:inline-flex' : 'inline-flex'
               } px-2.5 py-0.5 sm:py-1 rounded-full skeuo-recessed text-[11px] sm:text-xs font-bold text-[#2D251C] dark:text-[#DCE6F5] items-center gap-1.5 tabular-nums whitespace-nowrap`}
             >
               <Trash2 className="w-3.5 h-3.5 text-[#8E6520] dark:text-[#F59E0B]" aria-hidden="true" />
-              <span>Out: {gameState.removedCards.length}</span>
+              <span>Out: {uniqueDiscardedCount}</span>
             </div>
           )}
 
@@ -1362,46 +1435,17 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             </button>
           )}
 
-          {onSendEmoji && (
-            <TableEmojiPickerButton
-              targets={emojiTargetOptions}
-              onSendEmoji={onSendEmoji}
-              cooldownUntilMs={emojiCooldownUntilMs}
-              disabled={isOnline && connectionInfo.status !== 'connected'}
-            />
-          )}
-
-          {isChatRightDocked && onlineRoom && roomChat && (
-            <RoomChatToggleButton
-              unreadCount={roomChat.unreadCount}
-              isOpen={roomChat.isOpen}
-              onToggle={roomChat.onToggleOpen}
-              compact
-            />
-          )}
-
           {voiceEnabled &&
             voiceSnapshot &&
             onlineRoom &&
             onJoinVoice &&
             onLeaveVoice &&
-            onToggleVoiceMic &&
-            onToggleVoiceSpeaker &&
-            onSetVoiceMode &&
-            onVoicePttChange &&
-            onToggleVoicePeerMuted &&
             onDismissVoiceError && (
               <VoiceChatControls
                 snapshot={voiceSnapshot}
-                roster={voiceRoster}
-                myPlayerId={onlineRoom.yourPlayerId}
                 onJoinVoice={onJoinVoice}
                 onLeaveVoice={onLeaveVoice}
                 onToggleMic={onToggleVoiceMic}
-                onToggleSpeaker={onToggleVoiceSpeaker}
-                onSetMode={onSetVoiceMode}
-                onPttChange={onVoicePttChange}
-                onTogglePeerMuted={onToggleVoicePeerMuted}
                 onDismissError={onDismissVoiceError}
               />
             )}
@@ -1482,19 +1526,26 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
         {/* Main Table Body */}
         <main
+          ref={tableMainRef}
           data-testid="card-table-main"
           className={`flex-1 min-w-0 min-h-0 relative flex flex-col justify-between overflow-x-hidden ${
             mobileLayout.allowsFallbackScroll ? 'overflow-y-auto' : 'overflow-y-hidden'
           } ${
             mobileLayout.isCompactLandscape
-              ? 'gap-[2px] px-2 py-[2px]'
-              : mobileLayout.isCompactPortrait
-                ? `gap-1 px-2 pt-1 ${isChatBottomDocked ? 'pb-0.5' : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.25rem)]'}`
-                : `gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 ${
-                    isChatBottomDocked
-                      ? 'pb-1'
-                      : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.4rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]'
-                  }`
+              ? isExpandedTable
+                ? 'gap-[1px] px-2 py-[1px]'
+                : 'gap-[2px] px-2 py-[2px]'
+              : mobileLayout.isTightExpandedPortrait
+                ? `gap-0.5 px-2 pt-0.5 ${isChatBottomDocked ? 'pb-0.5' : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.2rem)]'}`
+                : mobileLayout.isCompactPortrait
+                  ? `gap-1 px-2 pt-1 ${isChatBottomDocked ? 'pb-0.5' : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.25rem)]'}`
+                  : mobileLayout.isCompactDesktop
+                    ? 'gap-1 px-3 sm:px-5 pt-1 pb-1.5'
+                    : `gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 ${
+                        isChatBottomDocked
+                          ? 'pb-1'
+                          : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.4rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]'
+                      }`
           }`}
         >
           {/* MEDIUM MODE ONLY: Exact Remaining Suit Counts + Occasional Unobtrusive Hint */}
@@ -1502,7 +1553,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             <MediumAssistBar
               removedCards={gameState.removedCards}
               hint={mediumHint}
-              compact={useCompactSize}
+              compact={useCompactSize || mobileLayout.isCompactDesktop}
+              deckCount={deckCount}
             />
           )}
 
@@ -1512,8 +1564,17 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             data-testid="original-opponents-row"
             className="relative z-20 shrink-0 w-full max-w-5xl mx-auto"
           >
-            <div className={mobileLayout.opponentContainerClass}>
-              {opponents.map((opp, oppIdx) => {
+            {(() => {
+              const badgeGridCols = mobileLayout.isExpandedTable
+                ? mobileLayout.opponentGridCols
+                : undefined;
+
+              const renderOpponentSeatCard = (
+                opp: UnifiedPlayer,
+                oppIdx: number,
+                isExpandedTopRow: boolean,
+                extraWidthClass = ''
+              ) => {
                 const isTurn =
                   gameState.phase === 'playing' && gameState.currentTurnPlayerId === opp.id;
                 const hasPlayedThisTrick = gameState.currentTrick.plays.some(
@@ -1530,20 +1591,28 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     : null;
                 const isCutterTaunt = activeRangVapasReaction?.cutterId === opp.id;
                 const oppEmojiReaction = activeEmojiBySeatId.get(opp.id) ?? null;
+                const oppChatBubble = roomChat?.incomingBubblesByPlayerId?.[opp.id] ?? null;
 
-                // Use compact horizontal seat plaques on desktop (all 2P–6P) and whenever mobile/landscape width allows;
-                // use full-width-name 2-row plaques in narrow landscape seats (e.g. 6P with chat open) so names stay readable.
+                // Use compact horizontal seat plaques on desktop (2P–6P and wide 7–12P) and whenever mobile/landscape width allows;
+                // use full-width-name 2-row plaques in narrow landscape seats or compact 7–12P grids so names stay readable.
                 const isHorizontalOnMobile = mobileLayout.useHorizontalOpponentPlaque;
-                const isLandscapeTwoRowSeat =
-                  mobileLayout.isCompactLandscape && !isHorizontalOnMobile;
-                const seatDirectionClass = isLandscapeTwoRowSeat
-                  ? 'flex-col items-stretch text-left gap-[1px] px-1.5 py-[2px]'
+                const useTwoRowCompactSeat =
+                  !isHorizontalOnMobile &&
+                  (mobileLayout.isCompactLandscape || mobileLayout.isExpandedTable);
+                const seatDirectionClass = useTwoRowCompactSeat
+                  ? mobileLayout.isExpandedTable
+                    ? mobileLayout.isCompactLandscape
+                      ? 'flex-col items-stretch text-left gap-[1px] px-0.5 py-[1px]'
+                      : 'flex-col items-stretch text-left gap-[1px] px-0.5 py-[1.5px]'
+                    : 'flex-col items-stretch text-left gap-[1px] px-1.5 py-[2px]'
                   : isHorizontalOnMobile
                     ? mobileLayout.isCompactLandscape
                       ? 'flex-row items-center text-left gap-1 px-1.5 py-[2px]'
-                      : mobileLayout.isCompactPortrait
+                      : mobileLayout.isExpandedTable
                         ? 'flex-row items-center text-left gap-1.5 px-2 py-1'
-                        : 'flex-row items-center text-left gap-2 sm:gap-2.5 px-2.5 py-1.5'
+                        : mobileLayout.isCompactPortrait
+                          ? 'flex-row items-center text-left gap-1.5 px-2 py-1'
+                          : 'flex-row items-center text-left gap-2 sm:gap-2.5 px-2.5 py-1.5'
                     : mobileLayout.isDenseMobileOpponents
                       ? useCompactSize
                         ? 'flex-col sm:flex-row items-center text-center sm:text-left gap-0.5 sm:gap-1.5 px-1 py-0.5 sm:px-1.5 sm:py-0.5'
@@ -1556,7 +1625,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   <div
                     data-player-avatar-target={opp.id}
                     className={`shrink-0 ${
-                      mobileLayout.isCompactLandscape ? 'table-opp-avatar-compact-landscape' : ''
+                      mobileLayout.isExpandedTable && useTwoRowCompactSeat
+                        ? 'table-opp-avatar-expanded-compact'
+                        : mobileLayout.isCompactLandscape
+                          ? 'table-opp-avatar-compact-landscape'
+                          : ''
                     }`}
                   >
                     <PlayerAvatar
@@ -1567,7 +1640,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       botAvatarId={opp.botAvatarId}
                       playerId={opp.id}
                       size={
-                        mobileLayout.isMobile || mobileLayout.isCompactLandscape
+                        mobileLayout.isMobile ||
+                        mobileLayout.isCompactLandscape ||
+                        mobileLayout.isExpandedTable
                           ? mobileLayout.opponentAvatarSize
                           : 'sm'
                       }
@@ -1583,7 +1658,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       trickRole={oppTrickRole}
                       disconnected={!opp.connected && opp.type === 'human' && !opp.finished}
                       penaltyDelta={penaltyDelta}
-                      badgeAlign={getOpponentBadgeAlignment(oppIdx, opponents.length)}
+                      badgeAlign={getOpponentBadgeAlignment(oppIdx, opponents.length, badgeGridCols)}
                       animated={animationsActive}
                     />
                   </div>
@@ -1592,17 +1667,17 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 const renderOppStatusRow = (alignLeft: boolean) => (
                   <div
                     className={`${
-                      useCompactSize ? 'mt-0' : 'mt-0.5'
+                      useCompactSize || mobileLayout.isExpandedTable ? 'mt-0' : 'mt-0.5'
                     } ${
                       alignLeft
                         ? 'justify-start'
                         : isHorizontalOnMobile
                           ? 'justify-start'
-                          : mobileLayout.isCompactLandscape
+                          : mobileLayout.isCompactLandscape || useTwoRowCompactSeat
                             ? 'justify-end'
                             : 'justify-center sm:justify-start'
                     } ${
-                      isLandscapeTwoRowSeat ? 'text-[9.5px]' : 'text-[10px] sm:text-[11px]'
+                      useTwoRowCompactSeat ? 'text-[9.5px]' : 'text-[10px] sm:text-[11px]'
                     } text-[#5A4D3F] dark:text-[#9AA8BE] tabular-nums leading-tight flex items-center gap-1 max-w-full overflow-hidden`}
                   >
                     {opp.removed ? (
@@ -1614,25 +1689,29 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     ) : (
                       <>
                         <span
-                          className={`px-1 py-[0.5px] rounded skeuo-recessed font-mono font-bold whitespace-nowrap shrink-0 ${
+                          className={`${
+                            mobileLayout.isExpandedTable ? 'px-[3px] py-0' : 'px-1 py-[0.5px]'
+                          } rounded skeuo-recessed font-mono font-bold whitespace-nowrap shrink-0 ${
                             isTurn
                               ? 'text-[#231D17] dark:text-[#4ADE80] dark:border-[#2E9E66]/65'
                               : 'text-[#231D17] dark:text-[#DCE6F5]'
                           }`}
                         >
-                          <span className="sm:hidden">{opp.cardCount}c</span>
-                          <span className={mobileLayout.isCompactLandscape ? 'inline' : 'hidden sm:inline'}>
-                            {mobileLayout.isCompactLandscape
-                              ? `${opp.cardCount}c`
-                              : `${opp.cardCount} ${opp.cardCount === 1 ? 'card' : 'cards'}`}
+                          <span className={useTwoRowCompactSeat || mobileLayout.isExpandedTable ? 'inline' : 'sm:hidden'}>
+                            {opp.cardCount}c
                           </span>
+                          {!useTwoRowCompactSeat && !mobileLayout.isExpandedTable && (
+                            <span className="hidden sm:inline">
+                              {opp.cardCount} {opp.cardCount === 1 ? 'card' : 'cards'}
+                            </span>
+                          )}
                         </span>
                         {!opp.connected && opp.type === 'human' ? (
                           <span className="inline-flex items-center gap-0.5 text-[#B4281B] dark:text-[#F87171] font-bold whitespace-nowrap truncate">
                             <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
                             <span className="hidden sm:inline">Off</span>
                           </span>
-                        ) : isTurn ? (
+                        ) : mobileLayout.isExpandedTable ? null : isTurn ? (
                           <span
                             className={`text-[#17683C] dark:text-[#4ADE80] font-extrabold whitespace-nowrap truncate ${
                               mobileLayout.isDenseMobileOpponents && !mobileLayout.isCompactLandscape
@@ -1650,7 +1729,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                 : ''
                             }`}
                           >
-                            {isLandscapeTwoRowSeat ? '· P' : '· Played'}
+                            {useTwoRowCompactSeat ? '· P' : '· Played'}
                           </span>
                         ) : null}
                       </>
@@ -1658,27 +1737,38 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   </div>
                 );
 
+                // In 7-12P 2-row grids, Row 1 bubbles/reactions dock neatly inside the open top felt corners (never obscuring Row 2 opponents).
+                const attachInlineOnSeat = !mobileLayout.isExpandedTable || !isExpandedTopRow;
+                const seatAlign = getOpponentBadgeAlignment(oppIdx, opponents.length, badgeGridCols);
+
                 return (
                   <div
                     key={opp.id}
                     data-player-seat-id={opp.id}
                     data-active-seat={isTurn ? 'true' : 'false'}
                     data-trick-role={oppTrickRole ?? 'none'}
-                    data-seat-layout={isLandscapeTwoRowSeat ? 'two-row-full-name' : 'standard'}
+                    data-seat-layout={useTwoRowCompactSeat ? 'two-row-full-name' : 'standard'}
                     className={`relative ${
+                      mobileLayout.isExpandedTable &&
+                      (oppEmojiReaction || oppChatBubble || isCutterHighlight || isCollectorHighlight)
+                        ? 'z-30'
+                        : ''
+                    } ${
                       mobileLayout.isCompactLandscape ? 'rounded-xl' : 'rounded-xl sm:rounded-2xl'
-                    } ${seatDirectionClass} flex transition-all border ${mobileLayout.opponentCardClass} ${
+                    } ${seatDirectionClass} flex transition-all border ${
+                      extraWidthClass || mobileLayout.opponentCardClass
+                    } ${
                       isCutterHighlight
                         ? 'cutter-tile-glow'
                         : isCollectorHighlight
                           ? 'collector-tile-glow'
                           : isTurn
                             ? 'active-turn-seat'
-                              : opp.finished
-                                ? 'bg-[#EDF8F1] border-[#96CCA9] dark:bg-[#132C21] dark:border-[#2C885B] opacity-90'
-                                : opp.removed
-                                  ? 'bg-[#F3ECE4] border-[#D5C9BA] dark:bg-[#1B202C] dark:border-[#323C4F] opacity-65'
-                                  : 'skeuo-panel'
+                            : opp.finished
+                              ? 'bg-[#EDF8F1] border-[#96CCA9] dark:bg-[#132C21] dark:border-[#2C885B] opacity-90'
+                              : opp.removed
+                                ? 'bg-[#F3ECE4] border-[#D5C9BA] dark:bg-[#1B202C] dark:border-[#323C4F] opacity-65'
+                                : 'skeuo-panel'
                     }`}
                   >
                     <ActivePlayerCountdownBorder
@@ -1690,44 +1780,55 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       strokeWidth={3.5}
                       testId={`opponent-countdown-border-${opp.id}`}
                     />
-                    <AnimatePresence>
-                      {oppEmojiReaction && (
-                        <EmojiReactionBubble
-                          key={oppEmojiReaction.id}
-                          reaction={oppEmojiReaction}
-                          placement="bottom"
-                          animated={animationsActive}
-                        />
-                      )}
-                    </AnimatePresence>
-                    {(() => {
-                      const oppChatBubble = roomChat?.incomingBubblesByPlayerId?.[opp.id] ?? null;
-                      return (
+                    {attachInlineOnSeat && (
+                      <>
+                        <AnimatePresence>
+                          {oppEmojiReaction && (
+                            <EmojiReactionBubble
+                              key={oppEmojiReaction.id}
+                              reaction={oppEmojiReaction}
+                              placement="bottom"
+                              align={seatAlign}
+                              compact={mobileLayout.isCompactLandscape || mobileLayout.isExpandedTable}
+                              animated={animationsActive}
+                            />
+                          )}
+                        </AnimatePresence>
                         <AnimatePresence>
                           {oppChatBubble && (
                             <ChatSpeechBubble
                               key={oppChatBubble.id}
                               bubble={oppChatBubble}
-                              align={getOpponentBadgeAlignment(oppIdx, opponents.length)}
+                              align={seatAlign}
                               sideOfSeat={opponents.length === 1}
-                              compact={mobileLayout.isCompactLandscape}
+                              compact={mobileLayout.isCompactLandscape || mobileLayout.isExpandedTable}
                               animated={animationsActive}
                             />
                           )}
                         </AnimatePresence>
-                      );
-                    })()}
+                      </>
+                    )}
 
-                    {isLandscapeTwoRowSeat ? (
+                    {useTwoRowCompactSeat ? (
                       <>
-                        <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                        <div
+                          className={`flex items-center justify-between ${
+                            mobileLayout.isExpandedTable ? 'gap-0.5' : 'gap-1'
+                          } w-full min-w-0`}
+                        >
                           {renderOppAvatar()}
                           <div className="min-w-0 flex-1 flex justify-end">
                             {renderOppStatusRow(false)}
                           </div>
                         </div>
                         <div
-                          className="w-full text-[10px] font-display font-bold text-[#231D17] dark:text-[#F4F7FC] truncate leading-[12px]"
+                          className={`table-seat-player-name w-full ${
+                            mobileLayout.isExpandedTable
+                              ? mobileLayout.isCompactLandscape
+                                ? 'font-sans text-[9.5px] leading-[10.5px] tracking-[-0.02em]'
+                                : 'font-sans text-[9.5px] sm:text-[11.5px] leading-[11.5px] sm:leading-[13.5px] tracking-[-0.02em]'
+                              : 'font-display text-[10px] leading-[12px]'
+                          } font-bold text-[#231D17] dark:text-[#F4F7FC] truncate`}
                           title={opp.name}
                         >
                           {opp.name}
@@ -1739,13 +1840,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
                         <div className="min-w-0 flex-1 w-full">
                           <div
-                            className={`${
-                              mobileLayout.isCompactLandscape
-                                ? 'text-[10.5px]'
-                                : mobileLayout.isDenseMobileOpponents
-                                  ? 'text-[10px] sm:text-[13px]'
-                                  : 'text-[11px] sm:text-[13px]'
-                            } font-display font-bold text-[#231D17] dark:text-[#F4F7FC] truncate leading-tight`}
+                            className={`table-seat-player-name ${
+                              mobileLayout.isExpandedTable
+                                ? 'font-sans text-[11px] sm:text-[12px] tracking-[-0.015em]'
+                                : mobileLayout.isCompactLandscape
+                                  ? 'font-display text-[10.5px]'
+                                  : mobileLayout.isDenseMobileOpponents
+                                    ? 'font-display text-[10px] sm:text-[13px]'
+                                    : 'font-display text-[11px] sm:text-[13px]'
+                            } font-bold text-[#231D17] dark:text-[#F4F7FC] truncate leading-tight`}
                             title={opp.name}
                           >
                             {opp.name}
@@ -1757,8 +1860,68 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     )}
                   </div>
                 );
-              })}
-            </div>
+              };
+
+              if (!mobileLayout.isExpandedTable) {
+                return (
+                  <div className={mobileLayout.opponentContainerClass}>
+                    {opponents.map((opp, oppIdx) =>
+                      renderOpponentSeatCard(opp, oppIdx, false)
+                    )}
+                  </div>
+                );
+              }
+
+              const cols = mobileLayout.opponentGridCols;
+              const topRowOpps = opponents.slice(0, cols);
+              const bottomRowOpps = opponents.slice(cols);
+              const bottomMatchesTopCount = bottomRowOpps.length === cols;
+              const centeredRow2SeatWidthClass = mobileLayout.isCompactLandscape
+                ? cols === 4
+                  ? 'w-[calc((100%-12px)/4)] shrink-0'
+                  : cols === 5
+                    ? 'w-[calc((100%-16px)/5)] shrink-0'
+                    : 'w-[calc((100%-20px)/6)] shrink-0'
+                : cols === 4
+                  ? 'w-[calc((100%-12px)/4)] sm:w-[calc((100%-24px)/4)] shrink-0'
+                  : cols === 5
+                    ? 'w-[calc((100%-16px)/5)] sm:w-[calc((100%-32px)/5)] shrink-0'
+                    : 'w-[calc((100%-20px)/6)] sm:w-[calc((100%-40px)/6)] shrink-0';
+
+              return (
+                <div
+                  data-testid="expanded-opponents-grid"
+                  data-row1-count={topRowOpps.length}
+                  data-row2-count={bottomRowOpps.length}
+                  className={mobileLayout.isCompactLandscape ? 'space-y-[2px]' : 'space-y-1'}
+                >
+                  <div data-testid="opponents-row-1" className={mobileLayout.opponentContainerClass}>
+                    {topRowOpps.map((opp, idx) => renderOpponentSeatCard(opp, idx, true))}
+                  </div>
+                  {bottomRowOpps.length > 0 && (
+                    <div
+                      data-testid="opponents-row-2"
+                      className={
+                        bottomMatchesTopCount
+                          ? mobileLayout.opponentContainerClass
+                          : `flex items-stretch justify-center ${
+                              mobileLayout.isCompactLandscape ? 'gap-1' : 'gap-1 sm:gap-2'
+                            }${cols === 3 ? ' max-w-[540px] mx-auto' : ''}`
+                      }
+                    >
+                      {bottomRowOpps.map((opp, idx) =>
+                        renderOpponentSeatCard(
+                          opp,
+                          cols + idx,
+                          false,
+                          bottomMatchesTopCount ? '' : centeredRow2SeatWidthClass
+                        )
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </section>
 
           {/* CENTRAL FRAMED EMERALD PLAYING SURFACE — Spacious 3-Zone Parlor Layout */}
@@ -1769,13 +1932,17 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             className={`flex-1 ${
               mobileLayout.isCompactLandscape
                 ? 'min-h-fit overflow-x-clip rounded-[16px] gap-0 px-2 py-0.5'
-                : mobileLayout.isCompactPortrait || effectiveChatTyping || viewport.keyboardOpen
-                  ? `${
-                      effectiveChatTyping || viewport.keyboardOpen
-                        ? 'min-h-fit overflow-x-clip'
-                        : 'min-h-[100px] overflow-hidden'
-                    } rounded-[20px] gap-0.5 px-2.5 py-1`
-                  : 'min-h-[176px] sm:min-h-[220px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5'
+                : mobileLayout.isTightExpandedPortrait
+                  ? 'min-h-[92px] overflow-hidden rounded-[18px] gap-0.5 px-2 py-0.5'
+                  : mobileLayout.isCompactPortrait || effectiveChatTyping || viewport.keyboardOpen
+                    ? `${
+                        effectiveChatTyping || viewport.keyboardOpen
+                          ? 'min-h-fit overflow-x-clip'
+                          : 'min-h-[100px] overflow-hidden'
+                      } rounded-[20px] gap-0.5 px-2.5 py-1`
+                    : mobileLayout.isExpandedTable
+                      ? 'min-h-fit overflow-hidden rounded-[22px] sm:rounded-[24px] gap-1 px-2.5 sm:px-5 py-1.5 sm:py-2'
+                      : 'min-h-[176px] sm:min-h-[220px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5'
             } w-full max-w-5xl mx-auto skeuo-table-well flex flex-col items-center justify-between relative z-10`}
           >
             {/* Clipped decorative border/filigree wrapper so center felt never slices Zone 3 banners or CUT badges */}
@@ -1794,14 +1961,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               </span>
             </div>
 
-            {/* Zone 1 (Top): Led Suit Plaque / Trick Lead Cue */}
-            <div className="relative z-10 flex items-center justify-center gap-2 flex-wrap shrink-0">
-              {ledSuit ? (
+            {/* Zone 1 (Top): Led Suit Plaque + Non-Obscuring Row 1 Detached Speech/Emoji Callouts in 7–12P */}
+            {(() => {
+              const suitPillNode = ledSuit ? (
                 <div
-                  className={`inline-flex items-center gap-1 rounded-full skeuo-emblem-plaque dark:bg-none dark:bg-[#17202C]/90 dark:border dark:border-[#394860] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] text-[#231D17] dark:text-[#EBF2FC] ${
+                  className={`inline-flex items-center gap-1 rounded-full skeuo-emblem-plaque dark:bg-none dark:bg-[#17202C]/90 dark:border dark:border-[#394860] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] text-[#231D17] dark:text-[#EBF2FC] shrink-0 ${
                     mobileLayout.isCompactLandscape
                       ? 'px-2.5 py-0 text-[10px] leading-[16px]'
-                      : 'px-3 sm:px-4 py-0.5 sm:py-1 text-xs sm:text-sm'
+                      : mobileLayout.isTightExpandedPortrait
+                        ? 'px-2.5 py-0 text-[11px]'
+                        : 'px-3 sm:px-4 py-0.5 sm:py-1 text-xs sm:text-sm'
                   } font-bold`}
                 >
                   <span className="text-[#645748] dark:text-[#A4B3C8] font-semibold">Suit:</span>
@@ -1826,10 +1995,12 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 </div>
               ) : (
                 <div
-                  className={`inline-flex items-center gap-1.5 rounded-full bg-[#0F3522]/75 dark:bg-[#15212A]/88 border border-white/15 dark:border-[#394860] ${
+                  className={`inline-flex items-center gap-1.5 rounded-full bg-[#0F3522]/75 dark:bg-[#15212A]/88 border border-white/15 dark:border-[#394860] shrink-0 ${
                     mobileLayout.isCompactLandscape
                       ? 'px-2.5 py-0 text-[10px] leading-[16px]'
-                      : 'px-3 sm:px-3.5 py-0.5 sm:py-1 text-[11px] sm:text-xs'
+                      : mobileLayout.isTightExpandedPortrait
+                        ? 'px-2.5 py-0 text-[11px]'
+                        : 'px-3 sm:px-3.5 py-0.5 sm:py-1 text-[11px] sm:text-xs'
                   } font-semibold text-[#EAF6EE] tabular-nums shadow-xs`}
                 >
                   <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#ECCB72] shrink-0" aria-hidden="true" />
@@ -1841,128 +2012,275 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         }`}
                   </span>
                 </div>
-              )}
-            </div>
+              );
 
-            {/* Zone 2 (Center): Open Emerald Arena for Played Trick Cards */}
-            <div
-              className={`relative z-10 flex-1 w-full max-w-4xl flex items-center justify-center ${
-                mobileLayout.playedCardSize === 'xs'
-                  ? 'gap-1.5 sm:gap-3'
-                  : 'gap-2 sm:gap-4'
-              } flex-nowrap sm:flex-wrap px-1 ${
-                mobileLayout.isCompactLandscape
-                  ? gameState.currentTrick.plays.length > 0
-                    ? 'pt-2.5 pb-0'
-                    : 'py-0.5'
-                  : useCompactSize
-                    ? 'py-0.5'
-                    : 'py-1'
-              }`}
-            >
-              {gameState.currentTrick.plays.length === 0 ? (
-                <div
-                  className={`rounded-2xl border border-dashed border-[#F3E2B4]/22 bg-[#0E331F]/34 ${
-                    mobileLayout.isCompactLandscape
-                      ? 'px-3.5 py-1.5 text-[11px]'
-                      : 'px-4 sm:px-6 py-2.5 sm:py-3.5 text-xs sm:text-sm'
-                  } text-[#DCF0E3] text-center`}
-                >
-                  {gameState.isFirstTurnOfGame
-                    ? 'Waiting for the Ace of Spades (A♠) to start the match'
-                    : 'Waiting for the first card of this trick'}
+              if (!mobileLayout.isExpandedTable) {
+                return (
+                  <div className="relative z-20 w-full flex items-center justify-center gap-2 shrink-0">
+                    {suitPillNode}
+                  </div>
+                );
+              }
+
+              const topRowOpps = opponents.slice(0, mobileLayout.opponentGridCols);
+              const leftFlankItems: React.ReactNode[] = [];
+              const rightFlankItems: React.ReactNode[] = [];
+              topRowOpps.forEach((opp, colIdx) => {
+                const isLeft = colIdx < mobileLayout.opponentGridCols / 2;
+                const targetBucket = isLeft ? leftFlankItems : rightFlankItems;
+                const emoji = activeEmojiBySeatId.get(opp.id);
+                const bubble = roomChat?.incomingBubblesByPlayerId?.[opp.id];
+                if (emoji) {
+                  targetBucket.push(
+                    <EmojiReactionBubble
+                      key={`row1-emoji-${emoji.id}`}
+                      reaction={emoji}
+                      detachedInFelt
+                      compact
+                      animated={animationsActive}
+                    />
+                  );
+                }
+                if (bubble) {
+                  targetBucket.push(
+                    <ChatSpeechBubble
+                      key={`row1-bubble-${bubble.id}`}
+                      bubble={bubble}
+                      detachedInFelt
+                      compact
+                      animated={animationsActive}
+                    />
+                  );
+                }
+              });
+
+              return (
+                <div className="relative z-20 w-full flex flex-wrap items-center justify-center gap-x-2 gap-y-1 shrink-0">
+                  {leftFlankItems.length > 0 && (
+                    <div
+                      data-testid="row1-felt-callout-left"
+                      className="pointer-events-none flex flex-wrap items-center justify-start gap-1 max-w-full"
+                    >
+                      {leftFlankItems}
+                    </div>
+                  )}
+                  {suitPillNode}
+                  {rightFlankItems.length > 0 && (
+                    <div
+                      data-testid="row1-felt-callout-right"
+                      className="pointer-events-none flex flex-wrap items-center justify-end gap-1 max-w-full"
+                    >
+                      {rightFlankItems}
+                    </div>
+                  )}
                 </div>
-              ) : (
-                gameState.currentTrick.plays.map((play) => {
-                  const owner = players.find((p) => p.id === play.playerId);
-                  const isHighest = highestLedPlay?.card.id === play.card.id;
-                  const authoritativeCuttingCardId =
-                    gameState.phase === 'trick_result' && gameState.lastOutcome?.type === 'failed'
-                      ? gameState.lastOutcome.offSuitPlay.card.id
-                      : activeFailedSnapshot?.cuttingCard.id ?? null;
-                  const isOffSuitCut =
-                    authoritativeCuttingCardId !== null &&
-                    authoritativeCuttingCardId === play.card.id;
-                  const isFailedCard =
-                    (gameState.phase === 'trick_result' &&
-                      gameState.lastOutcome?.type === 'failed') ||
-                    activeFailedSnapshot !== null;
+              );
+            })()}
 
-                  return (
-                    <motion.div
-                      key={`${effectiveGameId}-${gameState.currentTrick.trickNumber}-${play.card.id}`}
-                      data-trick-card-id={play.card.id}
-                      data-cutting-card={isOffSuitCut ? 'true' : 'false'}
-                      initial={animationsActive ? { opacity: 0, y: 12, scale: 0.92 } : false}
-                      animate={{
-                        opacity: isFailedCardsHiddenInFlight ? 0 : 1,
-                        y: 0,
-                        scale: isFailedCardsHiddenInFlight ? 0.85 : 1,
-                      }}
-                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                      className={`flex flex-col items-center ${
-                        mobileLayout.isCompactLandscape ? 'gap-[1px]' : 'gap-1'
-                      } min-w-0 ${
-                        isFailedShakeActive
-                          ? 'failed-trick-card-shake'
-                          : isSuccessSweepActive
-                            ? 'trick-sweep-success'
-                            : ''
+            {/* Zone 2 (Center): Open Emerald Arena for Played Trick Cards (Guaranteed 2 balanced rows of <= 6 for 7–12 plays) */}
+            {(() => {
+              const plays = gameState.currentTrick.plays;
+              const authoritativeCuttingCardId =
+                gameState.phase === 'trick_result' && gameState.lastOutcome?.type === 'failed'
+                  ? gameState.lastOutcome.offSuitPlay.card.id
+                  : activeFailedSnapshot?.cuttingCard.id ?? null;
+              const isFailedCard =
+                (gameState.phase === 'trick_result' && gameState.lastOutcome?.type === 'failed') ||
+                activeFailedSnapshot !== null;
+
+              const renderPlayedCardItem = (play: (typeof plays)[number]) => {
+                const owner = players.find((p) => p.id === play.playerId);
+                const isHighest = highestLedPlay?.card.id === play.card.id;
+                const isOffSuitCut =
+                  authoritativeCuttingCardId !== null && authoritativeCuttingCardId === play.card.id;
+
+                const playedCardClassName = mobileLayout.isCompactLandscape
+                  ? mobileLayout.isMicroPlayedCards
+                    ? 'table-played-card-expanded-landscape'
+                    : 'table-played-card-compact-landscape'
+                  : mobileLayout.isMicroPlayedCards
+                    ? 'table-played-card-expanded-portrait'
+                    : mobileLayout.isExpandedTable
+                      ? 'table-played-card-expanded-desktop'
+                      : '';
+
+                return (
+                  <motion.div
+                    key={`${effectiveGameId}-${gameState.currentTrick.trickNumber}-${play.card.id}`}
+                    data-trick-card-id={play.card.id}
+                    data-cutting-card={isOffSuitCut ? 'true' : 'false'}
+                    initial={animationsActive ? { opacity: 0, y: 12, scale: 0.92 } : false}
+                    animate={{
+                      opacity: isFailedCardsHiddenInFlight ? 0 : 1,
+                      y: 0,
+                      scale: isFailedCardsHiddenInFlight ? 0.85 : 1,
+                    }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    className={`flex flex-col items-center ${
+                      mobileLayout.isCompactLandscape
+                        ? 'gap-[1px]'
+                        : mobileLayout.isExpandedTable
+                          ? 'gap-0.5'
+                          : 'gap-1'
+                    } min-w-0 shrink-0 ${
+                      isFailedShakeActive
+                        ? 'failed-trick-card-shake'
+                        : isSuccessSweepActive
+                          ? 'trick-sweep-success'
+                          : ''
+                    }`}
+                  >
+                    <div
+                      className={`relative rounded-xl transition-shadow ${
+                        isOffSuitCut
+                          ? 'border-[3px] border-[#DC2626] dark:border-[#EF4444] cutting-card-glow'
+                          : isFailedCard
+                            ? 'ring-2 ring-[#F5B731]/90 shadow-[0_0_14px_rgba(245,183,49,0.5)]'
+                            : 'midnight-table-card-glow'
                       }`}
                     >
-                      <div
-                        className={`relative rounded-xl transition-shadow ${
-                          isOffSuitCut
-                            ? 'border-[3px] border-[#DC2626] dark:border-[#EF4444] cutting-card-glow'
-                            : isFailedCard
-                              ? 'ring-2 ring-[#F5B731]/90 shadow-[0_0_14px_rgba(245,183,49,0.5)]'
-                              : 'midnight-table-card-glow'
-                        }`}
-                      >
-                        {isOffSuitCut && (
-                          <span
-                            data-testid="cutting-card-badge"
-                            className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 px-1.5 py-[1px] rounded-full bg-[#DC2626] text-white text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider leading-tight shadow-sm whitespace-nowrap"
-                          >
-                            CUT
-                          </span>
-                        )}
-                        <PlayingCard
-                          card={play.card}
-                          size={mobileLayout.playedCardSize}
-                          highlighted={!isFailedCard && isHighest}
-                          className={
-                            mobileLayout.isCompactLandscape
-                              ? 'table-played-card-compact-landscape'
-                              : ''
-                          }
-                        />
-                      </div>
-                      <span
-                        className={`${
-                          mobileLayout.playedCardSize === 'xs'
-                            ? 'text-[10px] sm:text-xs max-w-[54px] sm:max-w-[96px]'
-                            : 'text-[11px] sm:text-xs max-w-[74px] sm:max-w-[96px]'
-                        } ${
+                      {isOffSuitCut && (
+                        <span
+                          data-testid="cutting-card-badge"
+                          className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 px-1.5 py-[1px] rounded-full bg-[#DC2626] text-white text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider leading-tight shadow-sm whitespace-nowrap"
+                        >
+                          CUT
+                        </span>
+                      )}
+                      <PlayingCard
+                        card={play.card}
+                        size={mobileLayout.playedCardSize}
+                        highlighted={!isFailedCard && isHighest}
+                        className={playedCardClassName}
+                      />
+                    </div>
+                    <span
+                      className={`${
+                        mobileLayout.isExpandedTable
+                          ? mobileLayout.isCompactLandscape
+                            ? 'max-w-[44px] px-0.5 py-0 text-[8px] leading-[10px]'
+                            : mobileLayout.isMobile
+                              ? 'max-w-[48px] px-0.5 py-0 text-[8.5px] leading-tight'
+                              : mobileLayout.isCompactDesktop
+                                ? 'max-w-[52px] px-0.5 py-0 text-[9px] leading-tight'
+                                : 'max-w-[68px] px-1 py-0 text-[10px] leading-tight'
+                          : `${
+                              mobileLayout.playedCardSize === 'xs'
+                                ? 'text-[10px] sm:text-xs max-w-[54px] sm:max-w-[96px]'
+                                : 'text-[11px] sm:text-xs max-w-[74px] sm:max-w-[96px]'
+                            } ${
+                              mobileLayout.isCompactLandscape
+                                ? 'px-1 py-0 text-[9px] leading-[11px]'
+                                : useCompactSize
+                                  ? 'px-1 py-[1px] text-[9px] sm:text-[10px]'
+                                  : 'px-1.5 py-[2px]'
+                            }`
+                      } rounded-md ${
+                        isOffSuitCut
+                          ? 'bg-[#991B1B]/90 border border-[#FCA5A5]/65 text-white'
+                          : 'bg-[#0B2A1A]/85 dark:bg-[#0F1722]/90 border border-white/18 dark:border-[#475569]/65 text-[#F6FCF8]'
+                      } font-semibold truncate text-center leading-tight`}
+                      title={owner?.name ?? 'Player'}
+                    >
+                      {owner?.name ?? 'Player'}
+                    </span>
+                  </motion.div>
+                );
+              };
+
+              if (mobileLayout.playedCardsWrap && plays.length > 6) {
+                const splitIdx = Math.ceil(plays.length / 2);
+                const row1 = plays.slice(0, splitIdx);
+                const row2 = plays.slice(splitIdx);
+
+                return (
+                  <div
+                    data-testid="played-cards-arena"
+                    data-played-row1={row1.length}
+                    data-played-row2={row2.length}
+                    className={`relative z-10 flex-1 w-full flex flex-col items-center justify-center px-0.5 ${
+                      mobileLayout.isCompactLandscape
+                        ? 'gap-1 pt-2 pb-0'
+                        : mobileLayout.isTightExpandedPortrait
+                          ? 'gap-1 pt-2 pb-0'
+                          : mobileLayout.isMobile
+                            ? 'gap-1.5 pt-2.5 pb-0.5'
+                            : 'gap-2 sm:gap-2.5 pt-2.5 pb-0.5'
+                    }`}
+                  >
+                    <div
+                      data-testid="played-cards-row-1"
+                      className={`flex items-start justify-center flex-nowrap ${
+                        mobileLayout.isCompactLandscape ||
+                        mobileLayout.isMobile ||
+                        mobileLayout.isCompactDesktop
+                          ? 'gap-1'
+                          : 'gap-1.5 sm:gap-2'
+                      }`}
+                    >
+                      {row1.map(renderPlayedCardItem)}
+                    </div>
+                    <div
+                      data-testid="played-cards-row-2"
+                      className={`flex items-start justify-center flex-nowrap ${
+                        mobileLayout.isCompactLandscape ||
+                        mobileLayout.isMobile ||
+                        mobileLayout.isCompactDesktop
+                          ? 'gap-1'
+                          : 'gap-1.5 sm:gap-2'
+                      }`}
+                    >
+                      {row2.map(renderPlayedCardItem)}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  data-testid="played-cards-arena"
+                  className={
+                    mobileLayout.playedCardsWrap
+                      ? `relative z-10 flex-1 w-full flex items-center justify-center flex-nowrap px-0.5 ${
                           mobileLayout.isCompactLandscape
-                            ? 'px-1 py-0 text-[9px] leading-[11px]'
+                            ? 'gap-1 pt-2 pb-0'
+                            : mobileLayout.isMobile
+                              ? 'gap-1 pt-2.5 pb-0.5'
+                              : 'gap-1.5 sm:gap-2 pt-2.5 pb-0.5'
+                        }`
+                      : `relative z-10 flex-1 w-full max-w-4xl flex items-center justify-center ${
+                          mobileLayout.playedCardSize === 'xs'
+                            ? 'gap-1.5 sm:gap-3'
+                            : 'gap-2 sm:gap-4'
+                        } flex-nowrap sm:flex-wrap px-1 ${
+                          mobileLayout.isCompactLandscape
+                            ? plays.length > 0
+                              ? 'pt-2.5 pb-0'
+                              : 'py-0.5'
                             : useCompactSize
-                              ? 'px-1 py-[1px] text-[9px] sm:text-[10px]'
-                              : 'px-1.5 py-[2px]'
-                        } rounded-md ${
-                          isOffSuitCut
-                            ? 'bg-[#991B1B]/90 border border-[#FCA5A5]/65 text-white'
-                            : 'bg-[#0E311E]/62 dark:bg-[#111922]/80 border border-white/10 dark:border-[#37485E]/55 text-[#F1FAF4]'
-                        } font-semibold truncate text-center leading-tight`}
-                        title={owner?.name ?? 'Player'}
-                      >
-                        {owner?.name ?? 'Player'}
-                      </span>
-                    </motion.div>
-                  );
-                })
-              )}
-            </div>
+                              ? 'py-0.5'
+                              : 'py-1'
+                        }`
+                  }
+                >
+                  {plays.length === 0 ? (
+                    <div
+                      className={`rounded-2xl border border-dashed border-[#F3E2B4]/22 bg-[#0E331F]/34 ${
+                        mobileLayout.isCompactLandscape
+                          ? 'px-3.5 py-1.5 text-[11px]'
+                          : 'px-4 sm:px-6 py-2.5 sm:py-3.5 text-xs sm:text-sm'
+                      } text-[#DCF0E3] text-center`}
+                    >
+                      {gameState.isFirstTurnOfGame
+                        ? 'Waiting for the Ace of Spades (A♠) to start the match'
+                        : 'Waiting for the first card of this trick'}
+                    </div>
+                  ) : (
+                    plays.map(renderPlayedCardItem)
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Zone 3 (Bottom): Dedicated Turn / Trick Outcome Bar (No AnimatePresence exit locks) */}
             <div className="relative z-10 w-full flex justify-center px-0.5 shrink-0">
@@ -2021,15 +2339,19 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         </span>
                         <span
                           className={`${
-                            mobileLayout.isCompactPortrait ? 'hidden sm:inline' : 'inline'
+                            mobileLayout.isExpandedTable
+                              ? 'inline'
+                              : mobileLayout.isCompactPortrait
+                                ? 'hidden sm:inline'
+                                : 'inline'
                           } ${
-                            mobileLayout.isCompactLandscape ? 'text-[10.5px]' : 'text-[11px] sm:text-xs'
+                            mobileLayout.isCompactLandscape ? 'text-[10.5px]' : 'text-[10.5px] sm:text-xs'
                           } font-semibold text-[#5A4D3F] dark:text-[#A4B2C7] truncate`}
                         >
                           · {turnState.turnBanner.subtext}
                         </span>
                       </div>
-                      {!mobileLayout.isCompactLandscape && (
+                      {!mobileLayout.isCompactLandscape && !mobileLayout.isExpandedTable && (
                         <p className="sm:hidden text-[11px] font-semibold mt-0.5 leading-snug text-[#5A4D3F] dark:text-[#A4B2C7] truncate">
                           {turnState.turnBanner.subtext}
                         </p>
@@ -2102,15 +2424,19 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         </span>
                         <span
                           className={`${
-                            mobileLayout.isCompactPortrait ? 'hidden sm:inline' : 'inline'
+                            mobileLayout.isExpandedTable
+                              ? 'inline'
+                              : mobileLayout.isCompactPortrait
+                                ? 'hidden sm:inline'
+                                : 'inline'
                           } ${
-                            mobileLayout.isCompactLandscape ? 'text-[10.5px]' : 'text-[11px] sm:text-xs'
+                            mobileLayout.isCompactLandscape ? 'text-[10.5px]' : 'text-[10.5px] sm:text-xs'
                           } text-[#645748] dark:text-[#A0AEBF] truncate`}
                         >
                           · {turnState.turnBanner.subtext}
                         </span>
                       </div>
-                      {!mobileLayout.isCompactLandscape && (
+                      {!mobileLayout.isCompactLandscape && !mobileLayout.isExpandedTable && (
                         <p className="sm:hidden text-[11px] text-[#645748] dark:text-[#A0AEBF] mt-0.5 leading-snug truncate">
                           {turnState.turnBanner.subtext}
                         </p>
@@ -2153,9 +2479,35 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             className="relative z-20 shrink-0 w-full max-w-5xl mx-auto"
           >
             {perspectivePlayer.removed ? (
-              <div className="rounded-2xl bg-[#FFF0EC] dark:bg-[#2C1719] border border-[#DC8F80] dark:border-[#9B342E] p-3.5 text-center text-sm font-medium text-[#8E2014] dark:text-[#FCA5A5] shadow-xs">
-                You were removed from this ongoing game after 3 consecutive missed turns. You can
-                join the next game once this round finishes.
+              <div className="rounded-2xl bg-[#FFF0EC] dark:bg-[#2C1719] border border-[#DC8F80] dark:border-[#9B342E] p-3.5 text-center text-sm font-medium text-[#8E2014] dark:text-[#FCA5A5] shadow-xs flex flex-col sm:flex-row items-center justify-between gap-2.5">
+                <span>
+                  You were removed from this ongoing game after 3 consecutive missed turns. You can
+                  join the next game once this round finishes.
+                </span>
+                {(onSendEmoji || (isChatRightDocked && onlineRoom && roomChat)) && (
+                  <div data-testid="bottom-comm-controls" className="flex items-center gap-1.5 shrink-0">
+                    {onSendEmoji && (
+                      <TableEmojiPickerButton
+                        targets={emojiTargetOptions}
+                        onSendEmoji={onSendEmoji}
+                        cooldownUntilMs={emojiCooldownUntilMs}
+                        disabled={isOnline && connectionInfo.status !== 'connected'}
+                        placement="up"
+                        compact={mobileLayout.isCompactLandscape}
+                        tightPortrait={mobileLayout.isTightExpandedPortrait}
+                      />
+                    )}
+                    {isChatRightDocked && onlineRoom && roomChat && (
+                      <RoomChatToggleButton
+                        unreadCount={roomChat.unreadCount}
+                        isOpen={roomChat.isOpen}
+                        onToggle={roomChat.onToggleOpen}
+                        compact={!mobileLayout.isCompactLandscape}
+                        ultraCompact={mobileLayout.isCompactLandscape}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
             ) : perspectivePlayer.finished ? (
               <div className="rounded-2xl skeuo-panel border-[#8EC8A3] dark:border-[#2C885B] p-3.5 text-center text-sm text-[#231D17] dark:text-[#E6EEF9] flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -2169,25 +2521,66 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       : 'Your rank is locked — click Finish Game to view results while others finish.'
                     : 'Watching the remaining players finish.'}
                 </div>
-                {canFinishGameNow && (
-                  <button
-                    type="button"
-                    data-testid="finish-game-button"
-                    onClick={() => setConfirmFinishPractice(true)}
-                    className="shrink-0 min-h-[44px] px-5 py-2 rounded-full skeuo-btn-emerald font-display font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Flag className="w-4 h-4" />
-                    Finish Game
-                  </button>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {(onSendEmoji || (isChatRightDocked && onlineRoom && roomChat)) && (
+                    <div data-testid="bottom-comm-controls" className="flex items-center gap-1.5 shrink-0">
+                      {onSendEmoji && (
+                        <TableEmojiPickerButton
+                          targets={emojiTargetOptions}
+                          onSendEmoji={onSendEmoji}
+                          cooldownUntilMs={emojiCooldownUntilMs}
+                          disabled={isOnline && connectionInfo.status !== 'connected'}
+                          placement="up"
+                          compact={mobileLayout.isCompactLandscape}
+                          tightPortrait={mobileLayout.isTightExpandedPortrait}
+                        />
+                      )}
+                      {isChatRightDocked && onlineRoom && roomChat && (
+                        <RoomChatToggleButton
+                          unreadCount={roomChat.unreadCount}
+                          isOpen={roomChat.isOpen}
+                          onToggle={roomChat.onToggleOpen}
+                          compact={!mobileLayout.isCompactLandscape}
+                          ultraCompact={mobileLayout.isCompactLandscape}
+                        />
+                      )}
+                    </div>
+                  )}
+                  {canFinishGameNow && (
+                    <button
+                      type="button"
+                      data-testid="finish-game-button"
+                      onClick={() => setConfirmFinishPractice(true)}
+                      className="shrink-0 min-h-[44px] px-5 py-2 rounded-full skeuo-btn-emerald font-display font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Flag className="w-4 h-4" />
+                      Finish Game
+                    </button>
+                  )}
+                </div>
               </div>
             ) : hidePassAndPlayHand ? (
-              <div className="rounded-2xl skeuo-panel p-3.5 text-center text-sm font-medium text-[#5A4D3F] dark:text-[#A4B2C7]">
-                {gameState.phase === 'trick_result'
-                  ? 'Trick resolved — cards stay hidden until the next player takes the device.'
-                  : activeTurnPlayer?.type === 'bot'
-                    ? `Cards hidden while ${activeTurnPlayer.name} plays.`
-                    : 'Pass the device to the next player to view their hand.'}
+              <div className="rounded-2xl skeuo-panel p-3.5 text-center text-sm font-medium text-[#5A4D3F] dark:text-[#A4B2C7] flex flex-col sm:flex-row items-center justify-between gap-2.5">
+                <span className="flex-1">
+                  {gameState.phase === 'trick_result'
+                    ? 'Trick resolved — cards stay hidden until the next player takes the device.'
+                    : activeTurnPlayer?.type === 'bot'
+                      ? `Cards hidden while ${activeTurnPlayer.name} plays.`
+                      : 'Pass the device to the next player to view their hand.'}
+                </span>
+                {onSendEmoji && (
+                  <div data-testid="bottom-comm-controls" className="flex items-center gap-1.5 shrink-0">
+                    <TableEmojiPickerButton
+                      targets={emojiTargetOptions}
+                      onSendEmoji={onSendEmoji}
+                      cooldownUntilMs={emojiCooldownUntilMs}
+                      disabled={isOnline && connectionInfo.status !== 'connected'}
+                      placement="up"
+                      compact={mobileLayout.isCompactLandscape}
+                      tightPortrait={mobileLayout.isTightExpandedPortrait}
+                    />
+                  </div>
+                )}
               </div>
             ) : (
               (() => {
@@ -2258,6 +2651,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       compactMobile={mobileLayout.compactMobileHand}
                       compactLandscape={mobileLayout.isCompactLandscape}
                       compactPortrait={mobileLayout.isCompactPortrait}
+                      isExpandedTable={mobileLayout.isExpandedTable}
+                      compactDesktop={mobileLayout.isCompactDesktop}
                     />
 
                     {/* Compact Bottom Footer Bar: Local Avatar, Card Count & Raised Emerald Play Button */}
@@ -2266,7 +2661,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       className={`${
                         mobileLayout.isCompactLandscape
                           ? 'mt-0'
-                          : useCompactSize
+                          : useCompactSize || mobileLayout.isCompactDesktop
                             ? 'mt-0.5'
                             : 'mt-0.5 sm:mt-1'
                       } flex items-center justify-between gap-2 sm:gap-3 px-0.5 sm:px-1`}
@@ -2293,6 +2688,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                       key={localEmojiReaction.id}
                                       reaction={localEmojiReaction}
                                       placement="top"
+                                      align="left"
+                                      compact={mobileLayout.isCompactLandscape || mobileLayout.isExpandedTable}
                                       animated={animationsActive}
                                     />
                                   )}
@@ -2334,99 +2731,171 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           })()}
                         </div>
                         <div className="min-w-0 flex-1">
-                          {mobileLayout.isCompactLandscape ? (
-                            <div className="flex items-center gap-1.5 min-w-0 truncate leading-tight">
-                              <span
-                                className="font-display text-[11px] font-bold text-[#231D17] dark:text-[#F4F7FC] truncate"
-                                title={perspectivePlayer.name}
-                              >
-                                {perspectivePlayer.name}
-                              </span>
-                              <span className="text-[10.5px] text-[#645748] dark:text-[#9AA8BE] tabular-nums shrink-0">
-                                ·{' '}
-                                <span className="font-mono font-bold text-[#231D17] dark:text-[#DCE6F5]">
-                                  {perspectivePlayer.cardCount}{' '}
-                                  {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
-                                </span>
-                                {turnState.canActNow && (
-                                  <span className="ml-1 text-[#14683A] dark:text-[#4ADE80] font-bold">
-                                    · {turnState.legalCards.length} playable
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-                          ) : (
-                            <>
-                              <div className="flex items-center gap-1.5 min-w-0">
+                          {(() => {
+                            const localSuitGroups = buildSuitJumpGroups(sortedHand, ledSuit);
+                            const renderLocalSuitCounts = () =>
+                              localSuitGroups.length > 0 ? (
                                 <span
-                                  className="font-display text-xs sm:text-sm font-bold text-[#231D17] dark:text-[#F4F7FC] truncate"
+                                  data-testid="local-hand-suit-counts"
+                                  aria-label={`Your hand suits: ${localSuitGroups
+                                    .map((g) => `${g.count} ${SUIT_NAMES[g.suit]}`)
+                                    .join(', ')}`}
+                                  className="hidden sm:inline-flex items-center gap-1 ml-1.5 font-mono font-bold text-[10px] tabular-nums shrink-0"
+                                >
+                                  {localSuitGroups.map((g) => (
+                                    <span
+                                      key={g.suit}
+                                      data-testid={`local-hand-suit-count-${g.suit}`}
+                                      className="inline-flex items-center gap-[1px] px-1 rounded bg-[#EFE7D8]/90 dark:bg-[#1E2738] border border-[#D4C7B2]/80 dark:border-[#3A465C]"
+                                    >
+                                      <span
+                                        aria-hidden="true"
+                                        className={
+                                          isRedSuit(g.suit)
+                                            ? 'text-[#C62828] dark:text-[#F87171]'
+                                            : 'text-[#1A1A1A] dark:text-[#F4F7FC]'
+                                        }
+                                      >
+                                        {SUIT_SYMBOLS[g.suit]}
+                                      </span>
+                                      <span className="text-[#231D17] dark:text-[#DCE6F5]">
+                                        {g.count}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </span>
+                              ) : null;
+
+                            return mobileLayout.isCompactLandscape ? (
+                              <div className="flex items-center gap-1.5 min-w-0 truncate leading-tight">
+                                <span
+                                  className="table-seat-player-name font-display text-[11px] font-bold text-[#231D17] dark:text-[#F4F7FC] truncate"
                                   title={perspectivePlayer.name}
                                 >
                                   {perspectivePlayer.name}
                                 </span>
-                                {turnState.canActNow && (
-                                  <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-[#14683A] dark:text-[#4ADE80] shrink-0">
-                                    · Your Turn
+                                <span className="text-[10.5px] text-[#645748] dark:text-[#9AA8BE] tabular-nums shrink-0">
+                                  ·{' '}
+                                  <span className="font-mono font-bold text-[#231D17] dark:text-[#DCE6F5]">
+                                    {perspectivePlayer.cardCount}{' '}
+                                    {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
                                   </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-[#645748] dark:text-[#9AA8BE] tabular-nums truncate leading-tight">
-                                <span className="font-mono font-bold text-[#231D17] dark:text-[#DCE6F5]">
-                                  {perspectivePlayer.cardCount}{' '}
-                                  {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
+                                  {turnState.canActNow && (
+                                    <span className="ml-1 text-[#14683A] dark:text-[#4ADE80] font-bold">
+                                      · {turnState.legalCards.length} playable
+                                    </span>
+                                  )}
                                 </span>
-                                {turnState.canActNow && (
-                                  <span className="ml-1 text-[#14683A] dark:text-[#4ADE80] font-bold">
-                                    · {turnState.legalCards.length} playable
-                                  </span>
-                                )}
+                                {renderLocalSuitCounts()}
                               </div>
-                            </>
-                          )}
+                            ) : (
+                              <>
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    className="table-seat-player-name font-display text-xs sm:text-sm font-bold text-[#231D17] dark:text-[#F4F7FC] truncate"
+                                    title={perspectivePlayer.name}
+                                  >
+                                    {perspectivePlayer.name}
+                                  </span>
+                                  {turnState.canActNow && (
+                                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-[#14683A] dark:text-[#4ADE80] shrink-0">
+                                      · Your Turn
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center text-[11px] text-[#645748] dark:text-[#9AA8BE] tabular-nums truncate leading-tight">
+                                  <span className="font-mono font-bold text-[#231D17] dark:text-[#DCE6F5] shrink-0">
+                                    {perspectivePlayer.cardCount}{' '}
+                                    {perspectivePlayer.cardCount === 1 ? 'card' : 'cards'}
+                                  </span>
+                                  {turnState.canActNow && (
+                                    <span className="ml-1 text-[#14683A] dark:text-[#4ADE80] font-bold shrink-0">
+                                      · {turnState.legalCards.length} playable
+                                    </span>
+                                  )}
+                                  {renderLocalSuitCounts()}
+                                </div>
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={!turnState.canPlaySelectedCard}
-                        onClick={handleConfirmPlay}
-                        className={`${
-                          mobileLayout.isCompactLandscape
-                            ? 'min-h-[25px] min-w-[112px] px-2.5 py-0 text-[11px] gap-1'
-                            : mobileLayout.isCompactPortrait
-                              ? 'min-h-[34px] min-w-[124px] px-3 py-1 text-xs sm:text-sm gap-1.5'
-                              : 'min-h-[42px] sm:min-h-[44px] min-w-[132px] sm:min-w-[176px] px-3.5 sm:px-5 py-1.5 text-sm sm:text-base gap-2'
-                        } rounded-full font-display font-bold flex items-center justify-center transition-all shrink-0 ${
-                          turnState.canPlaySelectedCard
-                            ? 'skeuo-btn-emerald midnight-action-orange ring-2 ring-[#22A358]/55 dark:ring-[#FB923C]/55 cursor-pointer'
-                            : turnState.canActNow
-                              ? 'skeuo-btn-ivory border-[#248F54] text-[#145B35] dark:border-[#F97316]/65 dark:text-[#FDBA74] cursor-not-allowed'
-                              : 'skeuo-recessed text-[#8A7D6D] dark:text-[#8E9BB2] cursor-not-allowed'
-                        }`}
-                      >
-                        <span
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        {(onSendEmoji || (isChatRightDocked && onlineRoom && roomChat)) && (
+                          <div
+                            data-testid="bottom-comm-controls"
+                            className="flex items-center gap-1.5 shrink-0"
+                          >
+                            {onSendEmoji && (
+                              <TableEmojiPickerButton
+                                targets={emojiTargetOptions}
+                                onSendEmoji={onSendEmoji}
+                                cooldownUntilMs={emojiCooldownUntilMs}
+                                disabled={isOnline && connectionInfo.status !== 'connected'}
+                                placement="up"
+                                compact={mobileLayout.isCompactLandscape}
+                                tightPortrait={mobileLayout.isTightExpandedPortrait}
+                              />
+                            )}
+                            {isChatRightDocked && onlineRoom && roomChat && (
+                              <RoomChatToggleButton
+                                unreadCount={roomChat.unreadCount}
+                                isOpen={roomChat.isOpen}
+                                onToggle={roomChat.onToggleOpen}
+                                compact={!mobileLayout.isCompactLandscape}
+                                ultraCompact={mobileLayout.isCompactLandscape}
+                              />
+                            )}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={!turnState.canPlaySelectedCard}
+                          onClick={handleConfirmPlay}
                           className={`${
                             mobileLayout.isCompactLandscape
-                              ? 'w-4 h-4'
-                              : useCompactSize
-                                ? 'w-5 h-5'
-                                : 'w-6 h-6'
-                          } rounded-full flex items-center justify-center shrink-0 ${
+                              ? 'min-h-[25px] min-w-[112px] px-2.5 py-0 text-[11px] gap-1'
+                              : mobileLayout.isTightExpandedPortrait
+                                ? 'min-h-[28px] min-w-[112px] px-2.5 py-0 text-xs gap-1'
+                                : mobileLayout.isCompactPortrait
+                                  ? 'min-h-[34px] min-w-[124px] px-3 py-1 text-xs sm:text-sm gap-1.5'
+                                  : mobileLayout.isCompactDesktop
+                                    ? 'min-h-[38px] min-w-[148px] px-4 py-1 text-sm gap-1.5'
+                                    : 'min-h-[42px] sm:min-h-[44px] min-w-[132px] sm:min-w-[176px] px-3.5 sm:px-5 py-1.5 text-sm sm:text-base gap-2'
+                          } rounded-full font-display font-bold flex items-center justify-center transition-all shrink-0 ${
                             turnState.canPlaySelectedCard
-                              ? 'bg-white/20 text-white'
+                              ? 'skeuo-btn-emerald midnight-action-orange ring-2 ring-[#22A358]/55 dark:ring-[#FB923C]/55 cursor-pointer'
                               : turnState.canActNow
-                                ? 'bg-[#E5F4EB] text-[#145B35] dark:bg-[#F97316]/18 dark:text-[#FB923C]'
-                                : 'bg-[#DDD3C1] text-[#8A7D6D] dark:bg-[#232B3A] dark:text-[#8E9BB2]'
+                                ? 'skeuo-btn-ivory border-[#248F54] text-[#145B35] dark:border-[#F97316]/65 dark:text-[#FDBA74] cursor-not-allowed'
+                                : 'skeuo-recessed text-[#8A7D6D] dark:text-[#8E9BB2] cursor-not-allowed'
                           }`}
                         >
-                          <ArrowUp className={useCompactSize ? 'w-3 h-3 sm:w-3.5 sm:h-3.5' : 'w-4 h-4'} aria-hidden="true" />
-                        </span>
-                        {turnState.validSelectedCard
-                          ? `Play ${formatCard(turnState.validSelectedCard)}`
-                          : turnState.canActNow
-                            ? 'Select a Card'
-                            : 'Play'}
-                      </button>
+                          <span
+                            className={`${
+                              mobileLayout.isCompactLandscape
+                                ? 'w-4 h-4'
+                                : useCompactSize
+                                  ? 'w-5 h-5'
+                                  : 'w-6 h-6'
+                            } rounded-full flex items-center justify-center shrink-0 ${
+                              turnState.canPlaySelectedCard
+                                ? 'bg-white/20 text-white'
+                                : turnState.canActNow
+                                  ? 'bg-[#E5F4EB] text-[#145B35] dark:bg-[#F97316]/18 dark:text-[#FB923C]'
+                                  : 'bg-[#DDD3C1] text-[#8A7D6D] dark:bg-[#232B3A] dark:text-[#8E9BB2]'
+                            }`}
+                          >
+                            <ArrowUp className={useCompactSize ? 'w-3 h-3 sm:w-3.5 sm:h-3.5' : 'w-4 h-4'} aria-hidden="true" />
+                          </span>
+                          {turnState.validSelectedCard
+                            ? `Play ${formatCard(turnState.validSelectedCard)}`
+                            : turnState.canActNow
+                              ? 'Select a Card'
+                              : 'Play'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -2435,7 +2904,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           </section>
         </main>
 
-        {/* Portrait Mobile Online Chat: docked in-flow below player's cards (collapsed button at bottom right) */}
+        {/* Portrait Mobile Online Chat: docked in-flow below player's cards (collapsed bar at bottom right) */}
         {isChatBottomDocked && onlineRoom && roomChat && (
           <RoomChatPanel
             roomCode={onlineRoom.roomCode}
@@ -2470,7 +2939,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
         {/* EASY MODE ONLY: Desktop Permanent Discarded-Card Sidebar */}
         {difficulty === 'easy' && (
-          <DiscardedCardTracker removedCards={gameState.removedCards} variant="sidebar" />
+          <DiscardedCardTracker
+            removedCards={gameState.removedCards}
+            variant="sidebar"
+            deckCount={deckCount}
+          />
         )}
 
         {/* Landscape & Desktop Online Chat: reserves dedicated in-flow space on the right */}
@@ -2499,7 +2972,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             disabled={connectionInfo.status !== 'connected'}
             dockMode="right"
             rightWidthPx={viewport.dockedChatWidthPx}
-            compact={viewport.isCompactLandscape}
+            compact={viewport.isCompactLandscape || viewport.dockedChatWidthPx < 240}
             keyboardOpen={viewport.keyboardOpen}
             isDesktop={viewport.isDesktop}
             onTypingModeChange={setIsChatTyping}
@@ -2514,6 +2987,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
           variant="drawer"
           open={discardDrawerOpen}
           onClose={() => setDiscardDrawerOpen(false)}
+          deckCount={deckCount}
         />
       )}
 

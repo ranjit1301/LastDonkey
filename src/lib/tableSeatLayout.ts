@@ -215,18 +215,30 @@ export interface MobileTableLayoutSpec {
   isCompactLandscape: boolean;
   /** True on mobile portrait when height is tight or bottom chat is expanded */
   isCompactPortrait: boolean;
+  /** True on 7–12P mobile portrait when effective table height is constrained (e.g. expanded chat on <= 680px screens) */
+  isTightExpandedPortrait: boolean;
+  /** True on 7–12P desktop when viewport height < 860px so 2 rows of played cards & hand fit without vertical scroll */
+  isCompactDesktop: boolean;
   /** True when opponent seats should render as compact horizontal plaques in mobile/landscape */
   useHorizontalOpponentPlaque: boolean;
   /** True only on exceptionally small screens or open portrait keyboard where main needs scroll fallback */
   allowsFallbackScroll: boolean;
   density: MobileTableDensity;
   opponentCount: number;
+  /** Number of columns in the opponent grid (equals opponentCount for 2–6P single row; 3–6 for 7–12P two-row grid) */
+  opponentGridCols: number;
+  /** True when rendering an expanded 7–12 player table */
+  isExpandedTable: boolean;
+  /** True when Zone 2 played cards wrap cleanly into balanced rows (up to 12 cards) */
+  playedCardsWrap: boolean;
+  /** True when mobile portrait/landscape played cards use compact expanded-table sizing */
+  isMicroPlayedCards: boolean;
   /** True when 4+ opponents are seated on a mobile or compact landscape screen and need compact cards */
   isDenseMobileOpponents: boolean;
   opponentAvatarSize: TableAvatarSize;
-  /** Responsive container layout: single flat row on mobile/landscape for 2-6p; unchanged flex row on sm+ desktop */
+  /** Responsive container layout: single flat row on mobile/landscape for 2-6p; 2-row balanced grid for 7-12p; unchanged flex row on sm+ 2-6p desktop */
   opponentContainerClass: string;
-  /** Responsive per-seat sizing class: fills mobile grid columns cleanly; unchanged flex sizing on sm+ desktop */
+  /** Responsive per-seat sizing class: fills mobile grid columns cleanly; unchanged flex sizing on sm+ 2-6p desktop */
   opponentCardClass: string;
   playedCardSize: TablePlayedCardSize;
   /** Optional mobile/landscape card size cap for PlayerHandTray (undefined on tall desktop so desktop is 100% unchanged) */
@@ -252,14 +264,20 @@ export function computePortraitBottomChatHeightPx(
   return Math.max(160, Math.min(244, Math.round(viewportHeight * 0.28)));
 }
 
+function getExpandedGridColsClass(cols: number, compactGap: boolean): string {
+  const gapClass = compactGap ? 'gap-1' : 'gap-1 sm:gap-2';
+  if (cols <= 3) return `grid grid-cols-3 ${gapClass}`;
+  if (cols === 4) return `grid grid-cols-4 ${gapClass}`;
+  if (cols === 5) return `grid grid-cols-5 ${gapClass}`;
+  return `grid grid-cols-6 ${gapClass}`;
+}
+
 /**
- * Shared responsive layout model for the flat Card Table across 2–6 players.
- * - Tall Desktop (>= 640px & height > 540px): returns exact original sizing and classes (zero desktop layout change).
- * - Compact Landscape (width > height & height <= 540px): ultra-compact single-row seats, xs avatars,
- *   and compact landscape cards so 2–6 players and docked right chat fit cleanly without vertical scrolling or clipping.
- * - Portrait Mobile (< 640px): keeps all opponent seats on one flat horizontal row, keeps played cards on
- *   one flat horizontal row, and adapts vertical spacing & card heights to available viewport height
- *   (including collapsed/expanded bottom chat) so every avatar, card, timer, and button fits without scrolling.
+ * Shared responsive layout model for the flat Card Table across 2–12 players.
+ * - 2–6 players: preserves the exact single-row oval/flat geometry across Portrait, Landscape, and Desktop.
+ * - 7–12 players: adapts opponents into a stable 2-row balanced grid (3–6 columns), wraps up to
+ *   12 played cards cleanly across at most 2 rows, and fits up to 15-card hands without page scroll
+ *   wherever viewport dimensions permit (with fallback scroll on ultra-small/keyboard states).
  */
 export function computeMobileTableLayout(
   input: MobileTableLayoutInput
@@ -277,11 +295,172 @@ export function computeMobileTableLayout(
     keyboardOpen = false,
   } = input;
 
-  const opponentCount = Math.max(1, Math.min(5, totalPlayers - 1));
+  const isExpandedTable = totalPlayers >= 7;
+  const opponentCount = isExpandedTable
+    ? Math.max(6, Math.min(11, totalPlayers - 1))
+    : Math.max(1, Math.min(5, totalPlayers - 1));
+  const opponentGridCols = isExpandedTable ? Math.ceil(opponentCount / 2) : opponentCount;
   const isCompactLandscape = viewportWidth > viewportHeight && viewportHeight <= 540;
   const isMobile = viewportWidth < 640;
 
-  // Desktop (>= 640px): exact legacy layout rules, zero changes
+  if (isExpandedTable) {
+    if (isCompactLandscape) {
+      const oppGap = opponentGridCols >= 4 ? 4 : 6;
+      const usableWidth = Math.max(240, viewportWidth - 16);
+      const estSeatWidth = Math.floor(
+        (usableWidth - (opponentGridCols - 1) * oppGap) / opponentGridCols
+      );
+      const useHorizontalOpponentPlaque = estSeatWidth >= 124;
+      const hasSuitJumpBar = handSize >= 13;
+      const playedRows = playedCardsCount >= 7 ? 2 : 1;
+      // 2 rows of 34px cards + 9px labels + 2px row gap + 4px CUT top clearance = 92px
+      const playedAreaH = playedRows === 2 ? 92 : 50;
+      const opponentsH = useHorizontalOpponentPlaque ? 44 : 56;
+      const minLandscapeFitH =
+        26 +
+        (hasMediumAssist ? 20 : 0) +
+        opponentsH +
+        (16 + playedAreaH + 26 + 4) +
+        (4 + (hasSuitJumpBar ? 20 : 0) + 8 + 42 + 24) +
+        4;
+
+      return {
+        isMobile,
+        isCompactLandscape: true,
+        isCompactPortrait: false,
+        isTightExpandedPortrait: false,
+        isCompactDesktop: false,
+        useHorizontalOpponentPlaque,
+        allowsFallbackScroll: viewportHeight < minLandscapeFitH || keyboardOpen,
+        density: 'ultra',
+        opponentCount,
+        opponentGridCols,
+        isExpandedTable: true,
+        playedCardsWrap: true,
+        isMicroPlayedCards: true,
+        isDenseMobileOpponents: true,
+        opponentAvatarSize: 'xs',
+        opponentContainerClass: `${getExpandedGridColsClass(opponentGridCols, true)}${
+          opponentGridCols === 3 ? ' max-w-[540px] mx-auto' : ''
+        }`,
+        opponentCardClass: 'min-w-0',
+        playedCardSize: 'xs',
+        handCardSizeOverride: 'sm',
+        compactMobileHand: true,
+      };
+    }
+
+    if (!isMobile) {
+      const usableWidth = Math.max(300, Math.min(1024, viewportWidth - 40));
+      const estDesktopSeatWidth = Math.floor(
+        (usableWidth - (opponentGridCols - 1) * 8) / opponentGridCols
+      );
+      const useHorizontalOpponentPlaque = estDesktopSeatWidth >= 126;
+      const isCompactDesktop = viewportHeight < 860 || usableWidth < 560;
+      const playedRows = playedCardsCount >= 7 ? 2 : 1;
+      const playedCardH = isCompactDesktop ? 60 : 70;
+      const playedAreaH = playedRows === 2 ? playedCardH * 2 + 44 : playedCardH + 22;
+      const handCardSizeOverride: MobileHandCardSize | undefined =
+        isCompactDesktop ? 'compact' : undefined;
+      const handCardH = isCompactDesktop ? 88 : 112;
+      const desktopHandH =
+        10 + (handSize >= 13 ? 26 : 0) + 20 + handCardH + 40;
+      const opponentsH = useHorizontalOpponentPlaque ? 80 : 96;
+      const minDesktopFitH =
+        46 +
+        (hasMediumAssist ? 30 : 0) +
+        opponentsH +
+        (26 + playedAreaH + 38 + 20) +
+        desktopHandH +
+        18;
+
+      return {
+        isMobile: false,
+        isCompactLandscape: false,
+        isCompactPortrait: false,
+        isTightExpandedPortrait: false,
+        isCompactDesktop,
+        useHorizontalOpponentPlaque,
+        allowsFallbackScroll: viewportHeight < minDesktopFitH,
+        density: 'compact',
+        opponentCount,
+        opponentGridCols,
+        isExpandedTable: true,
+        playedCardsWrap: true,
+        isMicroPlayedCards: false,
+        isDenseMobileOpponents: true,
+        opponentAvatarSize: estDesktopSeatWidth < 132 || opponentCount >= 9 ? 'xs' : 'sm',
+        opponentContainerClass: getExpandedGridColsClass(opponentGridCols, false),
+        opponentCardClass: 'min-w-0',
+        playedCardSize: 'sm',
+        handCardSizeOverride,
+        compactMobileHand: isCompactDesktop,
+      };
+    }
+
+    // Mobile portrait (< 640px) for 7–12 players
+    const reservedChatH = bottomChatOpen
+      ? computePortraitBottomChatHeightPx(viewportHeight, true, keyboardOpen, bottomChatTyping)
+      : bottomChatCollapsed
+        ? 44
+        : 0;
+    const effectiveTableHeight = Math.max(
+      240,
+      viewportHeight - reservedChatH - (hasMediumAssist ? 22 : 0)
+    );
+    const density: MobileTableDensity =
+      effectiveTableHeight >= 760 ? 'compact' : 'ultra';
+    const isCompactPortrait = true;
+    const isTightExpandedPortrait = effectiveTableHeight < 580;
+    const hasSuitJumpBar = handSize >= 13;
+    const playedRows = playedCardsCount >= 7 ? 2 : 1;
+    const opponentsH = isTightExpandedPortrait ? 68 : 78;
+    const playedAreaH =
+      playedRows === 2
+        ? isTightExpandedPortrait
+          ? 116
+          : 140
+        : isTightExpandedPortrait
+          ? 60
+          : 72;
+    const handCardH = isTightExpandedPortrait ? 54 : 70;
+    const handFooterH = isTightExpandedPortrait ? 28 : 34;
+    const minExpandedPortraitTableH =
+      34 +
+      opponentsH +
+      (18 + playedAreaH + 28 + 6) +
+      (4 + (hasSuitJumpBar ? 22 : 0) + 10 + handCardH + handFooterH) +
+      6;
+    const allowsFallbackScroll =
+      keyboardOpen || viewportWidth < 330 || effectiveTableHeight < minExpandedPortraitTableH;
+
+    return {
+      isMobile: true,
+      isCompactLandscape: false,
+      isCompactPortrait,
+      isTightExpandedPortrait,
+      isCompactDesktop: false,
+      useHorizontalOpponentPlaque: false,
+      allowsFallbackScroll,
+      density,
+      opponentCount,
+      opponentGridCols,
+      isExpandedTable: true,
+      playedCardsWrap: true,
+      isMicroPlayedCards: true,
+      isDenseMobileOpponents: true,
+      opponentAvatarSize: 'xs',
+      opponentContainerClass: getExpandedGridColsClass(opponentGridCols, true),
+      opponentCardClass: 'min-w-0',
+      playedCardSize: 'xs',
+      handCardSizeOverride: 'sm',
+      compactMobileHand: true,
+    };
+  }
+
+  // ============================================================================
+  // 2–6 PLAYERS (100% preserved existing behavior across Desktop, Portrait, Landscape)
+  // ============================================================================
   const desktopCardClass =
     opponentCount <= 2
       ? 'sm:flex-1 sm:max-w-[200px] sm:min-w-[126px]'
@@ -330,10 +509,16 @@ export function computeMobileTableLayout(
       isMobile,
       isCompactLandscape: true,
       isCompactPortrait: false,
+      isTightExpandedPortrait: false,
+      isCompactDesktop: false,
       useHorizontalOpponentPlaque,
       allowsFallbackScroll: viewportHeight < minLandscapeFitH || keyboardOpen,
       density: 'ultra',
       opponentCount,
+      opponentGridCols,
+      isExpandedTable: false,
+      playedCardsWrap: playedCardsCount >= 7,
+      isMicroPlayedCards: false,
       isDenseMobileOpponents: opponentCount >= 4,
       opponentAvatarSize: 'xs',
       opponentContainerClass: landscapeGridClass,
@@ -349,10 +534,16 @@ export function computeMobileTableLayout(
       isMobile: false,
       isCompactLandscape: false,
       isCompactPortrait: false,
+      isTightExpandedPortrait: false,
+      isCompactDesktop: false,
       useHorizontalOpponentPlaque: true,
       allowsFallbackScroll: viewportHeight < 500,
       density: 'normal',
       opponentCount,
+      opponentGridCols,
+      isExpandedTable: false,
+      playedCardsWrap: playedCardsCount >= 7,
+      isMicroPlayedCards: false,
       isDenseMobileOpponents: false,
       opponentAvatarSize: opponentCount >= 4 ? 'sm' : 'md',
       opponentContainerClass:
@@ -436,10 +627,16 @@ export function computeMobileTableLayout(
     isMobile: true,
     isCompactLandscape: false,
     isCompactPortrait,
+    isTightExpandedPortrait: false,
+    isCompactDesktop: false,
     useHorizontalOpponentPlaque: opponentCount <= 2,
     allowsFallbackScroll,
     density,
     opponentCount,
+    opponentGridCols,
+    isExpandedTable: false,
+    playedCardsWrap: playedCardsCount >= 7,
+    isMicroPlayedCards: false,
     isDenseMobileOpponents,
     opponentAvatarSize,
     opponentContainerClass,
@@ -464,7 +661,7 @@ export interface FlatMobileBudgetEstimate {
 /**
  * Estimates exact vertical and horizontal pixel geometry of the flat Card Table on mobile
  * and compact landscape (including collapsed/open bottom chat and docked right chat)
- * so unit tests can mathematically guard against avatar clipping or overflow across 2–6 players.
+ * so unit tests can mathematically guard against avatar clipping or overflow across 2–12 players.
  */
 export function estimateFlatMobileViewportBudget(
   input: MobileTableLayoutInput
@@ -485,56 +682,189 @@ export function estimateFlatMobileViewportBudget(
   const mainHorizontalPadding = layout.isMobile || layout.isCompactLandscape ? 16 : 48;
   const usableWidth = viewportWidth - mainHorizontalPadding;
 
-  const oppGap = layout.opponentCount >= 4 ? 4 : 6;
+  const oppGap = layout.opponentGridCols >= 4 ? 4 : 6;
   const opponentSeatWidthPx =
-    layout.opponentCount === 1
+    layout.opponentGridCols === 1
       ? Math.min(200, usableWidth)
-      : Math.floor((usableWidth - (layout.opponentCount - 1) * oppGap) / layout.opponentCount);
+      : Math.floor((usableWidth - (layout.opponentGridCols - 1) * oppGap) / layout.opponentGridCols);
 
-  const playedCardW = layout.isCompactLandscape ? 36 : layout.playedCardSize === 'xs' ? 44 : 56;
-  const playedGap = layout.isCompactLandscape || playedCardsCount >= 5 ? 4 : 6;
+  const playedCardW = layout.isCompactLandscape
+    ? layout.isMicroPlayedCards
+      ? 32
+      : 36
+    : layout.isExpandedTable && !layout.isMobile
+      ? layout.isCompactDesktop
+        ? 50
+        : 64
+      : layout.isMicroPlayedCards
+        ? layout.isTightExpandedPortrait
+          ? 36
+          : 40
+        : layout.playedCardSize === 'xs'
+          ? 44
+          : 56;
+  const playedGap =
+    layout.isCompactLandscape || layout.isMicroPlayedCards || layout.isCompactDesktop || playedCardsCount >= 5
+      ? 4
+      : 8;
+  const cardsPerPlayedRow = layout.playedCardsWrap
+    ? Math.ceil(playedCardsCount / (playedCardsCount > 6 ? 2 : 1))
+    : playedCardsCount;
   const playedCardsRowWidthPx =
-    playedCardsCount > 0 ? playedCardsCount * playedCardW + (playedCardsCount - 1) * playedGap : 0;
+    cardsPerPlayedRow > 0 ? cardsPerPlayedRow * playedCardW + (cardsPerPlayedRow - 1) * playedGap : 0;
 
-  // Vertical budget (px) matching CardTableScreen + PlayerHandTray + compact landscape/portrait classes
-  const headerH = layout.isCompactLandscape ? 28 : layout.isCompactPortrait ? 40 : 48;
-  const mediumBarH = hasMediumAssist ? (layout.isCompactLandscape ? 20 : layout.isCompactPortrait ? 24 : 34) : 0;
-  const opponentsH = layout.isCompactLandscape
-    ? layout.useHorizontalOpponentPlaque
-      ? 28
-      : 38
-    : layout.isCompactPortrait
+  // Vertical budget (px) matching CardTableScreen + PlayerHandTray + compact landscape/portrait/expanded classes
+  const headerH = layout.isCompactLandscape
+    ? layout.isExpandedTable
+      ? 26
+      : 28
+    : layout.isExpandedTable && layout.isMobile
+      ? layout.isTightExpandedPortrait
+        ? 34
+        : 38
+      : layout.isCompactPortrait
+        ? 40
+        : 46;
+  const mediumBarH = hasMediumAssist
+    ? layout.isCompactLandscape
+      ? 20
+      : layout.isCompactPortrait
+        ? 22
+        : 30
+    : 0;
+  const opponentsH = layout.isExpandedTable
+    ? layout.isCompactLandscape
       ? layout.useHorizontalOpponentPlaque
-        ? 42
+        ? 44
         : 56
-      : layout.opponentAvatarSize === 'xs'
-        ? 72
-        : 80;
+      : !layout.isMobile
+        ? layout.useHorizontalOpponentPlaque
+          ? 80
+          : 96
+        : layout.isTightExpandedPortrait
+          ? 68
+          : 78
+    : layout.isCompactLandscape
+      ? layout.useHorizontalOpponentPlaque
+        ? 28
+        : 38
+      : layout.isCompactPortrait
+        ? layout.useHorizontalOpponentPlaque
+          ? 42
+          : 56
+        : layout.opponentAvatarSize === 'xs'
+          ? 72
+          : 80;
 
-  const playedCardH = layout.isCompactLandscape ? 42 : layout.playedCardSize === 'xs' ? 64 : 80;
-  const centerFeltH = layout.isCompactLandscape
-    ? 4 + 17 + (playedCardH + 10 + 12) + 30
-    : layout.isCompactPortrait
-      ? 20 + (playedCardH + 13) + 36 + 10
-      : 22 + 4 + (playedCardH + 18) + 4 + 48 + 22;
+  const playedCardH = layout.isCompactLandscape
+    ? layout.isMicroPlayedCards
+      ? 34
+      : 42
+    : layout.isExpandedTable && !layout.isMobile
+      ? layout.isCompactDesktop
+        ? 60
+        : 70
+      : layout.isMicroPlayedCards
+        ? layout.isTightExpandedPortrait
+          ? 44
+          : 54
+        : layout.playedCardSize === 'xs'
+          ? 64
+          : 80;
+  const playedRows = layout.playedCardsWrap && playedCardsCount >= 7 ? 2 : 1;
+  const centerFeltH = layout.isExpandedTable
+    ? layout.isCompactLandscape
+      ? 16 + (playedRows === 2 ? 92 : 50) + 26 + 4
+      : !layout.isMobile
+        ? 26 + (playedRows === 2 ? playedCardH * 2 + 44 : playedCardH + 22) + 38 + 20
+        : (layout.isTightExpandedPortrait ? 18 : 20) +
+          (playedRows === 2
+            ? layout.isTightExpandedPortrait
+              ? 116
+              : 140
+            : layout.isTightExpandedPortrait
+              ? 60
+              : 72) +
+          (layout.isTightExpandedPortrait ? 28 : 32) +
+          (layout.isTightExpandedPortrait ? 6 : 8)
+    : layout.isCompactLandscape
+      ? 4 + 17 + (playedCardH + 10 + 12) + 30
+      : layout.isCompactPortrait
+        ? 20 + (playedCardH + 13) + 36 + 10
+        : 22 + 4 + (playedCardH + 18) + 4 + 48 + 22;
 
   const naturalHandCardH = handSize <= 18 ? 100 : handSize <= 28 ? 90 : 80;
   const effectiveHandCardH = layout.isCompactLandscape
-    ? 48
-    : layout.isCompactPortrait
-      ? 70
-      : layout.handCardSizeOverride === 'sm'
-        ? 80
-        : layout.handCardSizeOverride === 'compact'
-          ? Math.min(naturalHandCardH, 90)
-          : naturalHandCardH;
+    ? layout.isExpandedTable
+      ? 42
+      : 48
+    : layout.isExpandedTable && !layout.isMobile
+      ? layout.isCompactDesktop
+        ? 88
+        : 112
+      : layout.isCompactPortrait
+        ? layout.isTightExpandedPortrait
+          ? 54
+          : 70
+        : layout.handCardSizeOverride === 'sm'
+          ? 80
+          : layout.handCardSizeOverride === 'compact'
+            ? Math.min(naturalHandCardH, 90)
+            : naturalHandCardH;
 
-  const suitBarH = handSize >= 13 ? (layout.isCompactLandscape ? 21 : layout.isCompactPortrait ? 24 : layout.compactMobileHand ? 26 : 36) : 0;
-  const handTrackPadH = layout.isCompactLandscape ? 14 : layout.isCompactPortrait ? 10 : layout.compactMobileHand ? 14 : 24;
-  const handContainerPadH = layout.isCompactLandscape ? 4 : layout.isCompactPortrait ? 6 : 12;
-  const footerH = layout.isCompactLandscape ? 25 : layout.isCompactPortrait ? 36 : 48;
+  const suitBarH =
+    handSize >= 13
+      ? layout.isCompactLandscape
+        ? layout.isExpandedTable
+          ? 20
+          : 21
+        : layout.isExpandedTable && !layout.isMobile
+          ? 26
+          : layout.isCompactPortrait
+            ? 22
+            : layout.compactMobileHand
+              ? 26
+              : 36
+      : 0;
+  const handTrackPadH = layout.isCompactLandscape
+    ? layout.isExpandedTable
+      ? 8
+      : 14
+    : layout.isExpandedTable && !layout.isMobile
+      ? 20
+      : layout.isCompactPortrait
+        ? 10
+        : layout.compactMobileHand
+          ? 14
+          : 24;
+  const handContainerPadH = layout.isCompactLandscape
+    ? 4
+    : layout.isExpandedTable && !layout.isMobile
+      ? 8
+      : layout.isCompactPortrait
+        ? 4
+        : 12;
+  const footerH = layout.isCompactLandscape
+    ? layout.isExpandedTable
+      ? 24
+      : 25
+    : layout.isExpandedTable && !layout.isMobile
+      ? 40
+      : layout.isCompactPortrait
+        ? layout.isTightExpandedPortrait
+          ? 28
+          : 34
+        : 48;
   const handZoneH = handContainerPadH + suitBarH + handTrackPadH + effectiveHandCardH + footerH;
-  const mainVerticalPadAndGaps = layout.isCompactLandscape ? 4 : layout.isCompactPortrait ? 12 : 18;
+  const mainVerticalPadAndGaps = layout.isCompactLandscape
+    ? 4
+    : layout.isExpandedTable && !layout.isMobile
+      ? 18
+      : layout.isCompactPortrait
+        ? layout.isTightExpandedPortrait
+          ? 6
+          : 8
+        : 18;
 
   const reservedBottomChatHeightPx = !layout.isCompactLandscape && layout.isMobile
     ? bottomChatOpen
@@ -553,8 +883,9 @@ export function estimateFlatMobileViewportBudget(
     mainVerticalPadAndGaps +
     reservedBottomChatHeightPx;
 
+  const minSeatWidth = layout.isExpandedTable ? 48 : 56;
   const hasHorizontalOverflow =
-    opponentSeatWidthPx < 56 || playedCardsRowWidthPx > usableWidth;
+    opponentSeatWidthPx < minSeatWidth || playedCardsRowWidthPx > usableWidth;
 
   return {
     density: layout.density,
@@ -574,12 +905,23 @@ export type SeatBadgeAlignment = 'left' | 'center' | 'right';
  * Computes horizontal alignment for avatar overlay badges (such as "+N CARDS",
  * "CUT!", and Rang Vapas taunts) so edge seats expand inward instead of clipping
  * outside the viewport or horizontal overflow container on narrow mobile screens.
+ * Supports both single-row (2–6P) and balanced 2-row grids (7–12P via `gridCols`).
  */
 export function getOpponentBadgeAlignment(
   seatIndex: number,
-  opponentCount: number
+  opponentCount: number,
+  gridCols?: number
 ): SeatBadgeAlignment {
   if (opponentCount <= 1) return 'center';
+  if (typeof gridCols === 'number' && gridCols > 1 && gridCols < opponentCount) {
+    const colIndex = seatIndex % gridCols;
+    const rowStart = Math.floor(seatIndex / gridCols) * gridCols;
+    const colsInThisRow = Math.min(gridCols, opponentCount - rowStart);
+    if (colsInThisRow <= 1) return 'center';
+    if (colIndex === 0) return 'left';
+    if (colIndex >= colsInThisRow - 1) return 'right';
+    return 'center';
+  }
   if (seatIndex <= 0) return 'left';
   if (seatIndex >= opponentCount - 1) return 'right';
   return 'center';
@@ -596,40 +938,47 @@ export interface EdgeBadgeBoundsEstimate {
 
 /**
  * Estimates the exact viewport-relative horizontal bounds of an opponent's
- * collection/CUT badge on mobile or desktop so tests can guarantee zero clipping.
+ * collection/CUT badge on mobile or desktop (1-row 2–6P or 2-row 7–12P)
+ * so tests can guarantee zero clipping.
  */
 export function estimateOpponentBadgeBounds(params: {
   viewportWidth: number;
   opponentCount: number;
   seatIndex: number;
   badgeWidthPx: number;
+  gridCols?: number;
 }): EdgeBadgeBoundsEstimate {
-  const { viewportWidth, opponentCount, seatIndex, badgeWidthPx } = params;
+  const { viewportWidth, opponentCount, seatIndex, badgeWidthPx, gridCols } = params;
   const isMobile = viewportWidth < 640;
   const mainPad = isMobile ? 8 : 20;
   const usableWidth = Math.min(isMobile ? viewportWidth - mainPad * 2 : 1024, viewportWidth - mainPad * 2);
+  const effectiveCols =
+    typeof gridCols === 'number' && gridCols > 1 && gridCols < opponentCount
+      ? gridCols
+      : opponentCount;
   const rowLeft = (viewportWidth - usableWidth) / 2;
-  const gap = isMobile ? (opponentCount >= 4 ? 4 : 6) : 12;
+  const gap = isMobile ? (effectiveCols >= 4 ? 4 : 6) : 12;
   const seatWidth =
-    opponentCount <= 1
+    effectiveCols <= 1
       ? Math.min(200, usableWidth)
-      : (usableWidth - (opponentCount - 1) * gap) / opponentCount;
+      : (usableWidth - (effectiveCols - 1) * gap) / effectiveCols;
 
+  const colIndex = effectiveCols === opponentCount ? seatIndex : seatIndex % effectiveCols;
   const seatLeft =
-    opponentCount <= 1
+    effectiveCols <= 1
       ? (viewportWidth - seatWidth) / 2
-      : rowLeft + seatIndex * (seatWidth + gap);
+      : rowLeft + colIndex * (seatWidth + gap);
 
-  const avatarSize = isMobile ? (opponentCount >= 4 ? 28 : 36) : 40;
+  const avatarSize = isMobile ? (effectiveCols >= 4 ? 28 : 36) : 40;
   const avatarLeft =
-    isMobile && opponentCount >= 3
+    isMobile && effectiveCols >= 3
       ? seatLeft + (seatWidth - avatarSize) / 2
       : seatLeft + 10;
   const avatarRight = avatarLeft + avatarSize;
   const avatarCenter = avatarLeft + avatarSize / 2;
 
-  const alignment = getOpponentBadgeAlignment(seatIndex, opponentCount);
-  const edgeOffset = isMobile && opponentCount >= 4 ? 4 : 0;
+  const alignment = getOpponentBadgeAlignment(seatIndex, opponentCount, gridCols);
+  const edgeOffset = isMobile && effectiveCols >= 4 ? 4 : 0;
 
   let badgeLeftPx: number;
   let badgeRightPx: number;

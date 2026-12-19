@@ -14,6 +14,7 @@ interface PlayingCardProps {
   onClick?: () => void;
   className?: string;
   compactLandscape?: boolean;
+  compactPortrait?: boolean;
 }
 
 const SIZE_CLASSES: Record<
@@ -74,6 +75,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   onClick,
   className = '',
   compactLandscape = false,
+  compactPortrait = false,
 }) => {
   const red = isRedSuit(card.suit);
   const rankLabel = formatRank(card.rank);
@@ -81,11 +83,12 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   const cfg = SIZE_CLASSES[size];
   const isAceOfSpades = card.suit === 'spades' && card.rank === 14;
   const isCourt = card.rank >= 11 && card.rank <= 13;
+  const tightVerticalMotion = compactLandscape || compactPortrait;
 
   const interactiveClasses = onClick
     ? playable
       ? `cursor-pointer ${
-          compactLandscape ? 'hover:-translate-y-1.5' : 'hover:-translate-y-2.5'
+          tightVerticalMotion ? 'hover:-translate-y-1.5' : 'hover:-translate-y-2.5'
         } hover:ring-2 hover:ring-[#D9B154] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9B154]`
       : 'cursor-not-allowed'
     : '';
@@ -104,7 +107,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
         : 'border-[#DBD0BC]';
 
   const stateClasses = selected
-    ? compactLandscape
+    ? tightVerticalMotion
       ? '-translate-y-2 ring-[2px] ring-[#D9B154] shadow-[0_10px_18px_-4px_rgba(182,138,44,0.52)]'
       : '-translate-y-3.5 sm:-translate-y-4 ring-[2.5px] ring-[#D9B154] shadow-[0_14px_26px_-6px_rgba(182,138,44,0.52)]'
     : highlighted
@@ -114,7 +117,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
         : '';
 
   const dimClasses = dimmed
-    ? compactLandscape
+    ? tightVerticalMotion
       ? 'translate-y-[2px]'
       : 'translate-y-1'
     : '';
