@@ -812,20 +812,8 @@ export function estimateFlatMobileViewportBudget(
             ? Math.min(naturalHandCardH, 90)
             : naturalHandCardH;
 
-  const suitBarH =
-    handSize >= 13
-      ? layout.isCompactLandscape
-        ? layout.isExpandedTable
-          ? 20
-          : 21
-        : layout.isExpandedTable && !layout.isMobile
-          ? 26
-          : layout.isCompactPortrait
-            ? 22
-            : layout.compactMobileHand
-              ? 26
-              : 36
-      : 0;
+  // Suit counts & jump navigation are unified inside the local player footer row (no duplicate bar above the hand).
+  const suitBarH = 0;
   const handTrackPadH = layout.isCompactLandscape
     ? layout.isExpandedTable
       ? 8
@@ -978,7 +966,7 @@ export function estimateOpponentBadgeBounds(params: {
   const avatarCenter = avatarLeft + avatarSize / 2;
 
   const alignment = getOpponentBadgeAlignment(seatIndex, opponentCount, gridCols);
-  const edgeOffset = isMobile && effectiveCols >= 4 ? 4 : 0;
+  const edgeOffset = 0;
 
   let badgeLeftPx: number;
   let badgeRightPx: number;

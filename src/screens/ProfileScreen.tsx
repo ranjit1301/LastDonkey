@@ -333,11 +333,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     normalizeEditableNickname(initialData?.profile.nickname ?? '')
   );
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(
     null
   );
+  const pendingNicknameSaveRef = useRef<string | null>(null);
+  const pendingAvatarIdRef = useRef<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<'id' | 'recovery' | null>(null);
   const [recoverOpen, setRecoverOpen] = useState(false);
   const [recoverInput, setRecoverInput] = useState('');
@@ -355,15 +357,55 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setNicknameInput(normalizeEditableNickname(serverNickname));
   };
 
+  const applyPendingProfileUpdates = async (loadedData: ProfileWithAccount, recCode?: string) => {
+    const queuedNickname = pendingNicknameSaveRef.current;
+    const queuedAvatarId = pendingAvatarIdRef.current;
+    pendingNicknameSaveRef.current = null;
+    pendingAvatarIdRef.current = null;
+    if (!queuedNickname && !queuedAvatarId) return;
+
+    const patch: { nickname?: string; avatarId?: string } = {};
+    if (queuedNickname) patch.nickname = queuedNickname;
+    if (queuedAvatarId) patch.avatarId = queuedAvatarId;
+
+    setSaving(true);
+    const updateRes = await updateMyProfile(patch);
+    setSaving(false);
+    if (!updateRes.ok) {
+      setFeedback({ kind: 'error', text: updateRes.error });
+      return;
+    }
+    const next = { ...loadedData, profile: updateRes.profile };
+    setData(next);
+    if (queuedNickname) syncNicknameFromServer(updateRes.profile.nickname, true);
+    onProfileSynced(next, recCode || undefined);
+    setFeedback({
+      kind: 'success',
+      text: queuedNickname ? 'Profile nickname saved.' : 'Profile avatar updated.',
+    });
+  };
+
   const refreshProfile = async () => {
     setLoading(true);
-    const res = await fetchMyProfile();
+    let res = await fetchMyProfile();
+    if (!res.ok && res.status === 401) {
+      const guest = await ensureGuestProfile({});
+      if (guest.ok) {
+        if (guest.recoveryCode) setRecoveryCode(guest.recoveryCode);
+        res = {
+          ok: true,
+          data: guest.data,
+          cachedRecoveryCode: guest.recoveryCode,
+        };
+      }
+    }
     setLoading(false);
     if (res.ok) {
       setData(res.data);
       syncNicknameFromServer(res.data.profile.nickname);
       if (res.cachedRecoveryCode) setRecoveryCode(res.cachedRecoveryCode);
       onProfileSynced(res.data, res.cachedRecoveryCode);
+      await applyPendingProfileUpdates(res.data, res.cachedRecoveryCode);
     } else {
       setFeedback({ kind: 'error', text: res.error });
     }
@@ -396,10 +438,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const handleSaveNickname = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile) return;
     const trimmed = nicknameInput.trim();
     if (!trimmed) {
       setFeedback({ kind: 'error', text: 'Please enter a player name before saving.' });
+      return;
+    }
+    if (!profile) {
+      pendingNicknameSaveRef.current = trimmed;
+      nicknameDirtyRef.current = true;
+      setFeedback({
+        kind: 'info',
+        text: loading
+          ? 'Finishing profile setup — your nickname will save automatically.'
+          : 'Profile not loaded yet. Tap Refresh to retry — your nickname is preserved.',
+      });
+      if (!loading) {
+        void refreshProfile();
+      }
       return;
     }
     setSaving(true);
@@ -420,7 +475,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleSelectAvatar = async (avatarId: string) => {
-    if (!avatarId || !profile) return;
+    if (!avatarId) return;
+    if (!profile) {
+      pendingAvatarIdRef.current = avatarId;
+      setFeedback({
+        kind: 'info',
+        text: 'Finishing profile setup — your avatar selection will save automatically.',
+      });
+      if (!loading) void refreshProfile();
+      return;
+    }
     setSaving(true);
     setFeedback(null);
     const res = await updateMyProfile({ avatarId });
@@ -507,8 +571,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         title="Player Profile"
         subtitle={
           data?.account?.isVerifiedRegistered
-            ? 'Verified Player · Ranked Leaderboards & Cross-Device Sync'
-            : 'Guest profile · Sign in with Google for Ranked Leaderboards'
+            ? 'Verified · Ranked & Sync'
+            : 'Guest · Sign in with Google for Ranked'
         }
         onBack={onBack}
         backLabel="Back to home"
@@ -527,13 +591,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       />
 
       <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 safe-pb-main pt-2 space-y-4">
+        {loading && !profile && (
+          <div
+            role="status"
+            data-testid="profile-loading-banner"
+            className="rounded-2xl px-4 py-3 text-sm font-medium border shadow-xs bg-[#FAF5EB] border-[#D8CAB2] text-[#4E4235] dark:bg-[#192130] dark:border-[#334155] dark:text-[#CBD5E1]"
+          >
+            Loading your player profile…
+          </div>
+        )}
         {feedback && (
           <div
             role={feedback.kind === 'error' ? 'alert' : 'status'}
             className={`rounded-2xl px-4 py-3 text-sm font-medium border shadow-xs ${
               feedback.kind === 'error'
                 ? 'bg-[#FCEBE8] border-[#E39F93] text-[#8F2811] dark:bg-[#2F1414] dark:border-[#F87171]/40 dark:text-[#FCA5A5]'
-                : 'bg-[#E6F3EA] border-[#9DC8AA] text-[#1A4E30] dark:bg-[#112A1E] dark:border-[#34D399]/35 dark:text-[#6EE7B7]'
+                : feedback.kind === 'info'
+                  ? 'bg-[#FFF6DF] border-[#DDB862] text-[#6B4306] dark:bg-[#332712] dark:border-[#966E23] dark:text-[#FCD34D]'
+                  : 'bg-[#E6F3EA] border-[#9DC8AA] text-[#1A4E30] dark:bg-[#112A1E] dark:border-[#34D399]/35 dark:text-[#6EE7B7]'
             }`}
           >
             {feedback.text}
@@ -668,7 +743,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               disabled={saving || !nicknameInput.trim()}
               className="min-h-[44px] px-5 py-2 rounded-xl skeuo-btn-emerald text-sm font-bold cursor-pointer disabled:opacity-50"
             >
-              {saving ? 'Saving...' : 'Save Nickname'}
+              {saving ? 'Saving...' : loading && !profile ? 'Save When Ready' : 'Save Nickname'}
             </button>
           </form>
 

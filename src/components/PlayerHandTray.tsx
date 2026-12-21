@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import {
-  isRedSuit,
-  SUIT_NAMES,
-  SUIT_SYMBOLS,
-  type Card,
-  type Suit,
-} from '../engine';
+import { type Card, type Suit } from '../engine';
 import {
   buildSuitJumpGroups,
   computeScrollTargetForRange,
@@ -16,6 +18,10 @@ import {
 } from '../lib/handLayout';
 import type { CardSelectionState } from '../lib/tableTurnState';
 import { PlayingCard } from './PlayingCard';
+
+export interface PlayerHandTrayHandle {
+  jumpToSuit: (suit: Suit) => boolean;
+}
 
 interface PlayerHandTrayProps {
   sortedHand: readonly Card[];
@@ -39,6 +45,8 @@ interface PlayerHandTrayProps {
   isExpandedTable?: boolean;
   /** Compact desktop (<860px height) flag on 7–12P tables to avoid vertical scrolling */
   compactDesktop?: boolean;
+  /** Optional callback notified whenever user jumps to or interacts with a suit */
+  onJumpToSuit?: (suit: Suit) => void;
 }
 
 interface ScrollMetrics {
@@ -54,7 +62,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
+export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayProps>(({
   sortedHand,
   ledSuit,
   canActNow,
@@ -70,7 +78,8 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
   compactPortrait = false,
   isExpandedTable = false,
   compactDesktop = false,
-}) => {
+  onJumpToSuit,
+}, ref) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
   const cardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -92,27 +101,32 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
 
   const layoutSpec = useMemo(() => getHandLayoutSpec(sortedHand.length), [sortedHand.length]);
   const effectiveCardSize: HandCardSize = mobileCardSizeOverride ?? layoutSpec.cardSize;
+  // Keep exposed rank + suit width legible on 50px compact portrait cards and 18–28+ accumulated hands
   const effectiveOverlapClass = compactLandscape
     ? sortedHand.length >= 52
-      ? '-space-x-[14px]'
+      ? '-space-x-[12px]'
       : isExpandedTable && sortedHand.length >= 13
-        ? '-space-x-3'
+        ? '-space-x-[10px]'
         : layoutSpec.tier === 'comfort'
           ? '-space-x-2'
           : layoutSpec.tier === 'medium'
-            ? '-space-x-2.5'
-            : '-space-x-3'
-    : sortedHand.length >= 52
-      ? compactPortrait && isExpandedTable
-        ? '-space-x-[16px] sm:-space-x-[32px]'
-        : layoutSpec.overlapClass
-      : isExpandedTable && sortedHand.length >= 11
-        ? compactPortrait
-          ? '-space-x-[16px] sm:-space-x-[30px]'
-          : '-space-x-[19px] sm:-space-x-[30px]'
-        : mobileCardSizeOverride === 'sm' && layoutSpec.tier === 'medium'
-          ? '-space-x-[18px] sm:-space-x-5'
-          : layoutSpec.overlapClass;
+            ? '-space-x-[10px]'
+            : '-space-x-[12px]'
+    : compactPortrait
+      ? sortedHand.length >= 52
+        ? '-space-x-[14px] sm:-space-x-[32px]'
+        : sortedHand.length >= 19
+          ? '-space-x-[12px] sm:-space-x-[27px]'
+          : sortedHand.length >= 11
+            ? '-space-x-[10px] sm:-space-x-[19px]'
+            : '-space-x-2 sm:-space-x-3'
+      : sortedHand.length >= 52
+        ? layoutSpec.overlapClass
+        : isExpandedTable && sortedHand.length >= 11
+          ? '-space-x-[14px] sm:-space-x-[27px]'
+          : mobileCardSizeOverride === 'sm' && layoutSpec.tier === 'medium'
+            ? '-space-x-[12px] sm:-space-x-[19px]'
+            : layoutSpec.overlapClass;
   const suitGroups = useMemo(
     () => buildSuitJumpGroups(sortedHand, ledSuit),
     [sortedHand, ledSuit]
@@ -326,84 +340,50 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
     [onCardTap]
   );
 
-  const showUtilityBar =
-    (layoutSpec.showSuitJumpBar && suitGroups.length >= 1) || scrollMetrics.hasOverflow;
+  const jumpToSuit = useCallback(
+    (suit: Suit): boolean => {
+      const group = suitGroups.find((g) => g.suit === suit);
+      if (!group) return false;
+      jumpToCardId(group.firstCardId);
+      onJumpToSuit?.(suit);
+      return true;
+    },
+    [suitGroups, jumpToCardId, onJumpToSuit]
+  );
+
+  useImperativeHandle(ref, () => ({ jumpToSuit }), [jumpToSuit]);
+
+  const showMobileOverflowBar = scrollMetrics.hasOverflow;
 
   return (
     <div className="w-full">
-      {/* Compact Suit Quick-Jump + Mobile Non-Obstructing Scroll Bar */}
-      {showUtilityBar && (
+      {/* Mobile (<sm) prev/next scroll controls — suit counts & jump live ONLY inside the local player footer */}
+      {showMobileOverflowBar && (
         <div
-          aria-label="Hand navigation controls"
-          className="flex items-center justify-between gap-2 pb-0.5 px-0.5"
+          aria-label="Hand scroll controls"
+          className="flex sm:hidden items-center justify-end gap-1 pb-0.5 px-0.5"
         >
-          {/* Suit jump controls (interactive buttons, single-line) */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
-            {suitGroups.length >= 1 &&
-              suitGroups.map((group) => {
-                const red = isRedSuit(group.suit);
-                const highlightPlayableSuit = canActNow && group.isLedSuit;
-                return (
-                  <button
-                    key={group.suit}
-                    type="button"
-                    onClick={() => jumpToCardId(group.firstCardId)}
-                    aria-label={`Jump to ${SUIT_NAMES[group.suit]} (${group.count} ${
-                      group.count === 1 ? 'card' : 'cards'
-                    }${highlightPlayableSuit ? ', active suit' : ''})`}
-                    className={`${
-                      compactLandscape
-                        ? 'min-h-[20px] py-0 px-1.5 text-[10px]'
-                        : compactPortrait
-                          ? 'min-h-[24px] py-0 px-2 text-[11px]'
-                          : compactMobile
-                            ? 'min-h-[26px] sm:min-h-[28px] py-0.5 px-2 sm:px-2.5 text-[11px] sm:text-xs'
-                            : 'min-h-[28px] py-0.5 px-2 sm:px-2.5 text-[11px] sm:text-xs'
-                    } rounded-lg font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums transition-all cursor-pointer ${
-                      highlightPlayableSuit
-                        ? 'skeuo-btn-brass midnight-suit-pill-active text-[#2B1F06] dark:text-[#ECFDF5] ring-1 ring-[#C79A3F] dark:ring-0'
-                        : 'skeuo-btn-ivory text-[#231D17] dark:text-[#F2F5FA]'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`text-xs sm:text-sm leading-none ${
-                        red
-                          ? 'text-[#C62828] dark:text-[#F87171]'
-                          : 'text-[#1A1A1A] dark:text-[#F2F5FA]'
-                      }`}
-                    >
-                      {SUIT_SYMBOLS[group.suit]}
-                    </span>
-                    <span>{group.count}</span>
-                  </button>
-                );
-              })}
-          </div>
-
-          {/* Mobile (<sm) scroll buttons sit cleanly in the header bar so they NEVER cover cards */}
-          {scrollMetrics.hasOverflow && (
-            <div className="flex sm:hidden items-center gap-1 shrink-0">
-              <button
-                type="button"
-                disabled={!scrollMetrics.canScrollLeft}
-                onClick={() => scrollByDirection(-1)}
-                aria-label="Scroll hand left"
-                className="w-7 h-7 rounded-lg skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] flex items-center justify-center active:scale-95 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                disabled={!scrollMetrics.canScrollRight}
-                onClick={() => scrollByDirection(1)}
-                aria-label="Scroll hand right"
-                className="w-7 h-7 rounded-lg skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] flex items-center justify-center active:scale-95 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-          )}
+          <span className="text-[10px] font-medium text-[#645748] dark:text-[#9AA8BE] mr-auto pl-1 select-none">
+            Swipe or use arrows
+          </span>
+          <button
+            type="button"
+            disabled={!scrollMetrics.canScrollLeft}
+            onClick={() => scrollByDirection(-1)}
+            aria-label="Scroll hand left"
+            className="w-7 h-7 rounded-lg skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] flex items-center justify-center active:scale-95 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={!scrollMetrics.canScrollRight}
+            onClick={() => scrollByDirection(1)}
+            aria-label="Scroll hand right"
+            className="w-7 h-7 rounded-lg skeuo-btn-silver text-[#231D17] dark:text-[#E6ECF7] flex items-center justify-center active:scale-95 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -536,4 +516,6 @@ export const PlayerHandTray: React.FC<PlayerHandTrayProps> = ({
       </div>
     </div>
   );
-};
+});
+
+PlayerHandTray.displayName = 'PlayerHandTray';

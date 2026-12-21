@@ -349,13 +349,13 @@ describe('Final UI Fixes & Regression Checks (Items 1–7)', () => {
     assert.ok(tableSrc.includes('onLeaveVoice={onLeaveVoice}'));
   });
 
-  it('Item 6: preserves Android v1.5 (versionCode 6) and production safety without modifying version config', () => {
+  it('Item 6: preserves Android v1.6 (versionCode 7) and production safety', () => {
     const gradleSrc = fs.readFileSync(
       path.join(ROOT_DIR, 'android/app/build.gradle'),
       'utf8'
     );
-    assert.ok(gradleSrc.includes('versionCode 6'));
-    assert.ok(gradleSrc.includes('versionName "1.5"'));
+    assert.ok(gradleSrc.includes('versionCode 7'));
+    assert.ok(gradleSrc.includes('versionName "1.6"'));
   });
 
   it('Item 7: enhances Easy tracker with all 4 suits, 13 ranks, discarded/remaining counts & 0/1/2 double-deck copies, limits Medium to suit/total counts, hides global tracking in Hard, and keeps local hand suit counts across all modes', () => {
@@ -562,9 +562,10 @@ describe('Final UI Fixes & Regression Checks (Items 1–7)', () => {
     assert.ok(tableSrc.includes("difficulty === 'medium' ? getMediumStrategicHint("));
     assert.ok(tableSrc.includes('deckCount={deckCount}'));
 
-    // Local player's own hand suit counts are NOT gated by difficulty, show all 4 suits including 0, and stay visible on mobile
+    // Local player's own hand suit counts are NOT gated by difficulty, show all 4 suits including 0, stay visible on mobile, and are unified inside the local footer (no duplicate strip inside PlayerHandTray)
     assert.equal(handTraySrc.includes('difficulty'), false);
-    assert.ok(handTraySrc.includes('suitGroups.length >= 1'));
+    assert.equal(handTraySrc.includes('aria-label="Hand navigation controls"'), false);
+    assert.ok(handTraySrc.includes('useImperativeHandle(ref, () => ({ jumpToSuit })'));
     assert.ok(tableSrc.includes('data-testid="local-hand-suit-counts"'));
     assert.ok(tableSrc.includes('data-testid={`local-hand-suit-count-${suit}`}'));
     assert.ok(tableSrc.includes('TRACKER_SUIT_ORDER.map((suit) => {'));
@@ -668,8 +669,9 @@ describe('Final UI Fixes & Regression Checks (Items 1–7)', () => {
     assert.ok(profileSrc.includes('nicknameDirtyRef'));
     assert.ok(profileSrc.includes('nicknameFocusedRef'));
     assert.ok(profileSrc.includes('placeholder="Guest Player"'));
-    assert.ok(createSrc.includes('placeholder="Guest Player"'));
-    assert.equal(createSrc.includes("useState(initialPlayerName || 'Player')"), false);
+    assert.equal(createSrc.includes('create-host-name'), false);
+    assert.equal(createSrc.includes('create-avatar-trigger'), false);
+    assert.ok(createSrc.includes("initialPlayerName.trim() || 'Guest Player'"));
     assert.ok(appSrc.includes("res.data.profile.nickname.trim().toLowerCase() !== 'guest player'"));
 
     // C. Gameplay header difficulty badge, opponent 2-line wrapping, turn instructions wrapping, Medium In/Out clarity
@@ -732,6 +734,91 @@ describe('Final UI Fixes & Regression Checks (Items 1–7)', () => {
 
     // .env.example documents ENABLE_EMAIL_AUTH defaulted to false
     assert.ok(envExampleSrc.includes('ENABLE_EMAIL_AUTH="false"'));
+  });
+
+  it('10. Server reachability retries, /healthz workflow, unified suit counts, inward badges, played-card labels, table space & setup cleanup', async () => {
+    const {
+      evaluateServerProbeOutcome,
+      isRetryableServerStatus,
+      parseRetryAfterMs,
+    } = await import('./serverReachability');
+
+    // A. Retryable HTTP classification + Retry-After parsing + offline distinction
+    assert.equal(isRetryableServerStatus(429), true);
+    assert.equal(isRetryableServerStatus(502), true);
+    assert.equal(isRetryableServerStatus(503), true);
+    assert.equal(isRetryableServerStatus(504), true);
+    assert.equal(isRetryableServerStatus(404), false);
+
+    assert.equal(parseRetryAfterMs('12'), 12000);
+    assert.equal(parseRetryAfterMs('999'), 30000); // safely capped
+    assert.equal(parseRetryAfterMs('invalid'), null);
+
+    const offlineDecision = evaluateServerProbeOutcome({ attempt: 1, isOnline: false, status: null });
+    assert.equal(offlineDecision.kind, 'offline');
+    assert.equal(offlineDecision.shouldRetry, false);
+
+    const coldStart503 = evaluateServerProbeOutcome({ attempt: 1, isOnline: true, status: 503 });
+    assert.equal(coldStart503.kind, 'cold_start');
+    assert.equal(coldStart503.shouldRetry, true);
+    assert.equal(coldStart503.message, 'Server is starting. Please wait…');
+
+    const rate429 = evaluateServerProbeOutcome({
+      attempt: 1,
+      isOnline: true,
+      status: 429,
+      retryAfterHeader: '7',
+    });
+    assert.equal(rate429.kind, 'rate_limited');
+    assert.equal(rate429.shouldRetry, true);
+    assert.equal(rate429.delayMs, 7000);
+
+    const exhausted = evaluateServerProbeOutcome({ attempt: 5, maxAttempts: 5, isOnline: true, status: 502 });
+    assert.equal(exhausted.shouldRetry, false);
+
+    // B. Health check workflow hits /healthz, keeps 10m cron, max 2 retries, logs code & latency, never treats 429 as success
+    const workflowSrc = fs.readFileSync(
+      path.join(ROOT_DIR, '.github/workflows/server-health-check.yml'),
+      'utf8'
+    );
+    assert.ok(workflowSrc.includes('https://lastdonkey.onrender.com/healthz'));
+    assert.ok(workflowSrc.includes("cron: '3,13,23,33,43,53 * * * *'"));
+    assert.ok(workflowSrc.includes('workflow_dispatch:'));
+    assert.ok(workflowSrc.includes("MAX_RETRIES: '2'"));
+    assert.ok(workflowSrc.includes('retry-after:'));
+    assert.ok(workflowSrc.includes("if [[ \"$status_code\" =~ ^2[0-9][0-9]$ ]]"));
+    assert.ok(workflowSrc.includes('exit 1'));
+
+    // C. Android recovery shell uses /healthz CORS, bounded auto-retries, cold-start copy, and manual Retry
+    const serverSrc = fs.readFileSync(path.join(ROOT_DIR, 'server.ts'), 'utf8');
+    const offlineHtml = fs.readFileSync(path.join(ROOT_DIR, 'android-shell/offline.html'), 'utf8');
+    assert.ok(serverSrc.includes("res.setHeader('Access-Control-Expose-Headers', 'Retry-After');"));
+    assert.ok(offlineHtml.includes('Connecting to server…'));
+    assert.ok(offlineHtml.includes('Server is starting. Please wait…'));
+    assert.ok(offlineHtml.includes('MAX_AUTO_ATTEMPTS = 5'));
+    assert.ok(offlineHtml.includes('navigator.onLine === false'));
+    assert.ok(offlineHtml.includes('https://lastdonkey.onrender.com/healthz') || offlineHtml.includes("ALLOWED_ORIGIN + '/healthz'"));
+
+    // D. Gameplay table space cap, unified interactive suit buttons, 2-line played-card labels, inward badge anchoring
+    const tableSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/CardTableScreen.tsx'), 'utf8');
+    const botAvatarSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/components/BotAvatar.tsx'), 'utf8');
+    const createSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/CreateGameScreen.tsx'), 'utf8');
+    const handTraySrc = fs.readFileSync(path.join(ROOT_DIR, 'src/components/PlayerHandTray.tsx'), 'utf8');
+
+    assert.ok(tableSrc.includes('max-h-[300px]'));
+    assert.ok(tableSrc.includes('justify-evenly'));
+    assert.ok(tableSrc.includes('data-testid={`played-card-owner-${play.card.id}`}'));
+    assert.ok(tableSrc.includes('line-clamp-2 break-words text-center'));
+    assert.ok(tableSrc.includes('handTrayRef.current?.jumpToSuit(suit)'));
+    assert.ok(tableSrc.includes('disabled={isDisabled}'));
+    assert.equal(botAvatarSrc.includes("'-left-1'"), false);
+    assert.equal(botAvatarSrc.includes("'-right-1'"), false);
+    assert.ok(handTraySrc.includes("'-space-x-[12px] sm:-space-x-[27px]'"));
+
+    // E. Setup screens remove redundant Your Name & Your Avatar controls
+    assert.equal(createSrc.includes('Your Name'), false);
+    assert.equal(createSrc.includes('Your Avatar'), false);
+    assert.equal(createSrc.includes('Change Avatar'), false);
   });
 });
 

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0C3724" />
-    <title>Last Donkey — Reconnecting</title>
+    <title>Last Donkey — Connecting</title>
     <style>
       * {
         box-sizing: border-box;
@@ -14,82 +14,410 @@
         margin: 0;
         padding: 0;
         min-height: 100%;
-        background: radial-gradient(circle at 50% 25%, #16563b 0%, #0c3724 70%);
-        color: #faf5ed;
+        background-color: #0c3724;
+        background-image: radial-gradient(
+          ellipse 88% 72% at 50% 34%,
+          rgba(28, 108, 72, 0.56) 0%,
+          rgba(12, 55, 36, 0.94) 58%,
+          #072015 100%
+        );
+        color: #faf4e6;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         display: flex;
         align-items: center;
         justify-content: center;
       }
       .card {
-        width: calc(100% - 40px);
-        max-width: 360px;
-        background: rgba(250, 245, 237, 0.08);
-        border: 1px solid rgba(250, 245, 237, 0.18);
-        border-radius: 20px;
-        padding: 28px 24px;
+        width: calc(100% - 36px);
+        max-width: 368px;
+        background: rgba(11, 46, 31, 0.84);
+        border: 1px solid rgba(233, 201, 130, 0.34);
+        border-radius: 22px;
+        padding: 28px 22px 24px;
         text-align: center;
+        box-shadow: 0 22px 48px rgba(3, 16, 9, 0.52);
       }
-      .badge {
+      .crest {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 72px;
-        height: 72px;
-        border-radius: 18px;
-        background: #0c3724;
-        border: 1px solid rgba(250, 245, 237, 0.2);
+        width: 82px;
+        height: 82px;
+        padding: 3px;
+        border-radius: 20px;
+        background: linear-gradient(180deg, #f4d98d 0%, #c69b3d 55%, #7d5c1b 100%);
+        box-shadow: 0 12px 28px rgba(3, 16, 9, 0.45);
         margin-bottom: 16px;
-        overflow: hidden;
       }
-      .badge img {
+      .crest img {
         width: 100%;
         height: 100%;
+        border-radius: 17px;
         object-fit: cover;
+        display: block;
+        background: #0c3724;
       }
-      h1 {
-        font-size: 22px;
-        font-weight: 700;
+      .spinner-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 28px;
         margin: 0 0 10px;
       }
-      p {
+      .spinner {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 2.5px solid rgba(233, 201, 130, 0.25);
+        border-top-color: #f4d98d;
+        animation: spin 0.9s linear infinite;
+      }
+      .hidden {
+        display: none !important;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      h1 {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 22px;
+        font-weight: 700;
+        margin: 0 0 8px;
+        color: #faf4e6;
+      }
+      .status-text {
         font-size: 14px;
+        font-weight: 600;
+        line-height: 1.45;
+        color: #f4d98d;
+        margin: 0 0 8px;
+      }
+      .detail-text {
+        font-size: 13px;
         line-height: 1.5;
-        color: rgba(250, 245, 237, 0.85);
-        margin: 0 0 22px;
+        color: rgba(250, 244, 230, 0.82);
+        margin: 0 0 20px;
+      }
+      .attempt-meta {
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: rgba(233, 201, 130, 0.86);
+        margin: -10px 0 16px;
+        min-height: 16px;
       }
       button {
         width: 100%;
-        min-height: 48px;
-        border: none;
+        min-height: 46px;
+        border: 1px solid rgba(244, 217, 141, 0.45);
         border-radius: 14px;
-        background: #d95732;
+        background: linear-gradient(180deg, #27804f 0%, #175c36 100%);
         color: #ffffff;
         font-size: 15px;
         font-weight: 700;
         cursor: pointer;
+        box-shadow: 0 6px 16px rgba(4, 22, 12, 0.42);
       }
       button:active {
-        opacity: 0.9;
+        opacity: 0.92;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
       }
     </style>
   </head>
   <body>
-    <main class="card">
-      <div class="badge">
-        <img src="logo.png" alt="Last Donkey" />
+    <main class="card" aria-live="polite">
+      <div class="crest">
+        <img src="logo.png" alt="Last Donkey" width="76" height="76" />
       </div>
-      <h1>Connection Unavailable</h1>
-      <p>
-        Unable to reach Last Donkey right now. Check your internet connection or wait a moment while
-        the server wakes up, then try again.
+      <div class="spinner-wrap" id="spinner-wrap">
+        <div class="spinner" aria-hidden="true"></div>
+      </div>
+      <h1 id="headline">Last Donkey</h1>
+      <p class="status-text" id="status-text">Connecting to server…</p>
+      <p class="detail-text" id="detail-text">
+        Checking server availability. Please keep the app open.
       </p>
-      <button type="button" id="retry-btn">Try Again</button>
+      <p class="attempt-meta" id="attempt-meta"></p>
+      <button type="button" id="retry-btn" class="hidden">Retry</button>
     </main>
     <script>
-      document.getElementById('retry-btn').addEventListener('click', function () {
-        window.location.href = 'https://lastdonkey.onrender.com/';
-      });
+      (function () {
+        var ALLOWED_ORIGIN = 'https://lastdonkey.onrender.com';
+        var HEALTHZ_URL = ALLOWED_ORIGIN + '/healthz';
+        var MAX_AUTO_ATTEMPTS = 5;
+        var REQUEST_TIMEOUT_MS = 18000;
+        var BASE_BACKOFF_MS = [2000, 4000, 7000, 12000, 18000];
+        var MAX_RETRY_AFTER_MS = 30000;
+
+        var params = new URLSearchParams(window.location.search || '');
+        var initialReason = params.get('reason') || '';
+        var initialStatus = Number(params.get('status') || 0);
+        var initialRetryAfterSec = Number(params.get('retryAfter') || 0);
+
+        function sanitizeTargetUrl(raw) {
+          if (!raw) return ALLOWED_ORIGIN + '/';
+          try {
+            var parsed = new URL(raw);
+            if (parsed.protocol === 'https:' && parsed.origin === ALLOWED_ORIGIN) {
+              return parsed.toString();
+            }
+          } catch (_err) {
+            // Invalid URL; fall back safely to canonical origin
+          }
+          return ALLOWED_ORIGIN + '/';
+        }
+
+        var targetUrl = sanitizeTargetUrl(params.get('next'));
+        var headlineEl = document.getElementById('headline');
+        var statusEl = document.getElementById('status-text');
+        var detailEl = document.getElementById('detail-text');
+        var metaEl = document.getElementById('attempt-meta');
+        var spinnerWrapEl = document.getElementById('spinner-wrap');
+        var retryBtn = document.getElementById('retry-btn');
+
+        var attempt = 0;
+        var inFlight = false;
+        var retryTimer = null;
+        var countdownTimer = null;
+        var exhausted = false;
+
+        function clearTimers() {
+          if (retryTimer !== null) {
+            window.clearTimeout(retryTimer);
+            retryTimer = null;
+          }
+          if (countdownTimer !== null) {
+            window.clearInterval(countdownTimer);
+            countdownTimer = null;
+          }
+        }
+
+        function setLoadingUi(statusText, detailText, metaText, showRetryButton) {
+          statusEl.textContent = statusText;
+          detailEl.textContent = detailText;
+          metaEl.textContent = metaText || '';
+          if (showRetryButton) {
+            spinnerWrapEl.classList.add('hidden');
+            retryBtn.classList.remove('hidden');
+            retryBtn.disabled = false;
+          } else {
+            spinnerWrapEl.classList.remove('hidden');
+            retryBtn.classList.add('hidden');
+          }
+        }
+
+        function isRetryableStatus(status) {
+          return status === 429 || status === 502 || status === 503 || status === 504;
+        }
+
+        function parseRetryAfterMs(headerValue) {
+          if (!headerValue) return null;
+          var trimmed = headerValue.trim();
+          if (/^\d+$/.test(trimmed)) {
+            return Math.min(MAX_RETRY_AFTER_MS, Math.max(1000, Number(trimmed) * 1000));
+          }
+          var parsedDate = Date.parse(trimmed);
+          if (!Number.isNaN(parsedDate)) {
+            var delta = parsedDate - Date.now();
+            if (delta > 0) {
+              return Math.min(MAX_RETRY_AFTER_MS, Math.max(1000, delta));
+            }
+          }
+          return null;
+        }
+
+        function scheduleNextAttempt(delayMs, statusText, detailText) {
+          clearTimers();
+          var clampedDelay = Math.min(MAX_RETRY_AFTER_MS, Math.max(1500, delayMs));
+          var endsAt = Date.now() + clampedDelay;
+
+          function updateMeta() {
+            var secsLeft = Math.max(1, Math.ceil((endsAt - Date.now()) / 1000));
+            setLoadingUi(
+              statusText,
+              detailText,
+              'Attempt ' + attempt + ' of ' + MAX_AUTO_ATTEMPTS + ' · Retrying in ' + secsLeft + 's…',
+              false
+            );
+          }
+
+          updateMeta();
+          countdownTimer = window.setInterval(updateMeta, 500);
+          retryTimer = window.setTimeout(function () {
+            clearTimers();
+            runProbe();
+          }, clampedDelay);
+        }
+
+        function showOfflineError() {
+          clearTimers();
+          exhausted = true;
+          headlineEl.textContent = 'No Internet Connection';
+          setLoadingUi(
+            'No internet connection detected',
+            'Please check your Wi-Fi or mobile data and tap Retry.',
+            '',
+            true
+          );
+        }
+
+        function showExhaustedError(lastStatus, lastKind) {
+          clearTimers();
+          exhausted = true;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            showOfflineError();
+            return;
+          }
+          headlineEl.textContent = 'Server Temporarily Unavailable';
+          var statusCopy = 'Could not reach the game server';
+          var detailCopy = 'The server may still be starting up or experiencing high load. Tap Retry to try again.';
+          if (lastStatus === 429) {
+            statusCopy = 'Server is temporarily busy';
+            detailCopy = 'Too many startup requests right now (HTTP 429). Wait a moment and tap Retry.';
+          } else if (lastStatus === 502 || lastStatus === 503 || lastStatus === 504) {
+            statusCopy = 'Server is starting. Please wait…';
+            detailCopy = 'The server returned HTTP ' + lastStatus + ' while waking up. Tap Retry to reconnect.';
+          } else if (lastKind === 'timeout') {
+            statusCopy = 'Server is starting. Please wait…';
+            detailCopy = 'Startup is taking longer than expected. Tap Retry to check again.';
+          }
+          setLoadingUi(statusCopy, detailCopy, 'Paused after ' + attempt + ' automatic attempts.', true);
+        }
+
+        function runProbe() {
+          if (inFlight) return;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            showOfflineError();
+            return;
+          }
+
+          attempt += 1;
+          inFlight = true;
+          exhausted = false;
+          headlineEl.textContent = 'Last Donkey';
+
+          var coldStartLikely =
+            attempt >= 2 ||
+            initialReason === 'cold-start' ||
+            initialStatus === 502 ||
+            initialStatus === 503 ||
+            initialStatus === 504;
+
+          setLoadingUi(
+            coldStartLikely ? 'Server is starting. Please wait…' : 'Connecting to server…',
+            coldStartLikely
+              ? 'The game server is waking up. You will enter automatically as soon as it is ready.'
+              : 'Checking server availability. Please keep the app open.',
+            'Attempt ' + attempt + ' of ' + MAX_AUTO_ATTEMPTS,
+            false
+          );
+
+          var controller = typeof AbortController === 'function' ? new AbortController() : null;
+          var timeoutId = window.setTimeout(function () {
+            if (controller) controller.abort();
+          }, REQUEST_TIMEOUT_MS);
+
+          fetch(HEALTHZ_URL + '?_t=' + Date.now(), {
+            method: 'GET',
+            cache: 'no-store',
+            credentials: 'omit',
+            signal: controller ? controller.signal : undefined,
+          })
+            .then(function (response) {
+              window.clearTimeout(timeoutId);
+              inFlight = false;
+
+              if (response.ok) {
+                clearTimers();
+                setLoadingUi('Connected!', 'Opening Last Donkey…', '', false);
+                window.location.replace(targetUrl);
+                return;
+              }
+
+              var retryAfterMs = parseRetryAfterMs(response.headers.get('Retry-After'));
+              var defaultDelay =
+                BASE_BACKOFF_MS[Math.min(attempt - 1, BASE_BACKOFF_MS.length - 1)] || 12000;
+              var delayMs = retryAfterMs !== null ? retryAfterMs : defaultDelay;
+
+              if (isRetryableStatus(response.status) && attempt < MAX_AUTO_ATTEMPTS) {
+                if (response.status === 429) {
+                  scheduleNextAttempt(
+                    delayMs,
+                    'Server is temporarily busy',
+                    'Waiting briefly before reconnecting to avoid overloading the server.'
+                  );
+                } else {
+                  scheduleNextAttempt(
+                    delayMs,
+                    'Server is starting. Please wait…',
+                    'Waiting for the server to finish starting (HTTP ' + response.status + ').'
+                  );
+                }
+                return;
+              }
+
+              showExhaustedError(response.status, 'http');
+            })
+            .catch(function (err) {
+              window.clearTimeout(timeoutId);
+              inFlight = false;
+
+              if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                showOfflineError();
+                return;
+              }
+
+              var isTimeout = err && err.name === 'AbortError';
+              if (attempt < MAX_AUTO_ATTEMPTS) {
+                var defaultDelay =
+                  BASE_BACKOFF_MS[Math.min(attempt - 1, BASE_BACKOFF_MS.length - 1)] || 12000;
+                scheduleNextAttempt(
+                  defaultDelay,
+                  'Server is starting. Please wait…',
+                  isTimeout
+                    ? 'The server is taking longer than usual to wake up. Retrying automatically…'
+                    : 'Unable to confirm server readiness yet. Retrying automatically…'
+                );
+                return;
+              }
+
+              showExhaustedError(0, isTimeout ? 'timeout' : 'network');
+            });
+        }
+
+        retryBtn.addEventListener('click', function () {
+          if (inFlight) return;
+          clearTimers();
+          attempt = 0;
+          retryBtn.disabled = true;
+          runProbe();
+        });
+
+        window.addEventListener('online', function () {
+          if (exhausted && !inFlight) {
+            clearTimers();
+            attempt = 0;
+            runProbe();
+          }
+        });
+
+        // Respect Retry-After passed from the native HTTP error handler before the first probe
+        if (initialStatus === 429 && initialRetryAfterSec > 0) {
+          var initialDelay = Math.min(MAX_RETRY_AFTER_MS, Math.max(2000, initialRetryAfterSec * 1000));
+          attempt = 0;
+          scheduleNextAttempt(
+            initialDelay,
+            'Server is temporarily busy',
+            'Waiting briefly before reconnecting to Last Donkey.'
+          );
+        } else {
+          runProbe();
+        }
+      })();
     </script>
   </body>
 </html>

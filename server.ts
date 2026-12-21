@@ -228,6 +228,11 @@ async function startServer() {
     });
   };
   app.get('/healthz', (req, res) => {
+    // Public liveness check: allow cross-origin reads from the packaged Android shell recovery screen
+    // with no credentials so it can detect 429/502/503/504 and honor Retry-After headers.
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
+    res.setHeader('Cache-Control', 'no-store');
     void handleHealth(req, res);
   });
   app.get('/api/health', (req, res) => {

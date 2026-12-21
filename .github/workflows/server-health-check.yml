@@ -13,10 +13,81 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Check Last Donkey availability
+      - name: Check Last Donkey /healthz availability
+        env:
+          HEALTHCHECK_URL: https://lastdonkey.onrender.com/healthz
+          MAX_RETRIES: '2'
+          REQUEST_TIMEOUT_SEC: '45'
+          MAX_RETRY_DELAY_SEC: '30'
+          DEFAULT_RETRY_DELAY_SEC: '10'
         run: |
-          curl --fail --silent --show-error \
-            --max-time 120 \
-            --output /dev/null \
-            --write-out 'HTTP %{http_code} | Response: %{time_total}s\n' \
-            https://lastdonkey.onrender.com
+          set -euo pipefail
+
+          attempt=0
+          max_attempts=$((MAX_RETRIES + 1))
+
+          parse_retry_after() {
+            local header_file="$1"
+            local fallback="$2"
+            local raw
+            raw=$(awk 'BEGIN{IGNORECASE=1} /^retry-after:/ {sub(/^retry-after:[[:space:]]*/, ""); gsub(/\r/, ""); print; exit}' "$header_file" || true)
+            if [[ "$raw" =~ ^[0-9]+$ ]]; then
+              local secs="$raw"
+              if (( secs < 1 )); then secs=1; fi
+              if (( secs > MAX_RETRY_DELAY_SEC )); then secs="$MAX_RETRY_DELAY_SEC"; fi
+              echo "$secs"
+              return
+            fi
+            echo "$fallback"
+          }
+
+          while (( attempt < max_attempts )); do
+            attempt=$((attempt + 1))
+            header_file=$(mktemp)
+            body_file=$(mktemp)
+            metrics=$(curl \
+              --silent \
+              --show-error \
+              --location \
+              --max-time "$REQUEST_TIMEOUT_SEC" \
+              --dump-header "$header_file" \
+              --output "$body_file" \
+              --write-out '%{http_code} %{time_total}' \
+              "$HEALTHCHECK_URL" || echo "000 0")
+
+            status_code=$(echo "$metrics" | awk '{print $1}')
+            time_total=$(echo "$metrics" | awk '{print $2}')
+            echo "Attempt ${attempt}/${max_attempts}: HTTP ${status_code} | Response: ${time_total}s | URL: ${HEALTHCHECK_URL}"
+
+            if [[ "$status_code" =~ ^2[0-9][0-9]$ ]]; then
+              rm -f "$header_file" "$body_file"
+              echo "Health check passed."
+              exit 0
+            fi
+
+            retryable=false
+            case "$status_code" in
+              000|429|502|503|504) retryable=true ;;
+            esac
+
+            retry_delay=$(parse_retry_after "$header_file" "$((DEFAULT_RETRY_DELAY_SEC * attempt))")
+            if (( retry_delay > MAX_RETRY_DELAY_SEC )); then
+              retry_delay="$MAX_RETRY_DELAY_SEC"
+            fi
+
+            if [[ "$retryable" == "true" && "$attempt" -lt "$max_attempts" ]]; then
+              if [[ "$status_code" == "429" ]]; then
+                echo "Temporary HTTP 429 (rate-limited). Waiting ${retry_delay}s (Retry-After/backoff) before retry..."
+              else
+                echo "Temporary failure (HTTP ${status_code}). Waiting ${retry_delay}s before retry..."
+              fi
+              rm -f "$header_file" "$body_file"
+              sleep "$retry_delay"
+              continue
+            fi
+
+            echo "Health check failed after ${attempt} attempt(s) with HTTP ${status_code}."
+            rm -f "$header_file" "$body_file"
+            exit 1
+          done
+

@@ -834,8 +834,13 @@ export class RoomManager {
     const existingNamesLower = new Set(room.seats.map((s) => s.name.trim().toLowerCase()));
     const requestedName = sanitizeDisplayText(params.playerName, 20);
 
+    const defaultGuestBase = 'Guest Player';
+    const isDefaultGuest =
+      !requestedName || requestedName.toLowerCase() === defaultGuestBase.toLowerCase();
+
     let cleanName: string;
-    if (requestedName) {
+    let renamedFromDefaultGuest = false;
+    if (requestedName && !isDefaultGuest) {
       if (existingNamesLower.has(requestedName.toLowerCase())) {
         return {
           ok: false,
@@ -843,12 +848,16 @@ export class RoomManager {
         };
       }
       cleanName = requestedName;
+    } else if (isDefaultGuest && requestedName && !existingNamesLower.has(defaultGuestBase.toLowerCase())) {
+      cleanName = defaultGuestBase;
     } else {
-      let num = room.seats.length + 1;
-      while (existingNamesLower.has(`player ${num}`)) {
+      const base = requestedName ? defaultGuestBase : 'Player';
+      let num = requestedName ? 2 : room.seats.length + 1;
+      while (existingNamesLower.has(`${base.toLowerCase()} ${num}`)) {
         num += 1;
       }
-      cleanName = `Player ${num}`;
+      cleanName = `${base} ${num}`;
+      renamedFromDefaultGuest = Boolean(requestedName);
     }
 
     const playerId = `u_${crypto.randomBytes(6).toString('hex')}`;
@@ -887,6 +896,15 @@ export class RoomManager {
       clearTimeout(room.vacancyTimer);
       room.vacancyTimer = undefined;
       room.vacancyExpiresAt = null;
+    }
+
+    if (renamedFromDefaultGuest) {
+      this.emitNote(
+        room,
+        'info',
+        `"Guest Player" was already taken in this room — joined as ${cleanName}.`,
+        playerId
+      );
     }
 
     if (wasReassigned) {

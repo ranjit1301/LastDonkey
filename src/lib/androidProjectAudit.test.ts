@@ -49,16 +49,16 @@ describe('Android APK project readiness', () => {
     assert.ok(versionCodeMatch, 'versionCode must be defined in android/app/build.gradle');
     assert.equal(
       Number(versionCodeMatch[1]),
-      6,
-      `Expected versionCode 6 for Play closed testing release v1.5, got ${versionCodeMatch[1]}`,
+      7,
+      `Expected versionCode 7 for Play closed testing release v1.6, got ${versionCodeMatch[1]}`,
     );
 
     const versionNameMatch = appGradle.match(/versionName\s+"([^"]+)"/);
     assert.ok(versionNameMatch, 'versionName must be defined in android/app/build.gradle');
     assert.equal(
       versionNameMatch[1],
-      '1.5',
-      `Expected versionName "1.5" for Play closed testing release, got ${versionNameMatch[1]}`,
+      '1.6',
+      `Expected versionName "1.6" for Play closed testing release, got ${versionNameMatch[1]}`,
     );
 
     const capJson = JSON.parse(
@@ -147,6 +147,9 @@ describe('Android APK project readiness', () => {
     assert.match(mainActivity, /webView\.clearCache\(true\)/);
     assert.match(mainActivity, /public void onConfigurationChanged\(Configuration newConfig\)/);
     assert.match(mainActivity, /webView\.requestLayout\(\)/);
+    assert.match(mainActivity, /new BridgeWebViewClient\(this\.bridge\)/);
+    assert.match(mainActivity, /isRecoverableHttpStatus\(status\)/);
+    assert.match(mainActivity, /routeToRecoveryScreen\(/);
   });
 
 

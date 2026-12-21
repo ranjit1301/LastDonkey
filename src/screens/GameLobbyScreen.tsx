@@ -231,8 +231,8 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
       ? 'Public Room Lobby'
       : 'Private Room Lobby'
     : localConfig?.mode === 'pass-and-play'
-      ? 'Pass & Play Lobby'
-      : 'Practice vs Bots Lobby';
+      ? 'Pass & Play'
+      : 'Practice vs Bots';
 
   const lobbySubtitle = isOnline
     ? `${tableName} · Room ${roomCode}`

@@ -136,6 +136,10 @@ export async function fetchMyProfile(): Promise<
   }
 }
 
+let inFlightGuestPromise: Promise<
+  { ok: true; data: ProfileWithAccount; recoveryCode?: string } | { ok: false; error: string }
+> | null = null;
+
 export async function ensureGuestProfile(seed: {
   nickname?: string;
   avatarId?: string;
@@ -153,53 +157,63 @@ export async function ensureGuestProfile(seed: {
     }
   }
 
-  try {
-    const res = await fetch('/api/profile/guest', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        nickname: seed.nickname || undefined,
-        avatarId: seed.avatarId || undefined,
-      }),
-    });
-    const json = (await res.json()) as
-      | {
-          ok: true;
-          profile: PlayerProfileSummary;
-          profileSecret: string;
-          recoveryCode: string;
-          account?: AuthenticatedAccountDetails | null;
-        }
-      | { ok: false; error?: string };
-
-    if (!res.ok || !json.ok) {
-      return {
-        ok: false,
-        error: (!json.ok && json.error) || 'Could not initialize guest profile.',
-      };
-    }
-
-    writeStoredProfileCredentials({
-      playerId: json.profile.playerId,
-      profileSecret: json.profileSecret,
-      recoveryCode: json.recoveryCode,
-    });
-
-    return {
-      ok: true,
-      data: {
-        profile: json.profile,
-        onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
-        practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
-        ongoingGames: [],
-        completedGames: [],
-        account: json.account ?? null,
-      },
-      recoveryCode: json.recoveryCode,
-    };
-  } catch {
-    return { ok: false, error: 'Unable to connect to server.' };
+  if (inFlightGuestPromise) {
+    return inFlightGuestPromise;
   }
+
+  inFlightGuestPromise = (async () => {
+    try {
+      const res = await fetch('/api/profile/guest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nickname: seed.nickname || undefined,
+          avatarId: seed.avatarId || undefined,
+        }),
+      });
+      const json = (await res.json()) as
+        | {
+            ok: true;
+            profile: PlayerProfileSummary;
+            profileSecret: string;
+            recoveryCode: string;
+            account?: AuthenticatedAccountDetails | null;
+          }
+        | { ok: false; error?: string };
+
+      if (!res.ok || !json.ok) {
+        return {
+          ok: false,
+          error: (!json.ok && json.error) || 'Could not initialize guest profile.',
+        };
+      }
+
+      writeStoredProfileCredentials({
+        playerId: json.profile.playerId,
+        profileSecret: json.profileSecret,
+        recoveryCode: json.recoveryCode,
+      });
+
+      return {
+        ok: true,
+        data: {
+          profile: json.profile,
+          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          ongoingGames: [],
+          completedGames: [],
+          account: json.account ?? null,
+        },
+        recoveryCode: json.recoveryCode,
+      };
+    } catch {
+      return { ok: false, error: 'Unable to connect to server.' };
+    } finally {
+      inFlightGuestPromise = null;
+    }
+  })();
+
+  return inFlightGuestPromise;
 }
 
 export async function updateMyProfile(updates: {

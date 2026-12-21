@@ -354,11 +354,11 @@ export const SkeuoTopBar: React.FC<SkeuoTopBarProps> = ({
             </span>
           )}
           <div className="min-w-0 text-left">
-            <h1 className="skeuo-topbar-title font-display text-lg sm:text-2xl font-bold leading-tight truncate">
+            <h1 className="skeuo-topbar-title font-display text-[15px] min-[390px]:text-[17px] sm:text-2xl font-bold leading-tight truncate">
               {title}
             </h1>
             {subtitle && (
-              <p className="skeuo-topbar-subtitle text-[11px] sm:text-xs truncate mt-0.5">
+              <p className="skeuo-topbar-subtitle text-[10.5px] sm:text-xs leading-snug line-clamp-2 sm:truncate mt-0.5">
                 {subtitle}
               </p>
             )}

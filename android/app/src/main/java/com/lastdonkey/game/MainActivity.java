@@ -15,6 +15,9 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.Window;
 import android.webkit.PermissionRequest;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.result.ActivityResultLauncher;
@@ -27,8 +30,10 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import com.getcapacitor.BridgeWebViewClient;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 public class MainActivity extends BridgeActivity {
     private static final String ALLOWED_HOST = "lastdonkey.onrender.com";
@@ -43,6 +48,7 @@ public class MainActivity extends BridgeActivity {
     private boolean pausedOnce = false;
     private String lastHandledDeepLinkUrl = null;
     private long lastHandledDeepLinkAtMs = 0L;
+    private long lastRecoveryRedirectAtMs = 0L;
     private PermissionRequest pendingAudioPermissionRequest = null;
 
     private final ActivityResultLauncher<String> recordAudioPermissionLauncher =
@@ -162,6 +168,40 @@ public class MainActivity extends BridgeActivity {
         }
         clearHttpCacheOnAppUpgrade(webView);
 
+        webView.setWebViewClient(
+            new BridgeWebViewClient(this.bridge) {
+                @Override
+                public void onReceivedHttpError(
+                    WebView view,
+                    WebResourceRequest request,
+                    WebResourceResponse errorResponse
+                ) {
+                    if (request != null && request.isForMainFrame() && errorResponse != null) {
+                        final int status = errorResponse.getStatusCode();
+                        if (isRecoverableHttpStatus(status) && isAllowedRemoteUri(request.getUrl())) {
+                            final String retryAfter = extractRetryAfterSeconds(errorResponse.getResponseHeaders());
+                            routeToRecoveryScreen(view, request.getUrl(), status, "cold-start", retryAfter);
+                            return;
+                        }
+                    }
+                    super.onReceivedHttpError(view, request, errorResponse);
+                }
+
+                @Override
+                public void onReceivedError(
+                    WebView view,
+                    WebResourceRequest request,
+                    WebResourceError error
+                ) {
+                    if (request != null && request.isForMainFrame() && isAllowedRemoteUri(request.getUrl())) {
+                        routeToRecoveryScreen(view, request.getUrl(), 0, "network", null);
+                        return;
+                    }
+                    super.onReceivedError(view, request, error);
+                }
+            }
+        );
+
         webView.setWebChromeClient(
             new BridgeWebChromeClient(this.bridge) {
                 @Override
@@ -219,6 +259,63 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         );
+    }
+
+    private boolean isAllowedRemoteUri(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) && ALLOWED_HOST.equalsIgnoreCase(uri.getHost());
+    }
+
+    private boolean isRecoverableHttpStatus(int status) {
+        return status == 429 || status == 502 || status == 503 || status == 504;
+    }
+
+    private String extractRetryAfterSeconds(Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) {
+            return null;
+        }
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && "retry-after".equalsIgnoreCase(entry.getKey())) {
+                final String raw = entry.getValue() == null ? "" : entry.getValue().trim();
+                if (raw.matches("\\d+")) {
+                    return raw;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void routeToRecoveryScreen(
+        WebView view,
+        Uri failedUri,
+        int statusCode,
+        String reason,
+        String retryAfterSeconds
+    ) {
+        final long now = SystemClock.elapsedRealtime();
+        if ((now - lastRecoveryRedirectAtMs) < 1200L) {
+            return;
+        }
+        lastRecoveryRedirectAtMs = now;
+        final String safeNext = isAllowedRemoteUri(failedUri) ? failedUri.toString() : BASE_ORIGIN + "/";
+        final Uri.Builder builder = Uri.parse("https://localhost/offline.html").buildUpon();
+        builder.appendQueryParameter("reason", reason == null ? "network" : reason);
+        if (statusCode > 0) {
+            builder.appendQueryParameter("status", String.valueOf(statusCode));
+        }
+        if (retryAfterSeconds != null && !retryAfterSeconds.isEmpty()) {
+            builder.appendQueryParameter("retryAfter", retryAfterSeconds);
+        }
+        builder.appendQueryParameter("next", safeNext);
+        final String recoveryUrl = builder.build().toString();
+        runOnUiThread(() -> {
+            if (view != null && !isFinishing() && !isDestroyed()) {
+                view.stopLoading();
+                view.loadUrl(recoveryUrl);
+            }
+        });
     }
 
     /**

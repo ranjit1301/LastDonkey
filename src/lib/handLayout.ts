@@ -51,10 +51,10 @@ export function getHandLayoutSpec(handSize: number): HandLayoutSpec {
     return {
       tier: 'medium',
       cardSize: 'lg',
-      overlapClass: '-space-x-6 sm:-space-x-5',
+      overlapClass: '-space-x-[22px] sm:-space-x-[19px]',
       cardWidthPx: { mobile: 70, desktop: 82 },
-      overlapPx: { mobile: 24, desktop: 20 },
-      exposedWidthPx: { mobile: 46, desktop: 62 },
+      overlapPx: { mobile: 22, desktop: 19 },
+      exposedWidthPx: { mobile: 48, desktop: 63 },
       showSuitJumpBar: handSize >= 13,
     };
   }
@@ -63,10 +63,10 @@ export function getHandLayoutSpec(handSize: number): HandLayoutSpec {
     return {
       tier: 'compact',
       cardSize: 'compact',
-      overlapClass: '-space-x-[22px] sm:-space-x-[28px]',
+      overlapClass: '-space-x-[21px] sm:-space-x-[27px]',
       cardWidthPx: { mobile: 62, desktop: 72 },
-      overlapPx: { mobile: 22, desktop: 28 },
-      exposedWidthPx: { mobile: 40, desktop: 44 },
+      overlapPx: { mobile: 21, desktop: 27 },
+      exposedWidthPx: { mobile: 41, desktop: 45 },
       showSuitJumpBar: true,
     };
   }

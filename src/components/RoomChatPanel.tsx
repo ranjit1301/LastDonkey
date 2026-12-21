@@ -804,8 +804,10 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
           data-testid="room-chat-quick-replies"
           onWheel={handleQuickRepliesWheel}
           className={`w-full min-w-0 max-w-full ${
-            isCompactRightDock ? 'px-1.5 py-1' : 'px-2.5 py-1'
-          } border-t border-[#E0D4BE] dark:border-[#263246] flex items-center gap-1 overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain chat-quick-scrollbar shrink-0`}
+            isCompactRightDock
+              ? 'px-1.5 py-1 flex flex-wrap items-center gap-1'
+              : 'px-2.5 py-1 flex items-center gap-1 overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain chat-quick-scrollbar'
+          } border-t border-[#E0D4BE] dark:border-[#263246] shrink-0`}
         >
           {CHAT_QUICK_MESSAGES.map((qm) => (
             <button

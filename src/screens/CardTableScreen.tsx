@@ -41,7 +41,7 @@ import {
   type FlyingCardTrajectory,
 } from '../components/FailedTrickAnimationOverlay';
 import { MediumAssistBar } from '../components/MediumAssistBar';
-import { PlayerHandTray } from '../components/PlayerHandTray';
+import { PlayerHandTray, type PlayerHandTrayHandle } from '../components/PlayerHandTray';
 import { PlayingCard } from '../components/PlayingCard';
 import { AnalogCountdownTimer } from '../components/SkeuoUI';
 import { TrickOutcomeNotification } from '../components/TrickOutcomeNotification';
@@ -247,6 +247,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   const [localTimerState, setLocalTimerState] =
     useState<LocalTurnTimerState>(EMPTY_LOCAL_TURN_TIMER);
   const firedTimeoutTurnKeyRef = useRef<string | null>(null);
+  const handTrayRef = useRef<PlayerHandTrayHandle | null>(null);
+  const [selectedJumpSuit, setSelectedJumpSuit] = useState<keyof typeof SUIT_SYMBOLS | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Track OS prefers-reduced-motion live so animations automatically disable when requested
@@ -1528,23 +1530,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
         <main
           ref={tableMainRef}
           data-testid="card-table-main"
-          className={`flex-1 min-w-0 min-h-0 relative flex flex-col justify-between overflow-x-hidden ${
+          className={`flex-1 min-w-0 min-h-0 relative flex flex-col justify-center overflow-x-hidden ${
             mobileLayout.allowsFallbackScroll ? 'overflow-y-auto' : 'overflow-y-hidden'
           } ${
             mobileLayout.isCompactLandscape
               ? isExpandedTable
-                ? 'gap-[1px] px-2 py-[1px]'
-                : 'gap-[2px] px-2 py-[2px]'
+                ? 'gap-[2px] px-2.5 py-[2px]'
+                : 'gap-[3px] px-2.5 py-[2px]'
               : mobileLayout.isTightExpandedPortrait
-                ? `gap-0.5 px-2 pt-0.5 ${isChatBottomDocked ? 'pb-0.5' : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.2rem)]'}`
+                ? `gap-1 px-2.5 pt-1 ${isChatBottomDocked ? 'pb-1' : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.25rem)]'}`
                 : mobileLayout.isCompactPortrait
-                  ? `gap-1 px-2 pt-1 ${isChatBottomDocked ? 'pb-0.5' : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.25rem)]'}`
+                  ? `gap-1.5 px-2.5 pt-1 ${isChatBottomDocked ? 'pb-1' : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.3rem)]'}`
                   : mobileLayout.isCompactDesktop
-                    ? 'gap-1 px-3 sm:px-5 pt-1 pb-1.5'
-                    : `gap-1.5 sm:gap-2 px-2 sm:px-5 pt-1.5 sm:pt-2 ${
+                    ? 'gap-1.5 px-3 sm:px-5 pt-1.5 pb-1.5'
+                    : `gap-2 sm:gap-2.5 px-2.5 sm:px-5 pt-2 sm:pt-2.5 ${
                         isChatBottomDocked
-                          ? 'pb-1'
-                          : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.4rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]'
+                          ? 'pb-1.5'
+                          : 'pb-[calc(env(safe-area-inset-bottom,0px)+0.45rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+0.55rem)]'
                       }`
           }`}
         >
@@ -1658,7 +1660,16 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       trickRole={oppTrickRole}
                       disconnected={!opp.connected && opp.type === 'human' && !opp.finished}
                       penaltyDelta={penaltyDelta}
-                      badgeAlign={getOpponentBadgeAlignment(oppIdx, opponents.length, badgeGridCols)}
+                      badgeAlign={
+                        useTwoRowCompactSeat
+                          ? (typeof badgeGridCols === 'number' && badgeGridCols > 1
+                              ? oppIdx % badgeGridCols === badgeGridCols - 1 ||
+                                oppIdx === opponents.length - 1
+                              : oppIdx === opponents.length - 1)
+                            ? 'right'
+                            : 'left'
+                          : getOpponentBadgeAlignment(oppIdx, opponents.length, badgeGridCols)
+                      }
                       animated={animationsActive}
                     />
                   </div>
@@ -1749,8 +1760,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     data-trick-role={oppTrickRole ?? 'none'}
                     data-seat-layout={useTwoRowCompactSeat ? 'two-row-full-name' : 'standard'}
                     className={`relative ${
-                      mobileLayout.isExpandedTable &&
-                      (oppEmojiReaction || oppChatBubble || isCutterHighlight || isCollectorHighlight)
+                      oppEmojiReaction ||
+                      oppChatBubble ||
+                      isCutterHighlight ||
+                      isCollectorHighlight ||
+                      (penaltyDelta !== null && penaltyDelta > 0)
                         ? 'z-30'
                         : ''
                     } ${
@@ -1929,21 +1943,23 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             ref={centerFeltRef}
             aria-label="Current trick"
             data-testid="original-center-felt"
-            className={`flex-1 ${
+            className={`${
               mobileLayout.isCompactLandscape
-                ? 'min-h-fit overflow-x-clip rounded-[16px] gap-0 px-2 py-0.5'
+                ? isExpandedTable
+                  ? 'flex-1 min-h-0 max-h-[192px] overflow-hidden rounded-[16px] gap-0.5 px-2 py-0.5'
+                  : 'flex-1 min-h-0 max-h-[205px] overflow-x-clip rounded-[16px] gap-1 px-2 py-1'
                 : mobileLayout.isTightExpandedPortrait
-                  ? 'min-h-[84px] overflow-hidden rounded-[18px] gap-0.5 px-2 py-1'
+                  ? 'flex-1 min-h-[112px] max-h-[280px] overflow-hidden rounded-[18px] gap-1 px-2 py-1.5'
                   : mobileLayout.isCompactPortrait || effectiveChatTyping || viewport.keyboardOpen
                     ? `${
                         effectiveChatTyping || viewport.keyboardOpen
-                          ? 'min-h-fit overflow-x-clip'
-                          : 'min-h-[96px] overflow-hidden'
-                      } rounded-[20px] gap-1 px-2 py-1`
+                          ? 'flex-1 min-h-fit overflow-x-clip'
+                          : 'flex-1 min-h-[132px] max-h-[300px] overflow-hidden'
+                      } rounded-[20px] gap-1.5 px-2.5 py-1.5`
                     : mobileLayout.isExpandedTable
-                      ? 'min-h-fit overflow-hidden rounded-[22px] sm:rounded-[24px] gap-1 px-2.5 sm:px-5 py-1.5 sm:py-2'
-                      : 'min-h-[136px] sm:min-h-[188px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1 sm:gap-2 px-2.5 sm:px-6 py-1.5 sm:py-3'
-            } w-full max-w-5xl mx-auto skeuo-table-well flex flex-col items-center justify-between relative z-10`}
+                      ? 'flex-1 min-h-fit max-h-[370px] overflow-hidden rounded-[22px] sm:rounded-[24px] gap-1.5 px-2.5 sm:px-5 py-2 sm:py-2.5'
+                      : 'flex-1 min-h-[156px] max-h-[320px] sm:min-h-[200px] sm:max-h-[410px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5'
+            } w-full max-w-5xl mx-auto skeuo-table-well flex flex-col items-center justify-evenly relative z-10`}
           >
             {/* Clipped decorative border/filigree wrapper so center felt never slices Zone 3 banners or CUT badges */}
             <div
@@ -2155,31 +2171,32 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       />
                     </div>
                     <span
+                      data-testid={`played-card-owner-${play.card.id}`}
                       className={`${
                         mobileLayout.isExpandedTable
                           ? mobileLayout.isCompactLandscape
-                            ? 'max-w-[46px] px-0.5 py-0 text-[8px] leading-[10px]'
+                            ? 'max-w-[52px] px-0.5 py-[1px] text-[8px] leading-[9.5px]'
                             : mobileLayout.isMobile
-                              ? 'max-w-[54px] px-0.5 py-0 text-[8.5px] leading-tight'
+                              ? 'max-w-[60px] px-1 py-[1px] text-[8.5px] leading-[10px]'
                               : mobileLayout.isCompactDesktop
-                                ? 'max-w-[60px] px-0.5 py-0 text-[9px] leading-tight'
-                                : 'max-w-[72px] px-1 py-0 text-[10px] leading-tight'
+                                ? 'max-w-[68px] px-1 py-[1px] text-[9.5px] leading-[11px]'
+                                : 'max-w-[84px] px-1.5 py-[1.5px] text-[10.5px] leading-[12px]'
                           : `${
                               mobileLayout.playedCardSize === 'xs'
-                                ? 'text-[10px] sm:text-xs max-w-[58px] sm:max-w-[96px]'
-                                : 'text-[11px] sm:text-xs max-w-[76px] sm:max-w-[96px]'
+                                ? 'text-[9.5px] sm:text-[11.5px] max-w-[68px] sm:max-w-[104px]'
+                                : 'text-[10.5px] sm:text-[11.5px] max-w-[84px] sm:max-w-[108px]'
                             } ${
                               mobileLayout.isCompactLandscape
-                                ? 'px-1 py-0 text-[9px] leading-[11px]'
+                                ? 'px-1 py-[1px] text-[9px] leading-[10.5px]'
                                 : useCompactSize
-                                  ? 'px-1 py-[1px] text-[9px] sm:text-[10px]'
-                                  : 'px-1.5 py-[2px]'
+                                  ? 'px-1 py-[1px] text-[9.5px] sm:text-[10.5px] leading-[11px]'
+                                  : 'px-1.5 py-[2px] leading-[12px]'
                             }`
                       } rounded-md ${
                         isOffSuitCut
                           ? 'bg-[#991B1B]/90 border border-[#FCA5A5]/65 text-white'
                           : 'bg-[#0B2A1A]/85 dark:bg-[#0F1722]/90 border border-white/18 dark:border-[#475569]/65 text-[#F6FCF8]'
-                      } font-semibold truncate text-center leading-tight`}
+                      } font-semibold line-clamp-2 break-words text-center`}
                       title={owner?.name ?? 'Player'}
                     >
                       {owner?.name ?? 'Player'}
@@ -2198,9 +2215,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     data-testid="played-cards-arena"
                     data-played-row1={row1.length}
                     data-played-row2={row2.length}
-                    className={`relative z-10 flex-1 w-full flex flex-col items-center justify-center px-0.5 ${
+                    className={`relative z-10 flex-1 min-h-0 w-full flex flex-col items-center justify-center px-0.5 ${
                       mobileLayout.isCompactLandscape
-                        ? 'gap-1 pt-2 pb-0'
+                        ? 'gap-0.5 pt-0.5 pb-0'
                         : mobileLayout.isTightExpandedPortrait
                           ? 'gap-1 pt-2 pb-0'
                           : mobileLayout.isMobile
@@ -2295,7 +2312,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                   resolutionEndsAt={trickResolutionEndsAt}
                   isServerControlled={isOnline}
                   animated={animationsActive}
-                  compact={useCompactSize}
+                  compact={useCompactSize || mobileLayout.isCompactLandscape}
                   onContinue={isOnline ? undefined : handleContinueTrick}
                 />
               ) : !isOnline && !settings.autoAdvanceTricks && gameState.phase === 'trick_result' ? (
@@ -2632,8 +2649,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       </p>
                     )}
 
-                    {/* Progressive Large-Hand Tray with Scroll Controls, Suit-Jump & Auto-Scroll */}
+                    {/* Progressive Large-Hand Tray with Scroll Controls & Auto-Scroll (suit counts unified in footer) */}
                     <PlayerHandTray
+                      ref={handTrayRef}
                       sortedHand={sortedHand}
                       ledSuit={ledSuit}
                       canActNow={turnState.canActNow}
@@ -2649,6 +2667,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       compactPortrait={mobileLayout.isCompactPortrait}
                       isExpandedTable={mobileLayout.isExpandedTable}
                       compactDesktop={mobileLayout.isCompactDesktop}
+                      onJumpToSuit={(suit) => setSelectedJumpSuit(suit)}
                     />
 
                     {/* Compact Bottom Footer Bar: Local Avatar, Card Count & Raised Emerald Play Button */}
@@ -2656,13 +2675,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       data-testid="local-player-footer"
                       className={`${
                         mobileLayout.isCompactLandscape
-                          ? 'mt-0'
+                          ? 'mt-0 min-h-[28px]'
                           : useCompactSize || mobileLayout.isCompactDesktop
-                            ? 'mt-0.5'
-                            : 'mt-0.5 sm:mt-1'
-                      } flex items-center justify-between gap-2 sm:gap-3 px-0.5 sm:px-1`}
+                            ? 'mt-0.5 min-h-[36px]'
+                            : 'mt-0.5 sm:mt-1 min-h-[46px]'
+                      } flex items-center justify-between gap-1.5 sm:gap-3 px-0.5 sm:px-1`}
                     >
-                      <div className="min-w-0 flex-1 flex items-center gap-1.5 sm:gap-2">
+                      <div className="min-w-0 flex-1 flex items-center gap-1 sm:gap-2">
                         <div
                           data-testid="local-player-avatar"
                           data-player-avatar-target={perspectivePlayer.id}
@@ -2720,6 +2739,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                   trickRole={localTrickRole}
                                   penaltyDelta={getPlayerPenaltyDelta(perspectivePlayer.id)}
                                   badgeAlign="left"
+                                  badgePlacement="top"
                                   animated={animationsActive}
                                 />
                               </>
@@ -2738,23 +2758,47 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                               localSuitCounts[card.suit] += 1;
                             }
                             const renderLocalSuitCounts = (inline = false) => (
-                              <span
+                              <div
+                                role="group"
                                 data-testid="local-hand-suit-counts"
-                                aria-label={`Your hand suits: ${TRACKER_SUIT_ORDER.map(
+                                aria-label={`Your hand suits (tap a suit to jump): ${TRACKER_SUIT_ORDER.map(
                                   (suit) => `${localSuitCounts[suit]} ${SUIT_NAMES[suit]}`
                                 ).join(', ')}`}
                                 className={`${
                                   inline ? 'inline-flex ml-1.5' : 'flex sm:inline-flex mt-0.5 sm:mt-0 sm:ml-1.5'
-                                } flex-wrap items-center gap-[3px] font-mono font-bold text-[10px] leading-tight tabular-nums shrink-0`}
+                                } flex-nowrap items-center gap-[2px] sm:gap-[3px] font-mono font-bold text-[9.5px] min-[390px]:text-[10px] sm:text-[10.5px] leading-tight tabular-nums shrink-0`}
                               >
                                 {TRACKER_SUIT_ORDER.map((suit) => {
                                   const count = localSuitCounts[suit];
+                                  const isDisabled = count === 0;
+                                  const isLedActive = turnState.canActNow && ledSuit === suit && count > 0;
+                                  const isSelectedSuit = selectedJumpSuit === suit && count > 0;
+                                  const isActive = isLedActive || isSelectedSuit;
                                   return (
-                                    <span
+                                    <button
                                       key={suit}
+                                      type="button"
+                                      disabled={isDisabled}
                                       data-testid={`local-hand-suit-count-${suit}`}
-                                      className={`inline-flex items-center gap-[1px] px-1 py-0 rounded bg-[#EFE7D8]/90 dark:bg-[#1E2738] border border-[#D4C7B2]/80 dark:border-[#3A465C] ${
-                                        count === 0 ? 'opacity-55' : ''
+                                      aria-pressed={isActive}
+                                      aria-label={
+                                        isDisabled
+                                          ? `${SUIT_NAMES[suit]}: 0 cards`
+                                          : `Jump to ${SUIT_NAMES[suit]} (${count} ${count === 1 ? 'card' : 'cards'}${isLedActive ? ', active suit' : ''})`
+                                      }
+                                      onClick={() => {
+                                        if (isDisabled) return;
+                                        handTrayRef.current?.jumpToSuit(suit);
+                                        setSelectedJumpSuit(suit);
+                                      }}
+                                      className={`inline-flex items-center gap-[1.5px] sm:gap-[2px] px-1 min-[412px]:px-1.5 py-[2px] sm:py-[1px] rounded-md border transition-all whitespace-nowrap shrink-0 ${
+                                        isDisabled
+                                          ? 'bg-[#EFE7D8]/55 dark:bg-[#1A2232]/60 border-[#D4C7B2]/55 dark:border-[#2E384C] opacity-55 cursor-not-allowed'
+                                          : isLedActive
+                                            ? 'bg-[#FDE68A]/90 dark:bg-[#1F3A2C] border-[#C79A3F] dark:border-[#34D399] ring-1 ring-[#C79A3F]/60 dark:ring-[#34D399]/50 cursor-pointer active:scale-95'
+                                            : isSelectedSuit
+                                              ? 'bg-[#E5F2E9] dark:bg-[#1B3136] border-[#2C885B] dark:border-[#38BDF8] cursor-pointer active:scale-95'
+                                              : 'bg-[#EFE7D8]/95 dark:bg-[#1E2738] border-[#D4C7B2]/90 dark:border-[#3A465C] hover:border-[#C79A3F] dark:hover:border-[#4ADE80]/70 cursor-pointer active:scale-95'
                                       }`}
                                     >
                                       <span
@@ -2770,10 +2814,10 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                       <span className="text-[#231D17] dark:text-[#DCE6F5]">
                                         {count}
                                       </span>
-                                    </span>
+                                    </button>
                                   );
                                 })}
-                              </span>
+                              </div>
                             );
 
                             return mobileLayout.isCompactLandscape ? (
@@ -2868,15 +2912,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           onClick={handleConfirmPlay}
                           className={`${
                             mobileLayout.isCompactLandscape
-                              ? 'min-h-[25px] min-w-[112px] px-2.5 py-0 text-[11px] gap-1'
+                              ? 'min-h-[25px] min-w-[100px] px-2.5 py-0 text-[11px] gap-1'
                               : mobileLayout.isTightExpandedPortrait
-                                ? 'min-h-[28px] min-w-[112px] px-2.5 py-0 text-xs gap-1'
+                                ? 'min-h-[28px] min-w-[96px] px-2 py-0 text-[11px] gap-1'
                                 : mobileLayout.isCompactPortrait
-                                  ? 'min-h-[34px] min-w-[124px] px-3 py-1 text-xs sm:text-sm gap-1.5'
+                                  ? 'min-h-[34px] min-w-[100px] px-2.5 py-1 text-xs sm:text-sm gap-1'
                                   : mobileLayout.isCompactDesktop
-                                    ? 'min-h-[38px] min-w-[148px] px-4 py-1 text-sm gap-1.5'
-                                    : 'min-h-[42px] sm:min-h-[44px] min-w-[132px] sm:min-w-[176px] px-3.5 sm:px-5 py-1.5 text-sm sm:text-base gap-2'
-                          } rounded-full font-display font-bold flex items-center justify-center transition-all shrink-0 ${
+                                    ? 'min-h-[38px] min-w-[144px] px-4 py-1 text-sm gap-1.5'
+                                    : 'min-h-[42px] sm:min-h-[44px] min-w-[102px] min-[412px]:min-w-[126px] sm:min-w-[176px] px-2.5 min-[412px]:px-3.5 sm:px-5 py-1.5 text-xs min-[412px]:text-sm sm:text-base gap-1 sm:gap-2'
+                          } rounded-full font-display font-bold flex items-center justify-center transition-all shrink-0 whitespace-nowrap ${
                             turnState.canPlaySelectedCard
                               ? 'skeuo-btn-emerald midnight-action-orange ring-2 ring-[#22A358]/55 dark:ring-[#FB923C]/55 cursor-pointer'
                               : turnState.canActNow
@@ -2904,7 +2948,12 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           {turnState.validSelectedCard
                             ? `Play ${formatCard(turnState.validSelectedCard)}`
                             : turnState.canActNow
-                              ? 'Select a Card'
+                              ? (
+                                <>
+                                  <span>Select</span>
+                                  <span className="hidden min-[412px]:inline">&nbsp;a Card</span>
+                                </>
+                              )
                               : 'Play'}
                         </button>
                       </div>

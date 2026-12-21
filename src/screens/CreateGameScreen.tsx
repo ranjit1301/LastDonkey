@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Globe, Lock, Users } from 'lucide-react';
+import { Check, Globe, Lock, Users } from 'lucide-react';
 import { getDealingCounts, type DifficultyMode } from '../engine';
-import { AvatarPicker } from '../components/AvatarPicker';
-import { PlayerAvatar } from '../components/BotAvatar';
 import { DifficultySelector } from '../components/DifficultySelector';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import { getBotAvatarById } from '../lib/botAvatars';
@@ -25,7 +23,6 @@ interface CreateGameScreenProps {
   defaultTurnTimer: TurnTimerSeconds;
   defaultDifficulty: DifficultyMode;
   onBack: () => void;
-  onSaveAvatarId: (avatarId: string) => void;
   onCreateOnlineRoom: (params: {
     playerName: string;
     tableName: string;
@@ -48,18 +45,10 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   defaultTurnTimer,
   defaultDifficulty,
   onBack,
-  onSaveAvatarId,
   onCreateOnlineRoom,
   onCreateLocalLobby,
 }) => {
   const createMode = initialMode;
-  const [hostName, setHostName] = useState(() =>
-    initialPlayerName && initialPlayerName.trim().toLowerCase() !== 'guest player'
-      ? initialPlayerName
-      : ''
-  );
-  const [selectedAvatarId, setSelectedAvatarId] = useState(initialAvatarId);
-  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [tableName, setTableName] = useState('');
   const [capacity, setCapacity] = useState<number>(4);
   const [turnTimerSeconds, setTurnTimerSeconds] = useState<TurnTimerSeconds>(defaultTurnTimer);
@@ -67,27 +56,19 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
 
   const visibility: RoomVisibility = initialVisibility;
   const isPublicRoom = visibility === 'public';
-  const selectedAvatarProfile = getBotAvatarById(selectedAvatarId);
+  const savedProfileName = initialPlayerName.trim() || 'Guest Player';
+  const savedAvatarProfile = getBotAvatarById(initialAvatarId);
   const dealingCounts = getDealingCounts(capacity);
-
-  useEffect(() => {
-    setSelectedAvatarId(initialAvatarId);
-  }, [initialAvatarId]);
 
   useEffect(() => {
     setTurnTimerSeconds(defaultTurnTimer);
   }, [defaultTurnTimer]);
 
-  const handleSelectAvatar = (nextAvatarId: string) => {
-    setSelectedAvatarId(nextAvatarId);
-    onSaveAvatarId(nextAvatarId);
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = hostName.trim() || 'Guest Player';
+    const cleanName = savedProfileName;
     const cleanTable = tableName.trim() || `${cleanName}’s Table`;
-    const chosenAvatarId = selectedAvatarProfile?.id;
+    const chosenAvatarId = savedAvatarProfile?.id;
 
     if (createMode === 'online') {
       onCreateOnlineRoom({
@@ -128,9 +109,9 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const pageSubtitle =
     createMode === 'online'
       ? isPublicRoom
-        ? 'Listed in Public Rooms so players can join open seats (2–12 players)'
-        : 'Private invite-only room · share by 6-character code or link (2–12 players)'
-      : 'Choose room size (2–12 players), difficulty and table settings';
+        ? 'Open seats listed publicly · 2–12 players'
+        : 'Invite-only room · share by code or link'
+      : '2–12 players · difficulty & table settings';
 
   return (
     <div
@@ -157,149 +138,57 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
       />
 
       <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-6 safe-pb-main pt-2">
-        <SkeuoPanel screws className="p-5 sm:p-7">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Entry-point room type summary (no redundant visibility toggle) */}
+        <SkeuoPanel screws className="p-4 sm:p-6">
+          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
+            {/* Concise room type notice */}
             {createMode === 'online' && (
               <div
                 data-testid="room-visibility-summary"
-                className="rounded-2xl skeuo-card-inset px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#5A4D3F] dark:text-[#B4C0D4]"
+                className="rounded-xl skeuo-card-inset px-3 py-2 flex items-center gap-2 text-xs text-[#5A4D3F] dark:text-[#B4C0D4]"
               >
                 {isPublicRoom ? (
-                  <Globe className="w-4 h-4 text-[#1E6B42] dark:text-[#4ADE80] shrink-0 mt-0.5" aria-hidden="true" />
+                  <Globe className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80] shrink-0" aria-hidden="true" />
                 ) : (
-                  <Lock className="w-4 h-4 text-[#A47A2A] dark:text-[#FBBF24] shrink-0 mt-0.5" aria-hidden="true" />
+                  <Lock className="w-3.5 h-3.5 text-[#A47A2A] dark:text-[#FBBF24] shrink-0" aria-hidden="true" />
                 )}
-                <p className="leading-relaxed">
+                <p className="leading-snug">
                   {isPublicRoom ? (
                     <>
                       <strong className="text-[#231D17] dark:text-[#F4F7FC]">Public Room</strong> ·
-                      Listed in Public Rooms so players can join open seats directly until full.
+                      Players can join open seats directly.
                     </>
                   ) : (
                     <>
                       <strong className="text-[#231D17] dark:text-[#F4F7FC]">Private Room</strong> ·
-                      Hidden from public discovery. Invite friends by 6-character code or revocable
-                      link, with full host controls in the lobby.
+                      Invite friends with a 6-character code or link.
                     </>
                   )}
                 </p>
               </div>
             )}
 
-            {/* Name Inputs + Character Avatar */}
-            <div className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="create-host-name"
-                    className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-1.5"
-                  >
-                    Your Name
-                  </label>
-                  <input
-                    id="create-host-name"
-                    type="text"
-                    maxLength={20}
-                    value={hostName}
-                    onChange={(e) => setHostName(e.target.value)}
-                    placeholder="Guest Player"
-                    className="w-full min-h-[48px] px-4 rounded-xl skeuo-input text-[#231D17] dark:text-[#F4F7FC] font-semibold"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="create-table-name"
-                    className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-1.5"
-                  >
-                    Room Name (optional)
-                  </label>
-                  <input
-                    id="create-table-name"
-                    type="text"
-                    maxLength={28}
-                    value={tableName}
-                    onChange={(e) => setTableName(e.target.value)}
-                    placeholder="Evening Rang Vapas"
-                    className="w-full min-h-[48px] px-4 rounded-xl skeuo-input text-[#231D17] dark:text-[#F4F7FC] font-semibold"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <span className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-1.5">Your Avatar</span>
-                <div className="rounded-2xl skeuo-card-inset p-3">
-                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      {selectedAvatarProfile ? (
-                        <PlayerAvatar
-                          name={selectedAvatarProfile.name}
-                          type="human"
-                          avatarColor={selectedAvatarProfile.accentColor}
-                          avatarId={selectedAvatarProfile.id}
-                          size="sm"
-                          animated={false}
-                        />
-                      ) : (
-                        <span className="w-9 h-9 rounded-full skeuo-enamel-badge flex items-center justify-center text-xs font-bold shrink-0">
-                          Auto
-                        </span>
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#231D17] dark:text-[#F4F7FC] leading-snug">
-                          {selectedAvatarProfile
-                            ? selectedAvatarProfile.name
-                            : 'Auto-Assigned Character'}
-                        </div>
-                        <div className="text-[11px] text-[#6E6051] dark:text-[#9AA8BE] leading-snug">
-                          {selectedAvatarProfile
-                            ? selectedAvatarProfile.personality
-                            : 'An unused character will be assigned automatically'}
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="create-avatar-trigger"
-                      aria-expanded={avatarPickerOpen}
-                      onClick={() => setAvatarPickerOpen((prev) => !prev)}
-                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6EEF9] cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5"
-                    >
-                      <span>
-                        {avatarPickerOpen
-                          ? 'Done'
-                          : selectedAvatarProfile
-                            ? 'Change Avatar'
-                            : 'Choose Avatar'}
-                      </span>
-                      {avatarPickerOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80]" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-[#1E6B42] dark:text-[#4ADE80]" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-                  {avatarPickerOpen && (
-                    <div className="mt-3 pt-3 border-t border-[#DCD0BC] dark:border-[#2C3548]">
-                      <AvatarPicker
-                        selectedAvatarId={selectedAvatarId}
-                        onSelect={(id) => {
-                          handleSelectAvatar(id);
-                          if (id) setAvatarPickerOpen(false);
-                        }}
-                        allowAuto
-                        compact
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
+            {/* Optional Room Name only — player name & avatar come automatically from Profile */}
+            <div>
+              <label
+                htmlFor="create-table-name"
+                className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-1.5"
+              >
+                Room Name (optional)
+              </label>
+              <input
+                id="create-table-name"
+                type="text"
+                maxLength={28}
+                value={tableName}
+                onChange={(e) => setTableName(e.target.value)}
+                placeholder="Evening Rang Vapas"
+                className="w-full min-h-[44px] px-3.5 rounded-xl skeuo-input text-[#231D17] dark:text-[#F4F7FC] font-semibold"
+              />
             </div>
 
             {/* Room Capacity (Unified 2-12 Players with auto 1/2 decks) */}
             <div>
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
                 <span className="text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9]">
                   Room Capacity · {capacity <= 6 ? '1 Deck (52 cards)' : '2 Decks (104 cards)'}
                 </span>
@@ -308,7 +197,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                 </span>
               </div>
 
-              <div role="group" aria-label="Room capacity" className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+              <div role="group" aria-label="Room capacity" className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 sm:gap-2">
                 {PLAYER_COUNTS.map((count) => {
                   const active = capacity === count;
                   return (
@@ -317,7 +206,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                       type="button"
                       aria-pressed={active}
                       onClick={() => setCapacity(count)}
-                      className={`min-h-[46px] px-1.5 rounded-2xl font-display font-bold text-sm sm:text-base tabular-nums transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${
+                      className={`min-h-[42px] sm:min-h-[44px] px-1.5 rounded-2xl font-display font-bold text-sm sm:text-base tabular-nums transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${
                         active
                           ? 'skeuo-option-selected'
                           : 'skeuo-btn-ivory text-[#2D251C] dark:text-[#E6EEF9]'
@@ -329,11 +218,11 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                   );
                 })}
               </div>
-              <p className="mt-2 text-xs text-[#6E6051] dark:text-[#9AA8BE]">
+              <p className="mt-1.5 text-xs text-[#6E6051] dark:text-[#9AA8BE]">
                 {capacity <= 6
-                  ? `Fixed ${capacity}-seat room using 1 standard 52-card deck.`
-                  : `Fixed ${capacity}-seat room automatically using 2 shuffled 52-card decks (104 cards).`}{' '}
-                Extra cards always go to the first seats clockwise.
+                  ? `${capacity} seats · 1 standard 52-card deck.`
+                  : `${capacity} seats · 2 shuffled 52-card decks (104 cards).`}{' '}
+                Extras go to earliest seats clockwise.
               </p>
             </div>
 
@@ -343,7 +232,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             {/* Turn Timer Setting */}
             {createMode === 'online' && (
               <div>
-                <span className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-2">
+                <span className="block text-sm font-bold text-[#2D251C] dark:text-[#E6EEF9] mb-1.5">
                   Turn Timer (Auto-Plays Random Legal Card)
                 </span>
                 <div
@@ -359,7 +248,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setTurnTimerSeconds(sec)}
-                        className={`min-h-[38px] px-3 py-2 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all inline-flex items-center justify-center gap-1 ${
+                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold font-mono tabular-nums cursor-pointer transition-all inline-flex items-center justify-center gap-1 ${
                           active
                             ? 'skeuo-option-selected'
                             : 'text-[#5A4D3F] dark:text-[#A4B2C7] hover:text-[#231D17] dark:hover:text-[#F4F7FC]'
@@ -377,7 +266,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             <button
               type="submit"
               data-testid="create-room-submit"
-              className="w-full min-h-[56px] px-6 py-3.5 rounded-[18px] skeuo-btn-emerald font-display font-bold text-lg cursor-pointer"
+              className="w-full min-h-[52px] px-6 py-3 rounded-[18px] skeuo-btn-emerald font-display font-bold text-base sm:text-lg cursor-pointer"
             >
               {createMode === 'online'
                 ? isPublicRoom

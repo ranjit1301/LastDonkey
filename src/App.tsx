@@ -464,7 +464,12 @@ export default function App() {
         message,
         timestamp: now,
       };
-      setToasts((prev) => [...prev.slice(-2), note]);
+      setToasts((prev) => {
+        if (screenRef.current === 'table') {
+          return [note];
+        }
+        return [...prev.slice(-1), note];
+      });
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== note.id));
       }, 3600);
@@ -2020,13 +2025,22 @@ export default function App() {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 top-14 sm:top-16 z-50 flex flex-col items-center gap-2 px-4"
+          data-testid="global-toast-region"
+          className={
+            screen === 'table'
+              ? 'pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+8px)] sm:bottom-auto sm:top-[calc(env(safe-area-inset-top,0px)+6px)] z-50 flex justify-start pl-3 pr-24 sm:justify-center sm:px-40'
+              : 'pointer-events-none fixed inset-x-0 top-14 sm:top-16 z-50 flex flex-col items-center gap-2 px-4'
+          }
         >
-          {toasts.map((t) => (
+          {(screen === 'table' ? toasts.slice(-1) : toasts).map((t) => (
             <div
               key={t.id}
               role={t.kind === 'error' ? 'alert' : 'status'}
-              className={`max-w-md rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-lg border ${
+              className={`${
+                screen === 'table'
+                  ? 'max-w-full sm:max-w-md rounded-full px-3 py-1 text-[10.5px] sm:text-xs truncate whitespace-nowrap'
+                  : 'max-w-md rounded-2xl px-4 py-2.5 text-xs sm:text-sm'
+              } font-semibold shadow-lg border ${
                 t.kind === 'error'
                   ? 'bg-[#FFF0EC] text-[#8E2014] border-[#DC8F80] dark:bg-[#3A1916] dark:text-[#FCA5A5] dark:border-[#993B32]'
                   : t.kind === 'warning'
@@ -2277,10 +2291,6 @@ export default function App() {
           defaultTurnTimer={settings.turnTimerSeconds}
           defaultDifficulty={settings.defaultDifficulty}
           onBack={() => setScreen('welcome')}
-          onSaveAvatarId={(selectedAvatarId) => {
-            updateSettings({ ...settings, selectedAvatarId });
-            if (selectedAvatarId) syncProfileIdentity({ avatarId: selectedAvatarId });
-          }}
           onCreateOnlineRoom={(params) => {
             cancelPendingRestore();
             const chosenAvatarId = params.avatarId ?? settings.selectedAvatarId;

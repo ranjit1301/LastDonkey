@@ -152,7 +152,7 @@ export const ArchedGoldRibbon: React.FC = () => (
           <stop offset="0%" stopColor="#5E3C09" />
           <stop offset="100%" stopColor="#3B2304" />
         </linearGradient>
-        <path id="archedRibbonTextPath" d="M 56 54 Q 190 29 324 54" />
+        <path id="archedRibbonTextPath" d="M 52 54 Q 190 29 328 54" />
       </defs>
 
       {/* Left V-notched swallowtail */}
@@ -210,9 +210,11 @@ export const ArchedGoldRibbon: React.FC = () => (
       {/* Curved uppercase typography along <textPath> */}
       <text
         fill="#2E1B05"
-        fontSize="12.1"
+        fontSize="10.4"
         fontWeight="800"
-        letterSpacing="1.45"
+        letterSpacing="0.85"
+        textLength="256"
+        lengthAdjust="spacingAndGlyphs"
         className="font-ribbon uppercase"
         style={{ textShadow: '0 1px 0 rgba(255, 248, 218, 0.72)' }}
       >

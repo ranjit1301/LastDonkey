@@ -295,8 +295,8 @@ describe('Skeuomorphic Design System — helpers, components & CSS tokens', () =
     // Exact mode-specific lobby headings
     assert.ok(lobbySource.includes("'Public Room Lobby'"));
     assert.ok(lobbySource.includes("'Private Room Lobby'"));
-    assert.ok(lobbySource.includes("'Practice vs Bots Lobby'"));
-    assert.ok(lobbySource.includes("'Pass & Play Lobby'"));
+    assert.ok(lobbySource.includes("'Practice vs Bots'"));
+    assert.ok(lobbySource.includes("'Pass & Play'"));
 
     // Uniform active-window header highlighting across Classic, Midnight, and Legacy themes
     assert.ok(skeuoUiSource.includes('skeuo-topbar-active'));

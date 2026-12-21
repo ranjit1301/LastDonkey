@@ -1271,15 +1271,15 @@ select:focus-visible,
 @keyframes trick-badge-pop {
   0% {
     opacity: 0;
-    transform: translate3d(-50%, 4px, 0) scale(0.76);
+    transform: translate3d(var(--badge-shift-x, -50%), 4px, 0) scale(0.76);
   }
   55% {
     opacity: 1;
-    transform: translate3d(-50%, -2px, 0) scale(1.06);
+    transform: translate3d(var(--badge-shift-x, -50%), -2px, 0) scale(1.06);
   }
   100% {
     opacity: 1;
-    transform: translate3d(-50%, 0, 0) scale(1);
+    transform: translate3d(var(--badge-shift-x, -50%), 0, 0) scale(1);
   }
 }
 
@@ -3676,9 +3676,9 @@ html.ld-boot-emerald body {
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape {
   width: 32px;
-  height: 34px;
+  height: 30px;
   border-radius: 5px;
-  padding: 0.08rem 0.12rem;
+  padding: 0.06rem 0.1rem;
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div:first-child {
