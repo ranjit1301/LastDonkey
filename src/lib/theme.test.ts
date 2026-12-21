@@ -112,14 +112,19 @@ describe('Last Donkey Theme System (Classic, Midnight & Legacy)', () => {
     }
   });
 
-  it('exposes Legacy theme preview and selection options in ThemeSelectorModal and SettingsScreen', () => {
+  it('exposes all three themes in ThemeSelectorModal and removes duplicate Themes section from SettingsScreen', () => {
     const root = process.cwd();
     const modalSource = readFileSync(resolve(root, 'src/components/ThemeSelectorModal.tsx'), 'utf8');
     const settingsSource = readFileSync(resolve(root, 'src/screens/SettingsScreen.tsx'), 'utf8');
 
     assert.ok(modalSource.includes("themeId === 'legacy'"));
+    assert.ok(modalSource.includes("themeId === 'midnight'"));
     assert.ok(modalSource.includes('AVAILABLE_THEMES'));
-    assert.ok(settingsSource.includes('ThemePreviewArtwork'));
-    assert.ok(settingsSource.includes('AVAILABLE_THEMES'));
+    assert.ok(modalSource.includes('safe-modal-backdrop'));
+    assert.ok(!settingsSource.includes('ThemePreviewArtwork'));
+    assert.ok(!settingsSource.includes('AVAILABLE_THEMES'));
+    assert.ok(!settingsSource.includes('settings-theme-option-'));
+    assert.ok(!settingsSource.includes('Theme, audio,'));
+    assert.ok(settingsSource.includes('Audio, card controls, timers & device preferences'));
   });
 });

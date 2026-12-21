@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.Window;
@@ -24,15 +25,28 @@ import android.webkit.WebView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
+import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.NoCredentialException;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException;
 import com.google.android.play.core.appupdate.AppUpdateInfo;
 import com.google.android.play.core.appupdate.AppUpdateManager;
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory;
@@ -43,6 +57,7 @@ import com.google.android.play.core.install.model.InstallStatus;
 import com.google.android.play.core.install.model.UpdateAvailability;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -61,6 +76,9 @@ public class MainActivity extends BridgeActivity {
     private static final String WEBVIEW_PREFS_NAME = "last_donkey_webview_prefs";
     private static final String KEY_LAST_CACHE_CLEARED_VERSION = "last_http_cache_cleared_version";
     private static final String NATIVE_UPDATE_JS_BRIDGE_NAME = "LastDonkeyNativeUpdate";
+    private static final String NATIVE_AUTH_JS_BRIDGE_NAME = "LastDonkeyNativeAuth";
+    private static final String SAFE_REQUEST_ID_REGEX = "^[A-Za-z0-9_-]{4,64}$";
+    private static final String GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com";
 
     private boolean pausedOnce = false;
     private String lastHandledDeepLinkUrl = null;
@@ -68,6 +86,8 @@ public class MainActivity extends BridgeActivity {
     private long lastRecoveryRedirectAtMs = 0L;
     private PermissionRequest pendingAudioPermissionRequest = null;
     private AppUpdateManager appUpdateManager = null;
+    private CredentialManager credentialManager = null;
+    private CancellationSignal activeGoogleAuthCancellation = null;
     private boolean installListenerRegistered = false;
     private int activeUpdateType = -1;
     private boolean immediateUpdateAllowedByPolicy = false;
@@ -134,6 +154,7 @@ public class MainActivity extends BridgeActivity {
         // Honor device auto-rotate across portrait and landscape while respecting system rotation lock.
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         appUpdateManager = AppUpdateManagerFactory.create(this);
+        credentialManager = CredentialManager.create(this);
         configureEdgeToEdgeSystemBars();
         configureVoiceChatWebView();
     }
@@ -210,6 +231,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         unregisterInstallStateListener();
+        cancelActiveGoogleAuth();
         if (pendingAudioPermissionRequest != null) {
             final PermissionRequest staleRequest = pendingAudioPermissionRequest;
             pendingAudioPermissionRequest = null;
@@ -241,6 +263,7 @@ public class MainActivity extends BridgeActivity {
         }
         clearHttpCacheOnAppUpgrade(webView);
         webView.addJavascriptInterface(new NativePlayUpdateBridge(), NATIVE_UPDATE_JS_BRIDGE_NAME);
+        webView.addJavascriptInterface(new NativeGoogleAuthBridge(), NATIVE_AUTH_JS_BRIDGE_NAME);
 
         webView.setWebViewClient(
             new BridgeWebViewClient(this.bridge) {
@@ -779,6 +802,264 @@ public class MainActivity extends BridgeActivity {
                     return;
                 }
                 openPlayStoreIntent();
+            });
+        }
+    }
+
+    private void cancelActiveGoogleAuth() {
+        final CancellationSignal signal = activeGoogleAuthCancellation;
+        activeGoogleAuthCancellation = null;
+        if (signal != null && !signal.isCanceled()) {
+            try {
+                signal.cancel();
+            } catch (RuntimeException ignored) {
+                // Ignore cancellation failure during teardown.
+            }
+        }
+    }
+
+    private void emitNativeGoogleAuthEvent(
+        String requestId,
+        boolean ok,
+        String idToken,
+        boolean cancelled,
+        String code,
+        String errorMessage
+    ) {
+        if (this.bridge == null || isFinishing() || isDestroyed()) {
+            return;
+        }
+        final WebView webView = this.bridge.getWebView();
+        if (webView == null) {
+            return;
+        }
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !isWebViewOnTrustedOrigin()) {
+                return;
+            }
+            final JSONObject payload = new JSONObject();
+            try {
+                payload.put("requestId", requestId == null ? "" : requestId);
+                payload.put("ok", ok);
+                if (ok && idToken != null && !idToken.isEmpty()) {
+                    payload.put("idToken", idToken);
+                }
+                if (cancelled) {
+                    payload.put("cancelled", true);
+                }
+                if (code != null && !code.isEmpty()) {
+                    payload.put("code", code);
+                }
+                if (errorMessage != null && !errorMessage.isEmpty()) {
+                    payload.put("error", errorMessage);
+                }
+            } catch (JSONException ignored) {
+                return;
+            }
+            final String script =
+                "window.dispatchEvent(new CustomEvent('lastdonkey:native-google-auth',{detail:" +
+                payload.toString() +
+                "}));";
+            webView.evaluateJavascript(script, null);
+        });
+    }
+
+    private boolean isValidGoogleServerClientId(String clientId) {
+        if (clientId == null) {
+            return false;
+        }
+        final String trimmed = clientId.trim();
+        return (
+            !trimmed.isEmpty() &&
+            trimmed.length() <= 200 &&
+            trimmed.endsWith(GOOGLE_CLIENT_ID_SUFFIX) &&
+            !trimmed.matches(".*\\s+.*")
+        );
+    }
+
+    private final class NativeGoogleAuthBridge {
+        @JavascriptInterface
+        public boolean isSupported() {
+            return credentialManager != null;
+        }
+
+        @JavascriptInterface
+        public void cancelGoogleSignIn() {
+            runOnUiThread(MainActivity.this::cancelActiveGoogleAuth);
+        }
+
+        @JavascriptInterface
+        public void startGoogleSignIn(
+            final String requestId,
+            final String serverClientId,
+            final String nonce
+        ) {
+            runOnUiThread(() -> {
+                final String safeRequestId = requestId == null ? "" : requestId.trim();
+                if (!safeRequestId.matches(SAFE_REQUEST_ID_REGEX)) {
+                    return;
+                }
+                if (!isWebViewOnTrustedOrigin() || isFinishing() || isDestroyed()) {
+                    emitNativeGoogleAuthEvent(
+                        safeRequestId,
+                        false,
+                        null,
+                        false,
+                        "UNTRUSTED_ORIGIN",
+                        "Google sign-in is only allowed from the official Last Donkey origin."
+                    );
+                    return;
+                }
+                if (credentialManager == null) {
+                    emitNativeGoogleAuthEvent(
+                        safeRequestId,
+                        false,
+                        null,
+                        false,
+                        "UNAVAILABLE",
+                        "Google Sign-In is unavailable on this device."
+                    );
+                    return;
+                }
+                final String cleanClientId = serverClientId == null ? "" : serverClientId.trim();
+                final String cleanNonce = nonce == null ? "" : nonce.trim();
+                if (!isValidGoogleServerClientId(cleanClientId) || cleanNonce.isEmpty() || cleanNonce.length() > 256) {
+                    emitNativeGoogleAuthEvent(
+                        safeRequestId,
+                        false,
+                        null,
+                        false,
+                        "CONFIGURATION_ERROR",
+                        "Google Sign-In configuration is invalid. Please try again later."
+                    );
+                    return;
+                }
+
+                cancelActiveGoogleAuth();
+                final CancellationSignal cancellationSignal = new CancellationSignal();
+                activeGoogleAuthCancellation = cancellationSignal;
+
+                final GetGoogleIdOption googleIdOption = new GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setAutoSelectEnabled(false)
+                    .setServerClientId(cleanClientId)
+                    .setNonce(cleanNonce)
+                    .build();
+
+                final GetCredentialRequest request = new GetCredentialRequest.Builder()
+                    .addCredentialOption(googleIdOption)
+                    .build();
+
+                credentialManager.getCredentialAsync(
+                    MainActivity.this,
+                    request,
+                    cancellationSignal,
+                    ContextCompat.getMainExecutor(MainActivity.this),
+                    new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                        @Override
+                        public void onResult(@NonNull GetCredentialResponse response) {
+                            if (activeGoogleAuthCancellation == cancellationSignal) {
+                                activeGoogleAuthCancellation = null;
+                            }
+                            final Credential credential = response.getCredential();
+                            if (
+                                credential instanceof CustomCredential &&
+                                GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())
+                            ) {
+                                try {
+                                    final GoogleIdTokenCredential googleCredential =
+                                        GoogleIdTokenCredential.createFrom(credential.getData());
+                                    final String idToken = googleCredential.getIdToken();
+                                    if (idToken == null || idToken.trim().isEmpty()) {
+                                        emitNativeGoogleAuthEvent(
+                                            safeRequestId,
+                                            false,
+                                            null,
+                                            false,
+                                            "INVALID_CREDENTIAL",
+                                            "Google did not return a valid sign-in token. Please try again."
+                                        );
+                                        return;
+                                    }
+                                    // Never log idToken or nonce. Emit only to trusted origin.
+                                    emitNativeGoogleAuthEvent(
+                                        safeRequestId,
+                                        true,
+                                        idToken,
+                                        false,
+                                        null,
+                                        null
+                                    );
+                                } catch (GoogleIdTokenParsingException ignored) {
+                                    emitNativeGoogleAuthEvent(
+                                        safeRequestId,
+                                        false,
+                                        null,
+                                        false,
+                                        "INVALID_CREDENTIAL",
+                                        "Received an invalid Google sign-in response. Please try again."
+                                    );
+                                }
+                            } else {
+                                emitNativeGoogleAuthEvent(
+                                    safeRequestId,
+                                    false,
+                                    null,
+                                    false,
+                                    "UNSUPPORTED_CREDENTIAL",
+                                    "Unsupported Google credential type received."
+                                );
+                            }
+                        }
+
+                        @Override
+                        public void onError(@NonNull GetCredentialException e) {
+                            if (activeGoogleAuthCancellation == cancellationSignal) {
+                                activeGoogleAuthCancellation = null;
+                            }
+                            if (e instanceof GetCredentialCancellationException) {
+                                emitNativeGoogleAuthEvent(
+                                    safeRequestId,
+                                    false,
+                                    null,
+                                    true,
+                                    "CANCELLED",
+                                    "Google sign-in was cancelled."
+                                );
+                                return;
+                            }
+                            if (e instanceof NoCredentialException) {
+                                emitNativeGoogleAuthEvent(
+                                    safeRequestId,
+                                    false,
+                                    null,
+                                    false,
+                                    "NO_GOOGLE_ACCOUNT",
+                                    "No Google account is available on this device. Please add a Google account in device settings and try again."
+                                );
+                                return;
+                            }
+                            final String rawMsg = e.getMessage() == null
+                                ? ""
+                                : e.getMessage().toLowerCase(Locale.US);
+                            final boolean looksLikeConfig =
+                                rawMsg.contains("developer") ||
+                                rawMsg.contains("misconfig") ||
+                                rawMsg.contains("configuration") ||
+                                rawMsg.contains("reauth");
+                            emitNativeGoogleAuthEvent(
+                                safeRequestId,
+                                false,
+                                null,
+                                false,
+                                looksLikeConfig ? "CONFIGURATION_ERROR" : "GOOGLE_SIGN_IN_FAILED",
+                                looksLikeConfig
+                                    ? "Google Sign-In is not configured properly for this Android build yet. Please check OAuth client settings."
+                                    : "Google sign-in could not be completed. Please check your connection and try again."
+                            );
+                        }
+                    }
+                );
             });
         }
     }

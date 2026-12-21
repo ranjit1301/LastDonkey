@@ -12,6 +12,204 @@ import type {
   ProfileWithHistory,
 } from '../server/profileStore';
 import type { VerificationProviderStatus } from '../server/verificationProviders';
+import { isCapacitorAndroidRuntime } from './multiplayerClient';
+
+interface LastDonkeyNativeAuthBridge {
+  isSupported?: () => boolean;
+  startGoogleSignIn?: (requestId: string, serverClientId: string, nonce: string) => void;
+  cancelGoogleSignIn?: () => void;
+}
+
+interface NativeGoogleAuthEventDetail {
+  requestId?: string;
+  ok?: boolean;
+  idToken?: string;
+  cancelled?: boolean;
+  code?: string;
+  error?: string;
+}
+
+function getNativeGoogleAuthBridge(): LastDonkeyNativeAuthBridge | null {
+  if (typeof window === 'undefined') return null;
+  if (!isCapacitorAndroidRuntime()) return null;
+  const bridge = (window as unknown as { LastDonkeyNativeAuth?: LastDonkeyNativeAuthBridge })
+    .LastDonkeyNativeAuth;
+  if (!bridge || typeof bridge.startGoogleSignIn !== 'function') return null;
+  try {
+    if (typeof bridge.isSupported === 'function' && !bridge.isSupported()) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  return bridge;
+}
+
+export function isNativeGoogleAuthAvailable(): boolean {
+  return getNativeGoogleAuthBridge() !== null;
+}
+
+function createNativeAuthRequestId(): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const bytes = new Uint8Array(20);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let id = 'gauth_';
+  for (let i = 0; i < bytes.length; i += 1) {
+    id += alphabet[bytes[i] % alphabet.length];
+  }
+  return id;
+}
+
+async function performNativeGoogleSignIn(
+  purpose: 'signin' | 'delete_verify',
+  existingCreds: StoredProfileCredentials | null
+): Promise<
+  | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+  | { ok: false; cancelled?: boolean; code?: string; error: string }
+> {
+  const bridge = getNativeGoogleAuthBridge();
+  if (!bridge || typeof bridge.startGoogleSignIn !== 'function') {
+    return {
+      ok: false,
+      code: 'UNAVAILABLE',
+      error: 'Native Google Sign-In is not available in this app version.',
+    };
+  }
+
+  let serverClientId: string;
+  let nonce: string;
+  try {
+    const configRes = await fetch(`/api/auth/google/native/config?purpose=${purpose}`, {
+      headers: purpose === 'signin' ? buildAuthHeader(existingCreds) : {},
+      cache: 'no-store',
+    });
+    const configJson = (await configRes.json()) as
+      | { ok: true; serverClientId: string; nonce: string }
+      | { ok: false; code?: string; error?: string };
+    if (!configRes.ok || !configJson.ok || !configJson.serverClientId || !configJson.nonce) {
+      return {
+        ok: false,
+        code: !configJson.ok ? configJson.code : undefined,
+        error: (!configJson.ok && configJson.error) || 'Google Sign-In is currently unavailable.',
+      };
+    }
+    serverClientId = configJson.serverClientId;
+    nonce = configJson.nonce;
+  } catch {
+    return {
+      ok: false,
+      code: 'NETWORK_ERROR',
+      error: 'Unable to connect to server for Google Sign-In. Please check your internet connection.',
+    };
+  }
+
+  const requestId = createNativeAuthRequestId();
+  const nativeOutcome = await new Promise<
+    { ok: true; idToken: string } | { ok: false; cancelled?: boolean; code?: string; error: string }
+  >((resolve) => {
+    let settled = false;
+    const finish = (
+      outcome:
+        | { ok: true; idToken: string }
+        | { ok: false; cancelled?: boolean; code?: string; error: string }
+    ) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('lastdonkey:native-google-auth', onNativeAuth as EventListener);
+      window.clearTimeout(timeoutId);
+      resolve(outcome);
+    };
+
+    const onNativeAuth = (evt: Event) => {
+      const detail = (evt as CustomEvent<NativeGoogleAuthEventDetail>).detail;
+      if (!detail || detail.requestId !== requestId) return;
+      if (detail.ok && typeof detail.idToken === 'string' && detail.idToken.trim()) {
+        finish({ ok: true, idToken: detail.idToken.trim() });
+      } else {
+        finish({
+          ok: false,
+          cancelled: Boolean(detail.cancelled),
+          code: typeof detail.code === 'string' ? detail.code : undefined,
+          error:
+            typeof detail.error === 'string' && detail.error.trim()
+              ? detail.error.trim()
+              : detail.cancelled
+                ? 'Google sign-in was cancelled.'
+                : 'Google sign-in could not be completed. Please try again.',
+        });
+      }
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      try {
+        bridge.cancelGoogleSignIn?.();
+      } catch {
+        // ignore cancel failure
+      }
+      finish({
+        ok: false,
+        code: 'TIMEOUT',
+        error: 'Google sign-in timed out. Please try again.',
+      });
+    }, 2 * 60_000);
+
+    window.addEventListener('lastdonkey:native-google-auth', onNativeAuth as EventListener);
+    try {
+      bridge.startGoogleSignIn?.(requestId, serverClientId, nonce);
+    } catch {
+      finish({
+        ok: false,
+        code: 'BRIDGE_ERROR',
+        error: 'Could not open Google account picker. Please try again.',
+      });
+    }
+  });
+
+  if (!nativeOutcome.ok) {
+    return nativeOutcome;
+  }
+
+  try {
+    const verifyRes = await fetch('/api/auth/google/native', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(purpose === 'signin' ? buildAuthHeader(existingCreds) : {}),
+      },
+      cache: 'no-store',
+      body: JSON.stringify({
+        idToken: nativeOutcome.idToken,
+        nonce,
+        purpose,
+      }),
+    });
+    const verifyJson = (await verifyRes.json()) as
+      | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+      | { ok: false; code?: string; error?: string };
+    if (!verifyRes.ok || !verifyJson.ok) {
+      return {
+        ok: false,
+        code: !verifyJson.ok ? verifyJson.code : undefined,
+        error:
+          (!verifyJson.ok && verifyJson.error) ||
+          'Could not verify your Google account with the server.',
+      };
+    }
+    return { ok: true, account: verifyJson.account, sessionToken: verifyJson.sessionToken };
+  } catch {
+    return {
+      ok: false,
+      code: 'NETWORK_ERROR',
+      error: 'Unable to complete Google Sign-In with server. Please check your connection and try again.',
+    };
+  }
+}
 
 const PROFILE_STORAGE_KEY = 'last_donkey_profile_v1';
 
@@ -606,6 +804,53 @@ export async function startGoogleSignInPopup(): Promise<
   }
 
   const existing = readStoredProfileCredentials();
+
+  // Installed Android app with Credential Manager bridge: use native account picker
+  // and server-side Google ID token verification (no WebView popup or cookie-jar split).
+  if (isNativeGoogleAuthAvailable()) {
+    const nativeRes = await performNativeGoogleSignIn('signin', existing);
+    if (!nativeRes.ok) {
+      return nativeRes;
+    }
+
+    writeStoredProfileCredentials({
+      playerId: nativeRes.account.playerId,
+      sessionToken: nativeRes.sessionToken,
+      ...(existing?.playerId === nativeRes.account.playerId && existing.profileSecret
+        ? { profileSecret: existing.profileSecret }
+        : {}),
+      ...(existing?.playerId === nativeRes.account.playerId && existing.recoveryCode
+        ? { recoveryCode: existing.recoveryCode }
+        : {}),
+    });
+
+    const loaded = await fetchMyProfile();
+    if (!loaded.ok) {
+      return {
+        ok: true,
+        account: nativeRes.account,
+        data: {
+          profile: {
+            playerId: nativeRes.account.playerId,
+            nickname: nativeRes.account.nickname,
+            avatarId: nativeRes.account.avatarId,
+            isGuest: nativeRes.account.isGuest,
+            authProvider: nativeRes.account.authProvider,
+            createdAt: nativeRes.account.createdAt,
+            updatedAt: nativeRes.account.updatedAt,
+          },
+          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+          ongoingGames: [],
+          completedGames: [],
+          account: nativeRes.account,
+        },
+      };
+    }
+
+    return { ok: true, account: nativeRes.account, data: loaded.data };
+  }
+
   let launchUrl: string;
   try {
     const res = await fetch('/api/auth/google/url', {
@@ -997,6 +1242,12 @@ export async function verifyGoogleAccountForDeletion(): Promise<
 > {
   if (typeof window === 'undefined') {
     return { ok: false, error: 'Google verification is only available in the browser.' };
+  }
+
+  // Installed Android app with Credential Manager bridge: verify ownership natively
+  // without passing any local guest Authorization header or overwriting localStorage.
+  if (isNativeGoogleAuthAvailable()) {
+    return performNativeGoogleSignIn('delete_verify', null);
   }
 
   let launchUrl: string;

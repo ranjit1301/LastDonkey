@@ -170,21 +170,34 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
   const handleGoogleSignIn = async () => {
     clearAlerts();
     setGoogleBusy(true);
-    const res = await startGoogleSignInPopup();
-    setGoogleBusy(false);
-
-    if (!res.ok) {
-      if (!res.cancelled) {
-        setError(res.error);
+    try {
+      const res = await startGoogleSignInPopup();
+      if (!res.ok) {
+        if (res.cancelled) {
+          if (res.error && res.error.toLowerCase().includes('redirect')) {
+            setNotice(res.error);
+          } else {
+            setError(
+              res.error ||
+                'Google sign-in was cancelled. Please try again or continue as Guest.'
+            );
+          }
+        } else {
+          setError(res.error || 'Google sign-in could not be completed. Please try again.');
+        }
+        return;
       }
-      return;
-    }
 
-    onAccountUpdated(res.data);
-    setMode('overview');
-    setNotice(
-      `Signed in with Google as ${res.account.nickname}! Your profile is verified for ranked games and leaderboards.`
-    );
+      onAccountUpdated(res.data);
+      setMode('overview');
+      setNotice(
+        `Signed in with Google as ${res.account.nickname}! Your profile is verified for ranked games and leaderboards.`
+      );
+    } catch {
+      setError('Google sign-in could not be completed. Please try again.');
+    } finally {
+      setGoogleBusy(false);
+    }
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {

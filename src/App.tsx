@@ -2728,8 +2728,6 @@ export default function App() {
                   <SettingsScreen
                     settings={settings}
                     onUpdate={updateSettings}
-                    theme={theme}
-                    onSelectTheme={handleSelectTheme}
                     onBack={() => setTableOverlay(null)}
                     backLabel="Return to Table"
                   />
@@ -2835,8 +2833,6 @@ export default function App() {
       <SettingsScreen
         settings={settings}
         onUpdate={updateSettings}
-        theme={theme}
-        onSelectTheme={handleSelectTheme}
         onBack={() => setScreen(returnScreen)}
         backLabel={returnScreen === 'table' ? 'Return to Table' : 'Back'}
       />

@@ -16,18 +16,24 @@ import {
   OAUTH_NONCE_COOKIE,
   buildOAuthCookieHeader,
   consumeGoogleExchangeTicket,
+  consumeGoogleNativeNonce,
   consumeGoogleOAuthState,
   consumeGoogleStartTicket,
   createGoogleAuthorizationRequest,
   exchangeGoogleCodeForProfile,
   getAppUrl,
+  getGoogleWebClientId,
   isAllowedRequestOrigin,
+  isGoogleNativeIdTokenConfigured,
   isHttpsAppUrl,
   issueGoogleExchangeTicket,
+  issueGoogleNativeNonce,
   issueGoogleStartTicket,
   parseAllCookies,
   renderOAuthCallbackHtml,
   resolveOAuthCookieSameSite,
+  verifyGoogleIdToken,
+  type NativeGoogleAuthPurpose,
 } from './src/server/googleOAuth.ts';
 import { LeaderboardService } from './src/server/leaderboardService.ts';
 import {
@@ -726,6 +732,160 @@ async function startServer() {
         ok: true,
         account,
         sessionToken: ticket.sessionToken,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Native Android Credential Manager Google Sign-In:
+  // 1. Issue public Web OAuth client ID + single-use cryptographic nonce.
+  //    Never returns GOOGLE_CLIENT_SECRET.
+  app.get('/api/auth/google/native/config', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many sign-in attempts. Please wait a moment before trying again.',
+        });
+        return;
+      }
+      if (!isGoogleNativeIdTokenConfigured()) {
+        res.status(503).json({
+          ok: false,
+          code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+          error: 'Google Sign-In is not configured on this server yet.',
+        });
+        return;
+      }
+
+      const rawPurpose = typeof req.query.purpose === 'string' ? req.query.purpose.trim() : 'signin';
+      if (rawPurpose !== 'signin' && rawPurpose !== 'delete_verify') {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_PURPOSE',
+          error: 'Invalid Google sign-in request.',
+        });
+        return;
+      }
+      const purpose: NativeGoogleAuthPurpose = rawPurpose;
+
+      let guestPlayerId: string | null = null;
+      if (purpose === 'signin') {
+        const existing = await authService.authenticateRequest(req.header('authorization'));
+        guestPlayerId = existing && existing.isGuest ? existing.playerId : null;
+      }
+
+      const nonce = issueGoogleNativeNonce({ purpose, guestPlayerId });
+      res.json({
+        ok: true,
+        serverClientId: getGoogleWebClientId(),
+        nonce,
+        purpose,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 2. Cryptographically verify Google ID token from Android Credential Manager
+  //    (RS256 JWKS signature, issuer, audience, optional azp allowlist, expiry,
+  //    single-use nonce, verified email, and SHA-256 replay protection).
+  //    Never logs raw tokens, nonces, or session tokens.
+  app.post('/api/auth/google/native', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many sign-in attempts. Please wait a moment before trying again.',
+        });
+        return;
+      }
+
+      const origin = req.header('origin');
+      if (origin && !isAllowedRequestOrigin(origin)) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_ORIGIN',
+          error: 'Invalid request origin.',
+        });
+        return;
+      }
+
+      if (!isGoogleNativeIdTokenConfigured()) {
+        res.status(503).json({
+          ok: false,
+          code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+          error: 'Google Sign-In is not configured on this server yet.',
+        });
+        return;
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const idToken = typeof body.idToken === 'string' ? body.idToken : '';
+      const nonce = typeof body.nonce === 'string' ? body.nonce : '';
+      const rawPurpose = typeof body.purpose === 'string' ? body.purpose.trim() : 'signin';
+      if (rawPurpose !== 'signin' && rawPurpose !== 'delete_verify') {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_PURPOSE',
+          error: 'Invalid Google sign-in request.',
+        });
+        return;
+      }
+      const purpose: NativeGoogleAuthPurpose = rawPurpose;
+
+      const nonceCheck = consumeGoogleNativeNonce(nonce, purpose);
+      if (!nonceCheck.ok) {
+        res.status(401).json({
+          ok: false,
+          code: 'INVALID_TOKEN_NONCE',
+          error: nonceCheck.message,
+        });
+        return;
+      }
+
+      const verifyRes = await verifyGoogleIdToken({
+        idToken,
+        expectedNonce: nonce,
+      });
+      if (!verifyRes.ok) {
+        const status =
+          verifyRes.code === 'GOOGLE_OAUTH_NOT_CONFIGURED' || verifyRes.code === 'JWKS_UNAVAILABLE'
+            ? 503
+            : 401;
+        res.status(status).json({
+          ok: false,
+          code: verifyRes.code,
+          error: verifyRes.message,
+        });
+        return;
+      }
+
+      const signInResult = await authService.completeGoogleSignIn({
+        googleSubject: verifyRes.profile.sub,
+        email: verifyRes.profile.email,
+        displayName: verifyRes.profile.name,
+        existingGuestPlayerId: purpose === 'signin' ? nonceCheck.guestPlayerId : null,
+        userAgent: req.header('user-agent') ?? null,
+      });
+      if (!signInResult.ok) {
+        res.status(signInResult.status).json({
+          ok: false,
+          code: signInResult.code,
+          error: signInResult.message,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        account: signInResult.account,
+        sessionToken: signInResult.sessionToken,
       });
     } catch (err) {
       next(err);

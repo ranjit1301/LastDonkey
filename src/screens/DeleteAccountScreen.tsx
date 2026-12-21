@@ -147,20 +147,28 @@ export const DeleteAccountScreen: React.FC<DeleteAccountScreenProps> = ({
   const handleStartGoogleVerification = async () => {
     setError(null);
     setBusy(true);
-    const res = await verifyGoogleAccountForDeletion();
-    setBusy(false);
-    if (!res.ok) {
-      if (!res.cancelled) {
-        setError(res.error);
+    try {
+      const res = await verifyGoogleAccountForDeletion();
+      if (!res.ok) {
+        setError(
+          res.error ||
+            (res.cancelled
+              ? 'Google verification was cancelled. Please try again.'
+              : 'Google verification could not be completed. Please try again.')
+        );
+        return;
       }
-      return;
+      setGoogleVerified({
+        account: res.account,
+        sessionToken: res.sessionToken,
+      });
+      setGooglePassword('');
+      setGoogleConfirmText('');
+    } catch {
+      setError('Google verification could not be completed. Please try again.');
+    } finally {
+      setBusy(false);
     }
-    setGoogleVerified({
-      account: res.account,
-      sessionToken: res.sessionToken,
-    });
-    setGooglePassword('');
-    setGoogleConfirmText('');
   };
 
   const handleCancelGoogleVerification = async () => {

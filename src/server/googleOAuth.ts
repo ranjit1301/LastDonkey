@@ -525,3 +525,420 @@ export function renderOAuthCallbackHtml(
 </body>
 </html>`;
 }
+
+// =========================================================================
+// NATIVE ANDROID CREDENTIAL MANAGER — GOOGLE ID TOKEN VERIFICATION
+// =========================================================================
+
+export type NativeGoogleAuthPurpose = 'signin' | 'delete_verify';
+
+interface PendingNativeNonce {
+  purpose: NativeGoogleAuthPurpose;
+  guestPlayerId: string | null;
+  expiresAt: number;
+}
+
+interface ConsumedTokenEntry {
+  expiresAt: number;
+}
+
+export interface GoogleJwk {
+  kty: string;
+  kid?: string;
+  use?: string;
+  alg?: string;
+  n?: string;
+  e?: string;
+}
+
+interface CachedGoogleJwks {
+  keys: GoogleJwk[];
+  expiresAt: number;
+}
+
+const NATIVE_NONCE_TTL_MS = 5 * 60_000; // 5 minutes
+const JWKS_DEFAULT_TTL_MS = 60 * 60_000; // 1 hour
+const CLOCK_SKEW_SECONDS = 30;
+const MAX_ID_TOKEN_LENGTH = 8192;
+const GOOGLE_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+
+const globalNativeOAuthStore = globalThis as typeof globalThis & {
+  __ldGoogleNativeNonces?: Map<string, PendingNativeNonce>;
+  __ldGoogleConsumedTokenHashes?: Map<string, ConsumedTokenEntry>;
+  __ldGoogleJwksCache?: CachedGoogleJwks | null;
+};
+
+const pendingNativeNonces = (globalNativeOAuthStore.__ldGoogleNativeNonces ??= new Map<
+  string,
+  PendingNativeNonce
+>());
+const consumedIdTokenHashes = (globalNativeOAuthStore.__ldGoogleConsumedTokenHashes ??= new Map<
+  string,
+  ConsumedTokenEntry
+>());
+
+export function isGoogleNativeIdTokenConfigured(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return Boolean(env.GOOGLE_CLIENT_ID?.trim());
+}
+
+export function getGoogleWebClientId(
+  env: Record<string, string | undefined> = process.env
+): string {
+  return env.GOOGLE_CLIENT_ID?.trim() || '';
+}
+
+function parseAllowedAndroidClientIds(
+  env: Record<string, string | undefined> = process.env
+): Set<string> | null {
+  const raw = env.GOOGLE_ANDROID_CLIENT_IDS?.trim();
+  if (!raw) return null;
+  const ids = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  return ids.length > 0 ? new Set(ids) : null;
+}
+
+function timingSafeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Issues a single-use cryptographic nonce for native Android Credential Manager
+ * Google Sign-In. Binds the caller's verified guestPlayerId strictly when purpose is 'signin'.
+ */
+export function issueGoogleNativeNonce(params: {
+  purpose: NativeGoogleAuthPurpose;
+  guestPlayerId?: string | null;
+}): string {
+  const now = Date.now();
+  pruneMap(pendingNativeNonces, now);
+  const nonce = crypto.randomBytes(24).toString('base64url');
+  pendingNativeNonces.set(nonce, {
+    purpose: params.purpose,
+    guestPlayerId: params.purpose === 'signin' ? (params.guestPlayerId ?? null) : null,
+    expiresAt: now + NATIVE_NONCE_TTL_MS,
+  });
+  return nonce;
+}
+
+/**
+ * Atomically consumes a server-issued native nonce (single-use; deletes on lookup).
+ */
+export function consumeGoogleNativeNonce(
+  nonce: string | undefined,
+  expectedPurpose: NativeGoogleAuthPurpose
+):
+  | { ok: true; guestPlayerId: string | null }
+  | { ok: false; message: string } {
+  const clean = typeof nonce === 'string' ? nonce.trim() : '';
+  if (!clean) {
+    return {
+      ok: false,
+      message: 'Missing Google sign-in verification nonce. Please try again.',
+    };
+  }
+  const entry = pendingNativeNonces.get(clean);
+  pendingNativeNonces.delete(clean);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    return {
+      ok: false,
+      message: 'Google sign-in session expired. Please try again.',
+    };
+  }
+  if (entry.purpose !== expectedPurpose) {
+    return {
+      ok: false,
+      message: 'Google sign-in verification mismatch. Please try again.',
+    };
+  }
+  return {
+    ok: true,
+    guestPlayerId: expectedPurpose === 'signin' ? entry.guestPlayerId : null,
+  };
+}
+
+function parseCacheControlMaxAgeMs(headerValue: string | null): number {
+  if (!headerValue) return JWKS_DEFAULT_TTL_MS;
+  const match = headerValue.match(/max-age=(\d+)/i);
+  if (!match) return JWKS_DEFAULT_TTL_MS;
+  const seconds = Number(match[1]);
+  if (!Number.isFinite(seconds) || seconds <= 0) return JWKS_DEFAULT_TTL_MS;
+  return Math.min(Math.max(seconds, 60), 24 * 60 * 60) * 1000;
+}
+
+async function fetchGooglePublicJwks(forceRefresh = false): Promise<GoogleJwk[]> {
+  const now = Date.now();
+  const cached = globalNativeOAuthStore.__ldGoogleJwksCache;
+  if (!forceRefresh && cached && cached.expiresAt > now && cached.keys.length > 0) {
+    return cached.keys;
+  }
+
+  const res = await fetch(GOOGLE_CERTS_URL, {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error('Failed to fetch Google signing certificates.');
+  }
+  const data = (await res.json()) as { keys?: unknown };
+  const keys = Array.isArray(data.keys)
+    ? data.keys.filter(
+        (k): k is GoogleJwk =>
+          Boolean(k && typeof k === 'object') &&
+          (k as GoogleJwk).kty === 'RSA' &&
+          typeof (k as GoogleJwk).n === 'string' &&
+          typeof (k as GoogleJwk).e === 'string'
+      )
+    : [];
+  if (keys.length === 0) {
+    throw new Error('Google signing certificates response contained no RSA keys.');
+  }
+
+  const ttlMs = parseCacheControlMaxAgeMs(res.headers.get('cache-control'));
+  globalNativeOAuthStore.__ldGoogleJwksCache = {
+    keys,
+    expiresAt: now + ttlMs,
+  };
+  return keys;
+}
+
+function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
+  try {
+    const raw = Buffer.from(segment, 'base64url').toString('utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface VerifyGoogleIdTokenOptions {
+  idToken: string;
+  expectedNonce: string;
+  env?: Record<string, string | undefined>;
+  nowMs?: number;
+  getJwks?: (forceRefresh: boolean) => Promise<GoogleJwk[]>;
+  skipReplayStore?: boolean;
+}
+
+/**
+ * Cryptographically verifies a Google ID token (RS256 signature via Google JWKS,
+ * issuer, audience, optional azp Android client allowlist, expiry/iat, nonce,
+ * verified email, and SHA-256 replay prevention).
+ */
+export async function verifyGoogleIdToken(
+  options: VerifyGoogleIdTokenOptions
+): Promise<{ ok: true; profile: GoogleOAuthProfile } | { ok: false; code: string; message: string }> {
+  const env = options.env ?? process.env;
+  const serverClientId = getGoogleWebClientId(env);
+  if (!serverClientId) {
+    return {
+      ok: false,
+      code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+      message: 'Google Sign-In is not configured on this server yet.',
+    };
+  }
+
+  const rawToken = typeof options.idToken === 'string' ? options.idToken.trim() : '';
+  if (!rawToken || rawToken.length > MAX_ID_TOKEN_LENGTH) {
+    return {
+      ok: false,
+      code: 'INVALID_ID_TOKEN',
+      message: 'Invalid Google sign-in token. Please try again.',
+    };
+  }
+
+  const parts = rawToken.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    return {
+      ok: false,
+      code: 'INVALID_ID_TOKEN',
+      message: 'Malformed Google sign-in token. Please try again.',
+    };
+  }
+
+  const header = decodeBase64UrlJson(parts[0]);
+  const payload = decodeBase64UrlJson(parts[1]);
+  if (!header || !payload) {
+    return {
+      ok: false,
+      code: 'INVALID_ID_TOKEN',
+      message: 'Malformed Google sign-in token. Please try again.',
+    };
+  }
+
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid.trim()) {
+    return {
+      ok: false,
+      code: 'INVALID_ID_TOKEN',
+      message: 'Unsupported Google sign-in token format. Please try again.',
+    };
+  }
+
+  const kid = header.kid.trim();
+  const getJwks = options.getJwks ?? fetchGooglePublicJwks;
+  let jwk: GoogleJwk | undefined;
+  try {
+    const keys = await getJwks(false);
+    jwk = keys.find((k) => k.kid === kid);
+    if (!jwk) {
+      const refreshedKeys = await getJwks(true);
+      jwk = refreshedKeys.find((k) => k.kid === kid);
+    }
+  } catch {
+    return {
+      ok: false,
+      code: 'JWKS_UNAVAILABLE',
+      message: 'Could not reach Google authentication services. Please try again shortly.',
+    };
+  }
+
+  if (!jwk) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_SIGNATURE',
+      message: 'Google sign-in token could not be verified. Please try again.',
+    };
+  }
+
+  let signatureValid = false;
+  try {
+    const publicKey = crypto.createPublicKey({
+      key: jwk as unknown as crypto.JsonWebKey,
+      format: 'jwk',
+    });
+    const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8');
+    const signature = Buffer.from(parts[2], 'base64url');
+    signatureValid = crypto.verify('RSA-SHA256', signingInput, publicKey, signature);
+  } catch {
+    signatureValid = false;
+  }
+
+  if (!signatureValid) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_SIGNATURE',
+      message: 'Google sign-in token signature verification failed.',
+    };
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+
+  const iss = typeof payload.iss === 'string' ? payload.iss.trim() : '';
+  if (iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_ISSUER',
+      message: 'Google sign-in token issuer is invalid.',
+    };
+  }
+
+  const aud = typeof payload.aud === 'string' ? payload.aud.trim() : '';
+  if (aud !== serverClientId) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_AUDIENCE',
+      message: 'Google sign-in token is not valid for this application.',
+    };
+  }
+
+  const allowedAndroidIds = parseAllowedAndroidClientIds(env);
+  if (allowedAndroidIds && typeof payload.azp === 'string' && payload.azp.trim()) {
+    const azp = payload.azp.trim();
+    if (azp !== serverClientId && !allowedAndroidIds.has(azp)) {
+      return {
+        ok: false,
+        code: 'INVALID_AUTHORIZED_PARTY',
+        message: 'Google sign-in token originated from an unauthorized client.',
+      };
+    }
+  }
+
+  const exp = typeof payload.exp === 'number' && Number.isFinite(payload.exp) ? payload.exp : 0;
+  if (exp <= 0 || nowSec > exp + CLOCK_SKEW_SECONDS) {
+    return {
+      ok: false,
+      code: 'TOKEN_EXPIRED',
+      message: 'Google sign-in token has expired. Please try again.',
+    };
+  }
+
+  const iat = typeof payload.iat === 'number' && Number.isFinite(payload.iat) ? payload.iat : 0;
+  if (iat <= 0 || iat > nowSec + CLOCK_SKEW_SECONDS) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_TIME',
+      message: 'Google sign-in token timestamp is invalid. Please try again.',
+    };
+  }
+
+  const tokenNonce = typeof payload.nonce === 'string' ? payload.nonce.trim() : '';
+  const expectedNonce = typeof options.expectedNonce === 'string' ? options.expectedNonce.trim() : '';
+  if (!expectedNonce || !tokenNonce || !timingSafeEqualStrings(tokenNonce, expectedNonce)) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_NONCE',
+      message: 'Google sign-in security verification failed. Please try again.',
+    };
+  }
+
+  const sub = typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  const emailVerified = payload.email_verified === true;
+  if (!sub || !email || !email.includes('@')) {
+    return {
+      ok: false,
+      code: 'INVALID_GOOGLE_PROFILE',
+      message: 'Google account did not provide a valid email address.',
+    };
+  }
+  if (!emailVerified) {
+    return {
+      ok: false,
+      code: 'EMAIL_NOT_VERIFIED',
+      message: 'Your Google account email address must be verified before signing in.',
+    };
+  }
+
+  if (!options.skipReplayStore) {
+    pruneMap(consumedIdTokenHashes, nowMs);
+    const tokenHash = sha256Hex(rawToken);
+    if (consumedIdTokenHashes.has(tokenHash)) {
+      return {
+        ok: false,
+        code: 'TOKEN_REPLAYED',
+        message: 'This Google sign-in token has already been used. Please try again.',
+      };
+    }
+    consumedIdTokenHashes.set(tokenHash, {
+      expiresAt: (exp + CLOCK_SKEW_SECONDS + 30) * 1000,
+    });
+  }
+
+  const rawName =
+    typeof payload.name === 'string' && payload.name.trim()
+      ? payload.name.trim()
+      : typeof payload.given_name === 'string' && payload.given_name.trim()
+        ? payload.given_name.trim()
+        : email.split('@')[0] || 'Player';
+
+  return {
+    ok: true,
+    profile: {
+      sub,
+      email,
+      emailVerified: true,
+      name: rawName,
+    },
+  };
+}
+

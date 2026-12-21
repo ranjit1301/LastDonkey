@@ -4249,6 +4249,162 @@ html.ld-boot-emerald body {
   }
 }
 
+/* Theme Selection Modal: fit all three themes + header + Done without scrolling on mobile portrait and landscape */
+@media (max-width: 639px) and (orientation: portrait) {
+  [data-testid="theme-selector-modal"] .theme-modal-panel {
+    padding: 0.75rem 0.875rem 0.875rem;
+    gap: 0.625rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-art {
+    padding: 0.3rem;
+    border-radius: 0.625rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-bar {
+    height: 0.75rem;
+    padding-left: 0.3rem;
+    padding-right: 0.3rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-body {
+    margin-top: 0.25rem;
+    gap: 0.25rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-col,
+  [data-testid="theme-selector-modal"] .theme-preview-felt {
+    padding: 0.2rem;
+    border-radius: 0.375rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-cta {
+    height: 0.625rem;
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-cta-sm {
+    height: 0.5rem;
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-card {
+    width: 0.9rem;
+    height: 1.2rem;
+    font-size: 7px;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-suit-pill,
+  [data-testid="theme-selector-modal"] .theme-preview-felt-pill {
+    display: none;
+  }
+}
+
+@media (max-width: 375px) and (orientation: portrait) {
+  [data-testid="theme-selector-modal"] .theme-modal-preview-wrap {
+    width: 100px;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-preview-art {
+    height: 68px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  [data-testid="theme-selector-modal"] .theme-modal-panel {
+    max-width: min(46rem, calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 1.5rem));
+    padding: 0.625rem 0.875rem 0.7rem;
+    gap: 0.5rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-icon {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.625rem;
+  }
+
+  [data-testid="theme-selector-modal"] #theme-selector-title {
+    font-size: 1rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-option {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0.45rem;
+    gap: 0.4rem;
+    border-radius: 0.875rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-preview-wrap {
+    width: 100%;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-preview-art {
+    height: clamp(72px, 24dvh, 108px);
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-art {
+    padding: 0.35rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-bar {
+    height: 0.875rem;
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-body {
+    margin-top: 0.3rem;
+    gap: 0.3rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-col,
+  [data-testid="theme-selector-modal"] .theme-preview-felt {
+    padding: 0.25rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-cta {
+    height: 0.7rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-cta-sm {
+    height: 0.6rem;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-card {
+    width: 1rem;
+    height: 1.35rem;
+    font-size: 8px;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-preview-suit-pill {
+    display: none;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-desc {
+    display: none;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-tagline {
+    margin-top: 0.125rem;
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  [data-testid="theme-selector-modal"] .theme-modal-done-btn {
+    min-height: 36px;
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -4258,5 +4414,3 @@ html.ld-boot-emerald body {
     transition-duration: 0.01ms !important;
   }
 }
-
-
