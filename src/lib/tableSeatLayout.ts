@@ -279,6 +279,41 @@ function getExpandedGridColsClass(cols: number, compactGap: boolean): string {
  *   12 played cards cleanly across at most 2 rows, and fits up to 15-card hands without page scroll
  *   wherever viewport dimensions permit (with fallback scroll on ultra-small/keyboard states).
  */
+/**
+ * Determines whether all played cards (7–12) fit cleanly on ONE horizontal row
+ * inside a compact landscape table area of the given available width.
+ */
+export function shouldUseSingleRowLandscapePlayedCards(
+  availableWidthPx: number,
+  playedCardsCount: number
+): boolean {
+  if (playedCardsCount <= 6) return true;
+  const innerW = Math.max(0, availableWidthPx - 24);
+  const minCardWidthPx = 41;
+  const cardGapPx = 3;
+  return innerW >= playedCardsCount * minCardWidthPx + (playedCardsCount - 1) * cardGapPx;
+}
+
+/**
+ * Dynamically scales compact landscape single-row played card dimensions so
+ * 7–12 cards use available horizontal space without clipping or overlap.
+ */
+export function computeCompactLandscapeSingleRowCardSize(
+  availableWidthPx: number,
+  playedCardsCount: number,
+  viewportHeightPx = 390
+): { widthPx: number; heightPx: number; gapPx: number } {
+  const count = Math.max(1, playedCardsCount);
+  const gapPx = count >= 10 ? 3 : 4;
+  const innerW = Math.max(200, availableWidthPx - 28);
+  const widthFromSpace = Math.floor((innerW - (count - 1) * gapPx) / count);
+  const maxW = count <= 6 ? 56 : count <= 9 ? 54 : 52;
+  const widthPx = Math.max(40, Math.min(maxW, widthFromSpace));
+  const maxH = viewportHeightPx <= 375 ? 42 : viewportHeightPx <= 410 ? 49 : 58;
+  const heightPx = Math.max(42, Math.min(maxH, Math.round(widthPx * 1.12)));
+  return { widthPx, heightPx, gapPx };
+}
+
 export function computeMobileTableLayout(
   input: MobileTableLayoutInput
 ): MobileTableLayoutSpec {
@@ -310,17 +345,17 @@ export function computeMobileTableLayout(
       const estSeatWidth = Math.floor(
         (usableWidth - (opponentGridCols - 1) * oppGap) / opponentGridCols
       );
-      const useHorizontalOpponentPlaque = estSeatWidth >= 124;
+      const useHorizontalOpponentPlaque = estSeatWidth >= 102;
       const hasSuitJumpBar = handSize >= 13;
-      const playedRows = playedCardsCount >= 7 ? 2 : 1;
-      // 2 rows of 34px cards + 9px labels + 2px row gap + 4px CUT top clearance = 92px
-      const playedAreaH = playedRows === 2 ? 92 : 50;
-      const opponentsH = useHorizontalOpponentPlaque ? 44 : 56;
+      const fitsSingleRow = shouldUseSingleRowLandscapePlayedCards(viewportWidth, playedCardsCount);
+      const playedRows = playedCardsCount >= 7 && !fitsSingleRow ? 2 : 1;
+      const playedAreaH = playedRows === 2 ? 92 : 68;
+      const opponentsH = useHorizontalOpponentPlaque ? 54 : 62;
       const minLandscapeFitH =
-        26 +
+        28 +
         (hasMediumAssist ? 20 : 0) +
         opponentsH +
-        (16 + playedAreaH + 26 + 4) +
+        (16 + playedAreaH + 34 + 6) +
         (4 + (hasSuitJumpBar ? 20 : 0) + 8 + 42 + 24) +
         4;
 

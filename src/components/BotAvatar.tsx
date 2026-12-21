@@ -1582,6 +1582,8 @@ export interface PlayerAvatarProps {
   /** Horizontal alignment for overlay badges (+N CARDS / CUT! / taunts) to avoid clipping on edge seats */
   badgeAlign?: 'left' | 'center' | 'right';
   badgePlacement?: 'bottom' | 'top';
+  /** Suppress floating CUT!/taunt/+N CARDS badges on the avatar circle when the parent seat card renders them bounded inside the seat box. */
+  hideStatusBadges?: boolean;
   animated?: boolean;
   className?: string;
 }
@@ -1615,6 +1617,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
   penaltyDelta = null,
   badgeAlign = 'center',
   badgePlacement = 'bottom',
+  hideStatusBadges = false,
   animated = true,
   className = '',
 }) => {
@@ -1843,6 +1846,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
 
       {/* Main Circular Avatar Frame (Fixed dimensions — only face artwork animates inside) */}
       <div
+        data-avatar-frame="true"
         className={`relative ${dims.box} rounded-full overflow-hidden flex items-center justify-center transition-shadow ${ringClass} ${
           disconnected ? 'grayscale opacity-75' : ''
         }`}
@@ -1963,7 +1967,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
         )}
 
       {/* Temporary Prominent "CUT!" Badge on Cutter Avatar (zero layout shift) */}
-      {isCutterHighlight && (
+      {!hideStatusBadges && isCutterHighlight && (
         <span
           role="status"
           aria-live="polite"
@@ -1978,7 +1982,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
       )}
 
       {/* Playful Rang Vapas Cutter Taunt Speech Tag (shown only when CUT! badge is not already shown) */}
-      {!isCutterHighlight && isTauntActive && tauntMeta && !hideTauntCaption && (
+      {!hideStatusBadges && !isCutterHighlight && isTauntActive && tauntMeta && !hideTauntCaption && (
         <motion.div
           role="status"
           aria-live="polite"
@@ -2000,7 +2004,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
       )}
 
       {/* Temporary Golden "+N CARDS" Collector Badge (zero layout shift, clearly distinct from red/orange CUT!) */}
-      {!isReliefActive && !isCutterHighlight && penaltyDelta !== null && penaltyDelta > 0 && (
+      {!hideStatusBadges && !isReliefActive && !isCutterHighlight && penaltyDelta !== null && penaltyDelta > 0 && (
         <span
           role="status"
           aria-live="polite"

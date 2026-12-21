@@ -132,6 +132,13 @@
   z-index: 5;
 }
 
+/* Classic theme only: remove redundant inner rectangular border on opponent player boxes */
+html:not([data-theme="midnight"]):not([data-theme="legacy"])
+  [data-testid="original-opponents-row"]
+  [data-player-seat-id].skeuo-panel::before {
+  display: none;
+}
+
 /* Subtle secondary cream sub-card */
 .skeuo-card-inset {
   background: linear-gradient(180deg, #f6efe0 0%, #efe6d3 100%);
@@ -3531,14 +3538,18 @@ html.ld-boot-emerald body {
   padding-bottom: 0.0625rem;
 }
 
-[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-opp-avatar-compact-landscape > div:first-child {
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-opp-avatar-compact-landscape > div:first-child,
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-opp-avatar-compact-landscape [data-avatar-frame="true"] {
   width: 1.375rem;
   height: 1.375rem;
+  aspect-ratio: 1 / 1;
 }
 
-[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-local-avatar-compact-landscape > div:first-child {
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-local-avatar-compact-landscape > div:first-child,
+[data-testid="card-table-viewport"][data-compact-landscape="true"] .table-local-avatar-compact-landscape [data-avatar-frame="true"] {
   width: 1.5rem;
   height: 1.5rem;
+  aspect-ratio: 1 / 1;
 }
 
 [data-testid="card-table-viewport"][data-compact-portrait="true"] > header.walnut-rail button.w-9.h-9 {
@@ -3590,19 +3601,25 @@ html.ld-boot-emerald body {
 }
 
 /* Expanded 7–12 player table responsive micro-adjustments (2–6P untouched) */
-[data-testid="card-table-viewport"][data-expanded-table="true"] .table-opp-avatar-expanded-compact > div:first-child {
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-opp-avatar-expanded-compact > div:first-child,
+[data-testid="card-table-viewport"][data-expanded-table="true"] .table-opp-avatar-expanded-compact [data-avatar-frame="true"] {
   width: 1.25rem;
   height: 1.25rem;
+  aspect-ratio: 1 / 1;
 }
 
-[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-opp-avatar-expanded-compact > div:first-child {
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-opp-avatar-expanded-compact > div:first-child,
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-tight-expanded-portrait="true"] .table-opp-avatar-expanded-compact [data-avatar-frame="true"] {
   width: 1.125rem;
   height: 1.125rem;
+  aspect-ratio: 1 / 1;
 }
 
-[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-opp-avatar-expanded-compact > div:first-child {
-  width: 1rem;
-  height: 1rem;
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-opp-avatar-expanded-compact > div:first-child,
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-opp-avatar-expanded-compact [data-avatar-frame="true"] {
+  width: 1.0625rem;
+  height: 1.0625rem;
+  aspect-ratio: 1 / 1;
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-portrait {
@@ -3682,10 +3699,10 @@ html.ld-boot-emerald body {
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape-single {
-  width: 46px;
-  height: 60px;
+  width: var(--landscape-card-w, 46px);
+  height: var(--landscape-card-h, 58px);
   border-radius: 7px;
-  padding: 0.14rem 0.18rem;
+  padding: 0.12rem 0.16rem;
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div:first-child {
@@ -3707,10 +3724,14 @@ html.ld-boot-emerald body {
   transform: scale(0.68);
 }
 
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape-single > div.pointer-events-none {
+  transform: scale(0.76);
+}
+
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-hand-card-compact-landscape {
-  width: 46px;
-  height: 54px;
-  padding: 0.14rem 0.2rem;
+  width: 44px;
+  height: 50px;
+  padding: 0.12rem 0.18rem;
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-desktop {

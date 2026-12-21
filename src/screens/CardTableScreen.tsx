@@ -99,9 +99,11 @@ import {
   shouldShowPassAndPlayPrivacyCurtain,
 } from '../lib/localExit';
 import {
+  computeCompactLandscapeSingleRowCardSize,
   computeMobileTableLayout,
   computePortraitBottomChatHeightPx,
   getOpponentBadgeAlignment,
+  shouldUseSingleRowLandscapePlayedCards,
 } from '../lib/tableSeatLayout';
 import { deriveTableTurnState } from '../lib/tableTurnState';
 import {
@@ -1734,6 +1736,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                             : 'left'
                           : getOpponentBadgeAlignment(oppIdx, opponents.length, badgeGridCols)
                       }
+                      hideStatusBadges
                       animated={animationsActive}
                     />
                   </div>
@@ -1903,7 +1906,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           className={`table-seat-player-name w-full ${
                             mobileLayout.isExpandedTable
                               ? mobileLayout.isCompactLandscape
-                                ? 'font-sans text-[9.5px] leading-[11px] tracking-[-0.02em] truncate pb-[1px]'
+                                ? 'font-sans text-[9px] leading-[10.5px] tracking-[-0.02em] line-clamp-2 break-words pb-[1px]'
                                 : 'font-sans text-[9.5px] sm:text-[11.5px] leading-[11.5px] sm:leading-[13px] tracking-[-0.015em] line-clamp-2 break-words min-h-[23px] sm:min-h-[26px] pb-[1px]'
                               : 'font-display text-[10px] leading-[12px] truncate'
                           } font-bold text-[#231D17] dark:text-[#F4F7FC]`}
@@ -1920,9 +1923,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           <div
                             className={`table-seat-player-name ${
                               mobileLayout.isExpandedTable
-                                ? 'font-sans text-[11px] sm:text-[12px] tracking-[-0.015em] truncate'
+                                ? mobileLayout.isCompactLandscape
+                                  ? 'font-sans text-[9.5px] min-[740px]:text-[10.5px] leading-[10.5px] tracking-[-0.02em] line-clamp-2 break-words'
+                                  : 'font-sans text-[11px] sm:text-[12px] tracking-[-0.015em] truncate'
                                 : mobileLayout.isCompactLandscape
-                                  ? 'font-display text-[10.5px] truncate'
+                                  ? 'font-display text-[10.5px] line-clamp-2 break-words leading-[11px]'
                                   : mobileLayout.isDenseMobileOpponents
                                     ? 'font-display text-[9.5px] sm:text-[13px] leading-[11px] sm:leading-tight line-clamp-2 break-words'
                                     : 'font-display text-[11px] sm:text-[13px] truncate'
@@ -1935,6 +1940,58 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           {renderOppStatusRow(false)}
                         </div>
                       </>
+                    )}
+
+                    {/* Seat-bounded temporary CUT! / taunt / +N CARDS badges (never bleed into neighboring player boxes) */}
+                    {(isCutterHighlight ||
+                      (isCutterTaunt && activeRangVapasReaction?.caption) ||
+                      (penaltyDelta !== null && penaltyDelta > 0)) && (
+                      <div className="pointer-events-none absolute inset-x-0.5 -bottom-[9px] z-40 flex items-center justify-center overflow-visible">
+                        {isCutterHighlight ? (
+                          <span
+                            role="status"
+                            aria-live="polite"
+                            data-testid="cutter-badge"
+                            data-badge-align="center"
+                            className={`[--badge-shift-x:0%] max-w-full whitespace-nowrap rounded-full bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#DC2626] border border-[#FED7AA] text-white font-display font-black tracking-wider uppercase shadow-[0_3px_10px_rgba(220,38,38,0.55)] ${
+                              mobileLayout.isExpandedTable
+                                ? 'text-[7.5px] leading-[11px] px-1.5 py-0'
+                                : 'text-[9px] leading-[13px] px-1.5 py-0'
+                            } ${animationsActive ? 'trick-badge-pop' : ''}`}
+                          >
+                            CUT!
+                          </span>
+                        ) : isCutterTaunt && activeRangVapasReaction?.caption ? (
+                          <span
+                            role="status"
+                            aria-live="polite"
+                            data-testid="rang-vapas-taunt-badge"
+                            data-badge-align="center"
+                            className={`max-w-full truncate whitespace-nowrap rounded-full bg-[#7C2D12] border border-[#FDBA74] text-[#FFEDD5] font-display font-extrabold shadow-[0_3px_10px_rgba(0,0,0,0.45)] ${
+                              mobileLayout.isExpandedTable
+                                ? 'text-[7px] leading-[11px] px-1 py-0'
+                                : 'text-[8.5px] leading-[12px] px-1.5 py-0'
+                            }`}
+                          >
+                            {activeRangVapasReaction.caption}
+                          </span>
+                        ) : penaltyDelta !== null && penaltyDelta > 0 ? (
+                          <span
+                            role="status"
+                            aria-live="polite"
+                            data-testid="penalty-cards-delta"
+                            data-collector-cards={penaltyDelta}
+                            data-badge-align="center"
+                            className={`[--badge-shift-x:0%] max-w-full whitespace-nowrap truncate rounded-full bg-gradient-to-r from-[#B45309] via-[#D97706] to-[#CA8A04] border border-[#FEF08A] text-white font-mono font-extrabold uppercase tracking-tight shadow-[0_3px_10px_rgba(217,119,6,0.55)] tabular-nums ${
+                              mobileLayout.isExpandedTable
+                                ? 'text-[7px] leading-[11px] px-1 py-0'
+                                : 'text-[9px] leading-[13px] px-1.5 py-0'
+                            } ${animationsActive ? 'trick-badge-pop' : ''}`}
+                          >
+                            +{penaltyDelta} {penaltyDelta === 1 ? 'CARD' : 'CARDS'}
+                          </span>
+                        ) : null}
+                      </div>
                     )}
                   </div>
                 );
@@ -2157,7 +2214,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               );
             })()}
 
-            {/* Zone 2 (Center): Open Emerald Arena for Played Trick Cards (Guaranteed 2 balanced rows of <= 6 for 7–12 plays) */}
+            {/* Zone 2 (Center): Open Emerald Arena for Played Trick Cards (Single row in wide landscape; 2 balanced rows <= 6 when narrow/portrait) */}
             {(() => {
               const plays = gameState.currentTrick.plays;
               const authoritativeCuttingCardId =
@@ -2167,6 +2224,25 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               const isFailedCard =
                 (gameState.phase === 'trick_result' && gameState.lastOutcome?.type === 'failed') ||
                 activeFailedSnapshot !== null;
+              const useSingleRowLandscapePlays =
+                mobileLayout.isCompactLandscape &&
+                plays.length > 0 &&
+                shouldUseSingleRowLandscapePlayedCards(measuredMainWidth, plays.length);
+              const singleRowCardDims =
+                useSingleRowLandscapePlays && mobileLayout.isExpandedTable
+                  ? computeCompactLandscapeSingleRowCardSize(
+                      measuredMainWidth,
+                      plays.length,
+                      measuredViewportHeight
+                    )
+                  : null;
+              const singleRowArenaStyle = singleRowCardDims
+                ? ({
+                    '--landscape-card-w': `${singleRowCardDims.widthPx}px`,
+                    '--landscape-card-h': `${singleRowCardDims.heightPx}px`,
+                    gap: `${singleRowCardDims.gapPx}px`,
+                  } as React.CSSProperties)
+                : undefined;
 
               const renderPlayedCardItem = (play: (typeof plays)[number]) => {
                 const owner = players.find((p) => p.id === play.playerId);
@@ -2176,7 +2252,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
                 const playedCardClassName = mobileLayout.isCompactLandscape
                   ? mobileLayout.isMicroPlayedCards
-                    ? plays.length <= 6
+                    ? useSingleRowLandscapePlays
                       ? 'table-played-card-expanded-landscape table-played-card-expanded-landscape-single'
                       : 'table-played-card-expanded-landscape'
                     : 'table-played-card-compact-landscape'
@@ -2238,10 +2314,15 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                     </div>
                     <span
                       data-testid={`played-card-owner-${play.card.id}`}
+                      style={
+                        singleRowCardDims
+                          ? { maxWidth: `${Math.max(40, singleRowCardDims.widthPx + 4)}px` }
+                          : undefined
+                      }
                       className={`${
                         mobileLayout.isExpandedTable
                           ? mobileLayout.isCompactLandscape
-                            ? 'max-w-[52px] px-0.5 py-[1px] text-[8px] leading-[9.5px]'
+                            ? 'max-w-[52px] px-0.5 py-[0.5px] text-[7.5px] leading-[9px]'
                             : mobileLayout.isMobile
                               ? 'max-w-[60px] px-1 py-[1px] text-[8.5px] leading-[10px]'
                               : mobileLayout.isCompactDesktop
@@ -2271,7 +2352,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 );
               };
 
-              if (mobileLayout.playedCardsWrap && plays.length > 6) {
+              if (mobileLayout.playedCardsWrap && plays.length > 6 && !useSingleRowLandscapePlays) {
                 const splitIdx = Math.ceil(plays.length / 2);
                 const row1 = plays.slice(0, splitIdx);
                 const row2 = plays.slice(splitIdx);
@@ -2279,11 +2360,12 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 return (
                   <div
                     data-testid="played-cards-arena"
+                    data-played-layout="two-row"
                     data-played-row1={row1.length}
                     data-played-row2={row2.length}
                     className={`relative z-10 flex-1 min-h-0 w-full flex flex-col items-center justify-center px-0.5 ${
                       mobileLayout.isCompactLandscape
-                        ? 'gap-0.5 pt-0.5 pb-0'
+                        ? 'gap-0.5 pt-1 pb-0'
                         : mobileLayout.isTightExpandedPortrait
                           ? 'gap-1 pt-2 pb-0'
                           : mobileLayout.isMobile
@@ -2322,23 +2404,25 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
               return (
                 <div
                   data-testid="played-cards-arena"
+                  data-played-layout={plays.length > 0 ? 'single-row' : 'empty'}
+                  style={singleRowArenaStyle}
                   className={
                     mobileLayout.playedCardsWrap
-                      ? `relative z-10 flex-1 w-full flex items-center justify-center flex-nowrap px-0.5 ${
+                      ? `relative z-10 flex-1 min-h-0 w-full flex ${
                           mobileLayout.isCompactLandscape
-                            ? 'gap-1 pt-2 pb-0'
+                            ? `${singleRowCardDims ? '' : 'gap-1 '}items-start justify-center pt-0.5 pb-0`
                             : mobileLayout.isMobile
-                              ? 'gap-1 pt-2.5 pb-0.5'
-                              : 'gap-1.5 sm:gap-2 pt-2.5 pb-0.5'
-                        }`
-                      : `relative z-10 flex-1 w-full max-w-4xl flex items-center justify-center ${
+                              ? 'items-center justify-center gap-1 pt-2.5 pb-0.5'
+                              : 'items-center justify-center gap-1.5 sm:gap-2 pt-2.5 pb-0.5'
+                        } flex-nowrap px-0.5`
+                      : `relative z-10 flex-1 min-h-0 w-full max-w-4xl flex items-center justify-center ${
                           mobileLayout.playedCardSize === 'xs'
                             ? 'gap-1.5 sm:gap-3'
                             : 'gap-2 sm:gap-4'
                         } flex-nowrap sm:flex-wrap px-1 ${
                           mobileLayout.isCompactLandscape
                             ? plays.length > 0
-                              ? 'pt-2.5 pb-0'
+                              ? 'pt-2 pb-0'
                               : 'py-0.5'
                             : useCompactSize
                               ? 'py-0.5'

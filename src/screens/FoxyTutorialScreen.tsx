@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Gamepad2,
   Home,
+  Pause,
   Play,
   RotateCcw,
   SkipForward,
@@ -56,6 +57,8 @@ import {
 } from '../lib/foxyTutorial';
 import {
   createFoxyVoiceController,
+  isFoxyClipBundled,
+  type FoxyPlaybackState,
   type FoxyVoiceController,
 } from '../lib/foxyVoice';
 
@@ -134,6 +137,7 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
   const [shakenCardId, setShakenCardId] = useState<string | null>(null);
   const [reactionKey, setReactionKey] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [playbackState, setPlaybackState] = useState<FoxyPlaybackState>('idle');
 
   const voiceRef = useRef<FoxyVoiceController | null>(null);
   const shakeTimerRef = useRef<number | null>(null);
@@ -181,10 +185,23 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
   useEffect(() => {
     const controller = createFoxyVoiceController({
       onSpeakingChange: setIsSpeaking,
+      onPlaybackStateChange: setPlaybackState,
     });
     voiceRef.current = controller;
 
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        controller.pause();
+      }
+    };
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
     return () => {
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       if (shakeTimerRef.current !== null) {
         window.clearTimeout(shakeTimerRef.current);
       }
@@ -318,6 +335,17 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
 
   const handleToggleSubtitles = () => {
     updatePrefs({ ...prefs, subtitlesEnabled: !prefs.subtitlesEnabled });
+  };
+
+  const handleTogglePlayPause = () => {
+    if (prefs.muted || stage === 'stage3') return;
+    if (playbackState === 'playing' || playbackState === 'loading') {
+      voiceRef.current?.pause();
+    } else if (playbackState === 'paused') {
+      void voiceRef.current?.resume();
+    } else if (activeClipRef.current) {
+      void playVoiceClip(activeClipRef.current, { forceRetry: true });
+    }
   };
 
   const handleExitToHome = useCallback(() => {
@@ -1679,6 +1707,42 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
               </button>
             </div>
 
+            {stage !== 'stage3' && !prefs.muted && (
+              <button
+                type="button"
+                onClick={handleTogglePlayPause}
+                data-testid="tutorial-play-pause-toggle"
+                aria-label={
+                  playbackState === 'playing' || playbackState === 'loading'
+                    ? 'Pause narration'
+                    : playbackState === 'paused'
+                      ? 'Resume narration'
+                      : 'Play narration'
+                }
+                title={
+                  playbackState === 'playing' || playbackState === 'loading'
+                    ? lang === 'te' ? 'పాజ్' : 'Pause'
+                    : playbackState === 'paused'
+                      ? lang === 'te' ? 'కొనసాగించు' : 'Resume'
+                      : lang === 'te' ? 'ప్లే' : 'Play'
+                }
+                className="min-h-[38px] px-2.5 rounded-xl skeuo-btn-silver text-xs font-bold text-[#282119] dark:text-[#E2E8F0] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
+              >
+                {playbackState === 'playing' || playbackState === 'loading' ? (
+                  <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">
+                  {playbackState === 'playing' || playbackState === 'loading'
+                    ? lang === 'te' ? 'పాజ్' : 'Pause'
+                    : playbackState === 'paused'
+                      ? lang === 'te' ? 'కొనసాగించు' : 'Resume'
+                      : lang === 'te' ? 'ప్లే' : 'Play'}
+                </span>
+              </button>
+            )}
+
             {stage !== 'select' && stage !== 'stage3' && (
               <button
                 type="button"
@@ -1769,6 +1833,51 @@ export const FoxyTutorialScreen: React.FC<FoxyTutorialScreenProps> = ({
             />
           </div>
         )}
+
+        {/* Honest Narration Availability / Autoplay Status */}
+        {!prefs.muted &&
+          (() => {
+            const currentIntroClipId =
+              stage === 'select'
+                ? 'selection_intro'
+                : stage === 'stage1'
+                  ? STAGE_1_LESSONS[stepIndex]?.introClipId ?? ''
+                  : stage === 'stage2'
+                    ? STAGE_2_LESSONS[stepIndex]?.introClipId ?? ''
+                    : activeClipRef.current;
+            const isTeluguVoicePending =
+              lang === 'te' &&
+              (stage === 'stage3' ||
+                (currentIntroClipId !== '' && !isFoxyClipBundled(currentIntroClipId, 'te')));
+
+            if (isTeluguVoicePending) {
+              return (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="tutorial-voice-status"
+                  className="px-3 py-1 rounded-xl bg-[#FFF6DF] dark:bg-[#2A2013] border border-[#DDB862]/80 dark:border-[#926B22] text-[11px] font-semibold text-[#593B07] dark:text-[#FDE68A] text-center"
+                >
+                  తెలుగు వాయిస్ రికార్డింగ్ ఇంకా అందుబాటులో లేదు · సబ్‌టైటిల్స్ ఆన్‌లో ఉన్నాయి
+                </div>
+              );
+            }
+            if (playbackState === 'blocked') {
+              return (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="tutorial-voice-status"
+                  className="px-3 py-1 rounded-xl bg-[#EDF8F1] dark:bg-[#132C21] border border-[#8EC8A3] dark:border-[#2C885B] text-[11px] font-semibold text-[#154A2C] dark:text-[#86EFAC] text-center"
+                >
+                  {lang === 'te'
+                    ? 'వాయిస్ ప్రారంభించడానికి ఎక్కడైనా ట్యాప్ చేయండి'
+                    : 'Tap anywhere or Play to start voice narration'}
+                </div>
+              );
+            }
+            return null;
+          })()}
       </header>
 
       {/* Main Content Area */}

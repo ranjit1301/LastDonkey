@@ -152,7 +152,7 @@ export const ArchedGoldRibbon: React.FC = () => (
           <stop offset="0%" stopColor="#5E3C09" />
           <stop offset="100%" stopColor="#3B2304" />
         </linearGradient>
-        <path id="archedRibbonTextPath" d="M 52 54 Q 190 29 328 54" />
+        <path id="archedRibbonTextPath" d="M 52 48 Q 190 23 328 48" />
       </defs>
 
       {/* Left V-notched swallowtail */}
