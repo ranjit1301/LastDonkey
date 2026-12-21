@@ -805,8 +805,8 @@ describe('Final UI Fixes & Regression Checks (Items 1–7)', () => {
     const createSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/screens/CreateGameScreen.tsx'), 'utf8');
     const handTraySrc = fs.readFileSync(path.join(ROOT_DIR, 'src/components/PlayerHandTray.tsx'), 'utf8');
 
-    assert.ok(tableSrc.includes('max-h-[300px]'));
-    assert.ok(tableSrc.includes('justify-evenly'));
+    assert.ok(tableSrc.includes('max-h-[460px]'));
+    assert.ok(tableSrc.includes('justify-between relative z-10'));
     assert.ok(tableSrc.includes('data-testid={`played-card-owner-${play.card.id}`}'));
     assert.ok(tableSrc.includes('line-clamp-2 break-words text-center'));
     assert.ok(tableSrc.includes('handTrayRef.current?.jumpToSuit(suit)'));

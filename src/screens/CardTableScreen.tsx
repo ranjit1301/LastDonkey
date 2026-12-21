@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUp,
@@ -43,7 +43,7 @@ import {
 import { MediumAssistBar } from '../components/MediumAssistBar';
 import { PlayerHandTray, type PlayerHandTrayHandle } from '../components/PlayerHandTray';
 import { PlayingCard } from '../components/PlayingCard';
-import { AnalogCountdownTimer } from '../components/SkeuoUI';
+import { LiveAnalogCountdownTimer } from '../components/SkeuoUI';
 import { TrickOutcomeNotification } from '../components/TrickOutcomeNotification';
 import { playCountdownRedTickSound } from '../lib/audio';
 import {
@@ -107,7 +107,6 @@ import { deriveTableTurnState } from '../lib/tableTurnState';
 import {
   buildTurnKey,
   EMPTY_LOCAL_TURN_TIMER,
-  getRemainingSeconds,
   isTimerExpired,
   syncLocalTurnTimer,
   type LocalTurnTimerState,
@@ -249,7 +248,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   const firedTimeoutTurnKeyRef = useRef<string | null>(null);
   const handTrayRef = useRef<PlayerHandTrayHandle | null>(null);
   const [selectedJumpSuit, setSelectedJumpSuit] = useState<keyof typeof SUIT_SYMBOLS | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [pendingPlayCardId, setPendingPlayCardId] = useState<string | null>(null);
+  const pendingPlayTimerRef = useRef<number | null>(null);
 
   // Track OS prefers-reduced-motion live so animations automatically disable when requested
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
@@ -661,14 +661,6 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [confirmLeave, confirmFinishPractice]);
 
-  // Server deadline ticker for online rooms (authoritative on server)
-  useEffect(() => {
-    if (!isOnline || !onlineRoom?.turnDeadlineAt) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [isOnline, onlineRoom?.turnDeadlineAt]);
-
   // Deadline-based local turn timer (preserves exact remaining time across Rules/Settings overlays)
   const localTurnKey = !isOnline ? buildTurnKey(gameState) : null;
   const localTimerEligible = !isOnline && turnState.canActNow;
@@ -679,7 +671,6 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       return;
     }
     const now = Date.now();
-    setNowMs(now);
     setLocalTimerState((prev) =>
       syncLocalTurnTimer(prev, {
         turnKey: localTurnKey,
@@ -705,14 +696,14 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     firedTimeoutTurnKeyRef.current = null;
   }, [localTimerState.turnKey]);
 
+  // Single deadline setTimeout instead of polling setNowMs 4x/sec (cuts full-table re-renders to 0/sec)
   useEffect(() => {
     if (isOnline || !localTimerState.deadlineAt || !localTimerState.turnKey || !localTimerState.playerId) {
       return;
     }
 
-    const checkTick = () => {
+    const fireIfExpired = () => {
       const now = Date.now();
-      setNowMs(now);
       if (
         isTimerExpired(localTimerState.deadlineAt, now) &&
         firedTimeoutTurnKeyRef.current !== localTimerState.turnKey
@@ -722,9 +713,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
       }
     };
 
-    checkTick();
-    const id = window.setInterval(checkTick, 250);
-    return () => window.clearInterval(id);
+    const remainingMs = Math.max(0, localTimerState.deadlineAt - Date.now());
+    if (remainingMs === 0) {
+      fireIfExpired();
+      return;
+    }
+    const id = window.setTimeout(fireIfExpired, remainingMs + 10);
+    return () => window.clearTimeout(id);
   }, [
     isOnline,
     localTimerState.deadlineAt,
@@ -733,14 +728,12 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     onLocalMissedTurn,
   ]);
 
-  const displaySecondsLeft: number | null = useMemo(() => {
-    if (isOnline) {
-      if (!onlineRoom?.turnDeadlineAt || gameState.phase !== 'playing') return null;
-      return getRemainingSeconds(onlineRoom.turnDeadlineAt, nowMs);
-    }
-    if (!localTimerState.deadlineAt || gameState.phase !== 'playing') return null;
-    return getRemainingSeconds(localTimerState.deadlineAt, nowMs);
-  }, [isOnline, onlineRoom?.turnDeadlineAt, gameState.phase, nowMs, localTimerState.deadlineAt]);
+  const activeTimerDeadlineForDisplay: number | null =
+    gameState.phase !== 'playing'
+      ? null
+      : isOnline
+        ? onlineRoom?.turnDeadlineAt ?? null
+        : localTimerState.deadlineAt;
 
   const sortedHand = useMemo(
     () => sortHand(perspectivePlayer.hand, settings.sortOrder),
@@ -763,37 +756,108 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
     [difficulty, gameState, perspectivePlayer.id]
   );
 
-  const handleCardTap = (card: Card) => {
-    if (!turnState.canActNow) return;
-    if (!turnState.legalCardIds.has(card.id)) {
-      if (gameState.isFirstTurnOfGame) {
-        setRuleNotice('Play the Ace of Spades (A♠) to start the game.');
-      } else if (gameState.currentTrick.ledSuit) {
-        setRuleNotice(
-          `You must follow ${SUIT_NAMES[gameState.currentTrick.ledSuit]} (${SUIT_SYMBOLS[gameState.currentTrick.ledSuit]}).`
-        );
-      }
-      return;
+  // Clear in-flight play guard whenever card leaves hand, turn changes, or socket disconnects
+  const clearPendingPlay = useCallback(() => {
+    if (pendingPlayTimerRef.current !== null) {
+      window.clearTimeout(pendingPlayTimerRef.current);
+      pendingPlayTimerRef.current = null;
     }
-    setRuleNotice(null);
-    if (settings.playTapMode === 'single-tap') {
-      onPlayCard(perspectivePlayer.id, card.id);
-      return;
-    }
-    if (turnState.validSelectedCard?.id === card.id) {
-      onPlayCard(perspectivePlayer.id, card.id);
-      setSelectedCardId(null);
-    } else {
-      setSelectedCardId(card.id);
-    }
-  };
+    setPendingPlayCardId(null);
+  }, []);
 
-  const handleConfirmPlay = () => {
-    if (!turnState.canPlaySelectedCard || !turnState.validSelectedCard) return;
+  useEffect(() => {
+    if (!pendingPlayCardId) return;
+    const stillInHand = sortedHand.some((c) => c.id === pendingPlayCardId);
+    if (
+      !stillInHand ||
+      !turnState.canActNow ||
+      gameState.phase !== 'playing' ||
+      (isOnline && connectionInfo.status !== 'connected')
+    ) {
+      clearPendingPlay();
+    }
+  }, [
+    pendingPlayCardId,
+    sortedHand,
+    turnState.canActNow,
+    gameState.phase,
+    isOnline,
+    connectionInfo.status,
+    clearPendingPlay,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingPlayTimerRef.current !== null) {
+        window.clearTimeout(pendingPlayTimerRef.current);
+      }
+    };
+  }, []);
+
+  const submitPlayCard = useCallback(
+    (cardId: string) => {
+      if (pendingPlayCardId !== null) return;
+      if (isOnline) {
+        setPendingPlayCardId(cardId);
+        if (pendingPlayTimerRef.current !== null) {
+          window.clearTimeout(pendingPlayTimerRef.current);
+        }
+        // Gracefully recover if server rejects or drops a response without closing socket
+        pendingPlayTimerRef.current = window.setTimeout(() => {
+          pendingPlayTimerRef.current = null;
+          setPendingPlayCardId(null);
+        }, 4000);
+      }
+      onPlayCard(perspectivePlayer.id, cardId);
+    },
+    [pendingPlayCardId, isOnline, onPlayCard, perspectivePlayer.id]
+  );
+
+  const handleCardTap = useCallback(
+    (card: Card) => {
+      if (!turnState.canActNow || pendingPlayCardId !== null) return;
+      if (!turnState.legalCardIds.has(card.id)) {
+        if (gameState.isFirstTurnOfGame) {
+          setRuleNotice('Play the Ace of Spades (A♠) to start the game.');
+        } else if (gameState.currentTrick.ledSuit) {
+          setRuleNotice(
+            `You must follow ${SUIT_NAMES[gameState.currentTrick.ledSuit]} (${SUIT_SYMBOLS[gameState.currentTrick.ledSuit]}).`
+          );
+        }
+        return;
+      }
+      setRuleNotice(null);
+      if (settings.playTapMode === 'single-tap') {
+        submitPlayCard(card.id);
+        return;
+      }
+      if (turnState.validSelectedCard?.id === card.id) {
+        submitPlayCard(card.id);
+        setSelectedCardId(null);
+      } else {
+        setSelectedCardId(card.id);
+      }
+    },
+    [
+      turnState.canActNow,
+      turnState.legalCardIds,
+      turnState.validSelectedCard?.id,
+      pendingPlayCardId,
+      gameState.isFirstTurnOfGame,
+      gameState.currentTrick.ledSuit,
+      settings.playTapMode,
+      submitPlayCard,
+    ]
+  );
+
+  const handleConfirmPlay = useCallback(() => {
+    if (!turnState.canPlaySelectedCard || !turnState.validSelectedCard || pendingPlayCardId !== null) {
+      return;
+    }
     setRuleNotice(null);
-    onPlayCard(perspectivePlayer.id, turnState.validSelectedCard.id);
+    submitPlayCard(turnState.validSelectedCard.id);
     setSelectedCardId(null);
-  };
+  }, [turnState.canPlaySelectedCard, turnState.validSelectedCard, pendingPlayCardId, submitPlayCard]);
 
   const ledSuit = gameState.currentTrick.ledSuit;
 
@@ -1604,8 +1668,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                 const seatDirectionClass = useTwoRowCompactSeat
                   ? mobileLayout.isExpandedTable
                     ? mobileLayout.isCompactLandscape
-                      ? 'flex-col items-stretch text-left gap-[1px] px-0.5 py-[1px]'
-                      : 'flex-col items-stretch text-left gap-[1px] px-0.5 py-[1.5px]'
+                      ? 'flex-col items-stretch text-left gap-[1px] px-1 pt-[1.5px] pb-[2px]'
+                      : 'flex-col items-stretch text-left gap-[1.5px] px-1 pt-[2px] pb-[3px]'
                     : 'flex-col items-stretch text-left gap-[1px] px-1.5 py-[2px]'
                   : isHorizontalOnMobile
                     ? mobileLayout.isCompactLandscape
@@ -1839,8 +1903,8 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           className={`table-seat-player-name w-full ${
                             mobileLayout.isExpandedTable
                               ? mobileLayout.isCompactLandscape
-                                ? 'font-sans text-[9.5px] leading-[10.5px] tracking-[-0.02em] truncate'
-                                : 'font-sans text-[10px] sm:text-[11.5px] leading-[11px] sm:leading-[13px] tracking-[-0.015em] line-clamp-2 break-words min-h-[22px] sm:min-h-[26px]'
+                                ? 'font-sans text-[9.5px] leading-[11px] tracking-[-0.02em] truncate pb-[1px]'
+                                : 'font-sans text-[9.5px] sm:text-[11.5px] leading-[11.5px] sm:leading-[13px] tracking-[-0.015em] line-clamp-2 break-words min-h-[23px] sm:min-h-[26px] pb-[1px]'
                               : 'font-display text-[10px] leading-[12px] truncate'
                           } font-bold text-[#231D17] dark:text-[#F4F7FC]`}
                           title={opp.name}
@@ -1856,13 +1920,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           <div
                             className={`table-seat-player-name ${
                               mobileLayout.isExpandedTable
-                                ? 'font-sans text-[11px] sm:text-[12px] tracking-[-0.015em]'
+                                ? 'font-sans text-[11px] sm:text-[12px] tracking-[-0.015em] truncate'
                                 : mobileLayout.isCompactLandscape
-                                  ? 'font-display text-[10.5px]'
+                                  ? 'font-display text-[10.5px] truncate'
                                   : mobileLayout.isDenseMobileOpponents
-                                    ? 'font-display text-[10px] sm:text-[13px]'
-                                    : 'font-display text-[11px] sm:text-[13px]'
-                            } font-bold text-[#231D17] dark:text-[#F4F7FC] truncate leading-tight`}
+                                    ? 'font-display text-[9.5px] sm:text-[13px] leading-[11px] sm:leading-tight line-clamp-2 break-words'
+                                    : 'font-display text-[11px] sm:text-[13px] truncate'
+                            } font-bold text-[#231D17] dark:text-[#F4F7FC] leading-tight`}
                             title={opp.name}
                           >
                             {opp.name}
@@ -1946,20 +2010,20 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
             className={`${
               mobileLayout.isCompactLandscape
                 ? isExpandedTable
-                  ? 'flex-1 min-h-0 max-h-[192px] overflow-hidden rounded-[16px] gap-0.5 px-2 py-0.5'
-                  : 'flex-1 min-h-0 max-h-[205px] overflow-x-clip rounded-[16px] gap-1 px-2 py-1'
+                  ? 'flex-1 min-h-0 max-h-[205px] overflow-hidden rounded-[16px] gap-0.5 px-2 py-0.5'
+                  : 'flex-1 min-h-0 max-h-[214px] overflow-x-clip rounded-[16px] gap-1 px-2 py-1'
                 : mobileLayout.isTightExpandedPortrait
-                  ? 'flex-1 min-h-[112px] max-h-[280px] overflow-hidden rounded-[18px] gap-1 px-2 py-1.5'
+                  ? 'flex-1 min-h-[120px] max-h-[380px] overflow-hidden rounded-[18px] gap-1 px-2 py-1.5'
                   : mobileLayout.isCompactPortrait || effectiveChatTyping || viewport.keyboardOpen
                     ? `${
                         effectiveChatTyping || viewport.keyboardOpen
                           ? 'flex-1 min-h-fit overflow-x-clip'
-                          : 'flex-1 min-h-[132px] max-h-[300px] overflow-hidden'
-                      } rounded-[20px] gap-1.5 px-2.5 py-1.5`
+                          : 'flex-1 min-h-[140px] max-h-[460px] overflow-hidden'
+                      } rounded-[20px] gap-1.5 px-2.5 py-2`
                     : mobileLayout.isExpandedTable
-                      ? 'flex-1 min-h-fit max-h-[370px] overflow-hidden rounded-[22px] sm:rounded-[24px] gap-1.5 px-2.5 sm:px-5 py-2 sm:py-2.5'
-                      : 'flex-1 min-h-[156px] max-h-[320px] sm:min-h-[200px] sm:max-h-[410px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3.5'
-            } w-full max-w-5xl mx-auto skeuo-table-well flex flex-col items-center justify-evenly relative z-10`}
+                      ? 'flex-1 min-h-fit max-h-[460px] overflow-hidden rounded-[22px] sm:rounded-[24px] gap-1.5 px-2.5 sm:px-5 py-2 sm:py-2.5'
+                      : 'flex-1 min-h-[176px] max-h-[480px] sm:min-h-[220px] sm:max-h-[480px] overflow-hidden rounded-[22px] sm:rounded-[28px] gap-1.5 sm:gap-2.5 px-2.5 sm:px-6 py-2 sm:py-3'
+            } w-full max-w-5xl mx-auto skeuo-table-well flex flex-col items-center justify-between relative z-10`}
           >
             {/* Clipped decorative border/filigree wrapper so center felt never slices Zone 3 banners or CUT badges */}
             <div
@@ -2112,7 +2176,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
                 const playedCardClassName = mobileLayout.isCompactLandscape
                   ? mobileLayout.isMicroPlayedCards
-                    ? 'table-played-card-expanded-landscape'
+                    ? plays.length <= 6
+                      ? 'table-played-card-expanded-landscape table-played-card-expanded-landscape-single'
+                      : 'table-played-card-expanded-landscape'
                     : 'table-played-card-compact-landscape'
                   : mobileLayout.isMicroPlayedCards
                     ? 'table-played-card-expanded-portrait'
@@ -2379,9 +2445,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                           Missed {perspectivePlayer.consecutiveMissedTurns}/3
                         </span>
                       )}
-                      {displaySecondsLeft !== null && (
-                        <AnalogCountdownTimer
-                          secondsLeft={displaySecondsLeft}
+                      {activeTimerDeadlineForDisplay !== null && (
+                        <LiveAnalogCountdownTimer
+                          deadlineAt={activeTimerDeadlineForDisplay}
                           totalSeconds={effectiveTurnTotalSeconds}
                           size={
                             mobileLayout.isCompactLandscape
@@ -2455,9 +2521,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                         </span>
                       )}
                     </div>
-                    {displaySecondsLeft !== null && activeTurnPlayer?.type === 'human' && (
-                      <AnalogCountdownTimer
-                        secondsLeft={displaySecondsLeft}
+                    {activeTimerDeadlineForDisplay !== null && activeTurnPlayer?.type === 'human' && (
+                      <LiveAnalogCountdownTimer
+                        deadlineAt={activeTimerDeadlineForDisplay}
                         totalSeconds={effectiveTurnTotalSeconds}
                         size={
                           mobileLayout.isCompactLandscape
@@ -2908,8 +2974,9 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
                         <button
                           type="button"
-                          disabled={!turnState.canPlaySelectedCard}
+                          disabled={!turnState.canPlaySelectedCard || pendingPlayCardId !== null}
                           onClick={handleConfirmPlay}
+                          data-pending-play={pendingPlayCardId !== null ? 'true' : 'false'}
                           className={`${
                             mobileLayout.isCompactLandscape
                               ? 'min-h-[25px] min-w-[100px] px-2.5 py-0 text-[11px] gap-1'
@@ -2921,11 +2988,13 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                     ? 'min-h-[38px] min-w-[144px] px-4 py-1 text-sm gap-1.5'
                                     : 'min-h-[42px] sm:min-h-[44px] min-w-[102px] min-[412px]:min-w-[126px] sm:min-w-[176px] px-2.5 min-[412px]:px-3.5 sm:px-5 py-1.5 text-xs min-[412px]:text-sm sm:text-base gap-1 sm:gap-2'
                           } rounded-full font-display font-bold flex items-center justify-center transition-all shrink-0 whitespace-nowrap ${
-                            turnState.canPlaySelectedCard
-                              ? 'skeuo-btn-emerald midnight-action-orange ring-2 ring-[#22A358]/55 dark:ring-[#FB923C]/55 cursor-pointer'
-                              : turnState.canActNow
-                                ? 'skeuo-btn-ivory border-[#248F54] text-[#145B35] dark:border-[#F97316]/65 dark:text-[#FDBA74] cursor-not-allowed'
-                                : 'skeuo-recessed text-[#8A7D6D] dark:text-[#8E9BB2] cursor-not-allowed'
+                            pendingPlayCardId !== null
+                              ? 'skeuo-recessed text-[#5A4D3F] dark:text-[#CBD5E1] cursor-wait opacity-85'
+                              : turnState.canPlaySelectedCard
+                                ? 'skeuo-btn-emerald midnight-action-orange ring-2 ring-[#22A358]/55 dark:ring-[#FB923C]/55 cursor-pointer'
+                                : turnState.canActNow
+                                  ? 'skeuo-btn-ivory border-[#248F54] text-[#145B35] dark:border-[#F97316]/65 dark:text-[#FDBA74] cursor-not-allowed'
+                                  : 'skeuo-recessed text-[#8A7D6D] dark:text-[#8E9BB2] cursor-not-allowed'
                           }`}
                         >
                           <span
@@ -2936,25 +3005,29 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                   ? 'w-5 h-5'
                                   : 'w-6 h-6'
                             } rounded-full flex items-center justify-center shrink-0 ${
-                              turnState.canPlaySelectedCard
-                                ? 'bg-white/20 text-white'
-                                : turnState.canActNow
-                                  ? 'bg-[#E5F4EB] text-[#145B35] dark:bg-[#F97316]/18 dark:text-[#FB923C]'
-                                  : 'bg-[#DDD3C1] text-[#8A7D6D] dark:bg-[#232B3A] dark:text-[#8E9BB2]'
+                              pendingPlayCardId !== null
+                                ? 'bg-[#D4C7B2]/60 text-[#5A4D3F] dark:bg-[#2E384C] dark:text-[#CBD5E1]'
+                                : turnState.canPlaySelectedCard
+                                  ? 'bg-white/20 text-white'
+                                  : turnState.canActNow
+                                    ? 'bg-[#E5F4EB] text-[#145B35] dark:bg-[#F97316]/18 dark:text-[#FB923C]'
+                                    : 'bg-[#DDD3C1] text-[#8A7D6D] dark:bg-[#232B3A] dark:text-[#8E9BB2]'
                             }`}
                           >
                             <ArrowUp className={useCompactSize ? 'w-3 h-3 sm:w-3.5 sm:h-3.5' : 'w-4 h-4'} aria-hidden="true" />
                           </span>
-                          {turnState.validSelectedCard
-                            ? `Play ${formatCard(turnState.validSelectedCard)}`
-                            : turnState.canActNow
-                              ? (
-                                <>
-                                  <span>Select</span>
-                                  <span className="hidden min-[412px]:inline">&nbsp;a Card</span>
-                                </>
-                              )
-                              : 'Play'}
+                          {pendingPlayCardId !== null
+                            ? 'Sending...'
+                            : turnState.validSelectedCard
+                              ? `Play ${formatCard(turnState.validSelectedCard)}`
+                              : turnState.canActNow
+                                ? (
+                                  <>
+                                    <span>Select</span>
+                                    <span className="hidden min-[412px]:inline">&nbsp;a Card</span>
+                                  </>
+                                )
+                                : 'Play'}
                         </button>
                       </div>
                     </div>

@@ -65,10 +65,10 @@ describe('Validation fixes regression suite', () => {
       css.indexOf('.table-played-card-expanded-landscape {'),
       css.indexOf('.table-played-card-expanded-landscape {') + 180
     );
-    assert.ok(landscapeCardRule.includes('height: 30px;'));
+    assert.ok(landscapeCardRule.includes('height: 46px;'));
 
     const cardTable = readRepoFile('src/screens/CardTableScreen.tsx');
-    assert.ok(cardTable.includes('max-h-[192px] overflow-hidden rounded-[16px] gap-0.5 px-2 py-0.5'));
+    assert.ok(cardTable.includes('max-h-[205px] overflow-hidden rounded-[16px] gap-0.5 px-2 py-0.5'));
     assert.ok(cardTable.includes('compact={useCompactSize || mobileLayout.isCompactLandscape}'));
   });
 

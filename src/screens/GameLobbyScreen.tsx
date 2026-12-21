@@ -743,14 +743,12 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                 const canTransfer =
                   isHumanHost && !isYou && seat.type === 'human' && seat.connected;
                 const canRemove = isHumanHost && !isYou;
-                const canEditSelfAvatar =
-                  isYou && onlineRoom.status === 'waiting' && Boolean(onOnlineUpdateAvatar);
                 const canEditBotCharacter =
                   isHumanHost &&
                   onlineRoom.status === 'waiting' &&
                   seat.type === 'bot' &&
                   Boolean(onOnlineUpdateBotCharacter);
-                const canEditSeatCharacter = canEditSelfAvatar || canEditBotCharacter;
+                const canEditSeatCharacter = canEditBotCharacter;
                 const isEditingThisSeat = editingAvatarSeatKey === seat.playerId;
                 const toggleOnlineSeatPicker = () =>
                   setEditingAvatarSeatKey((prev) =>
@@ -859,19 +857,6 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       )}
                     </div>
 
-                    {canEditSelfAvatar && (
-                      <button
-                        type="button"
-                        data-testid="lobby-change-avatar"
-                        disabled={isOnlineDisconnected}
-                        onClick={toggleOnlineSeatPicker}
-                        aria-expanded={isEditingThisSeat}
-                        className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer disabled:opacity-50"
-                      >
-                        {isEditingThisSeat ? 'Close' : 'Change Avatar'}
-                      </button>
-                    )}
-
                     {canEditBotCharacter && (
                       <button
                         type="button"
@@ -933,42 +918,69 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      data-testid={`lobby-seat-avatar-${index}`}
-                      onClick={toggleSeatPicker}
-                      aria-label={
-                        player.type === 'bot'
-                          ? `Select bot character for ${player.name}`
-                          : `Change avatar for ${player.name}`
-                      }
-                      aria-expanded={isEditingThisSeat}
-                      title={
-                        player.type === 'bot'
-                          ? `Click to replace bot character (${player.name})`
-                          : `Click to change avatar (${player.name})`
-                      }
-                      className="group relative rounded-full cursor-pointer transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B42] dark:focus-visible:ring-[#4ADE80]"
-                    >
-                      <PlayerAvatar
-                        name={player.name}
-                        type={player.type}
-                        avatarColor={player.avatarColor ?? AVATAR_COLORS[index % AVATAR_COLORS.length]}
-                        avatarId={player.avatarId ?? player.botAvatarId}
-                        botAvatarId={player.botAvatarId}
-                        playerId={player.id}
-                        size="lg"
-                      />
-                    </button>
+                    {isHost ? (
+                      <div
+                        data-testid="lobby-seat-avatar-0"
+                        className="relative rounded-full"
+                        title={`${player.name} (from your Profile)`}
+                      >
+                        <PlayerAvatar
+                          name={player.name}
+                          type={player.type}
+                          avatarColor={player.avatarColor ?? AVATAR_COLORS[index % AVATAR_COLORS.length]}
+                          avatarId={player.avatarId ?? player.botAvatarId}
+                          botAvatarId={player.botAvatarId}
+                          playerId={player.id}
+                          size="lg"
+                        />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`lobby-seat-avatar-${index}`}
+                        onClick={toggleSeatPicker}
+                        aria-label={
+                          player.type === 'bot'
+                            ? `Select bot character for ${player.name}`
+                            : `Change avatar for ${player.name}`
+                        }
+                        aria-expanded={isEditingThisSeat}
+                        title={
+                          player.type === 'bot'
+                            ? `Click to replace bot character (${player.name})`
+                            : `Click to change avatar (${player.name})`
+                        }
+                        className="group relative rounded-full cursor-pointer transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B42] dark:focus-visible:ring-[#4ADE80]"
+                      >
+                        <PlayerAvatar
+                          name={player.name}
+                          type={player.type}
+                          avatarColor={player.avatarColor ?? AVATAR_COLORS[index % AVATAR_COLORS.length]}
+                          avatarId={player.avatarId ?? player.botAvatarId}
+                          botAvatarId={player.botAvatarId}
+                          playerId={player.id}
+                          size="lg"
+                        />
+                      </button>
+                    )}
 
-                    <input
-                      type="text"
-                      maxLength={18}
-                      value={player.name}
-                      onChange={(e) => updateLocalPlayer(index, { name: e.target.value })}
-                      aria-label={`Seat ${index + 1} name`}
-                      className="mt-3 w-full text-center bg-transparent font-display font-bold text-sm sm:text-base text-[#231D17] dark:text-[#F4F7FC] border-b border-transparent focus:border-[#1E6B42] dark:focus:border-[#4ADE80] focus:outline-none truncate"
-                    />
+                    {isHost ? (
+                      <div
+                        aria-label="Your profile name"
+                        className="mt-3 w-full text-center font-display font-bold text-sm sm:text-base text-[#231D17] dark:text-[#F4F7FC] truncate"
+                      >
+                        {player.name}
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        maxLength={18}
+                        value={player.name}
+                        onChange={(e) => updateLocalPlayer(index, { name: e.target.value })}
+                        aria-label={`Seat ${index + 1} name`}
+                        className="mt-3 w-full text-center bg-transparent font-display font-bold text-sm sm:text-base text-[#231D17] dark:text-[#F4F7FC] border-b border-transparent focus:border-[#1E6B42] dark:focus:border-[#4ADE80] focus:outline-none truncate"
+                      />
+                    )}
 
                     {isHost ? (
                       <span
@@ -1003,20 +1015,22 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      data-testid={`lobby-change-avatar-${index}`}
-                      data-seat-type={player.type}
-                      onClick={toggleSeatPicker}
-                      aria-expanded={isEditingThisSeat}
-                      className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer"
-                    >
-                      {isEditingThisSeat
-                        ? 'Close'
-                        : player.type === 'bot'
-                          ? 'Change Bot'
-                          : 'Change Avatar'}
-                    </button>
+                    {!isHost && (
+                      <button
+                        type="button"
+                        data-testid={`lobby-change-avatar-${index}`}
+                        data-seat-type={player.type}
+                        onClick={toggleSeatPicker}
+                        aria-expanded={isEditingThisSeat}
+                        className="mt-2.5 min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#231D17] dark:text-[#E6ECF7] cursor-pointer"
+                      >
+                        {isEditingThisSeat
+                          ? 'Close'
+                          : player.type === 'bot'
+                            ? 'Change Bot'
+                            : 'Change Avatar'}
+                      </button>
+                    )}
                   </SkeuoPanel>
                 );
               })}

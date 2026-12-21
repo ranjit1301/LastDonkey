@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { Mic } from 'lucide-react';
 import { motion } from 'motion/react';
 import sheet1Url from '../assets/images/avatars_sheet_1_1795809716360.jpg';
 import sheet2Url from '../assets/images/avatars_sheet_2_1795809718411.jpg';
@@ -1590,7 +1591,7 @@ export interface PlayerAvatarProps {
  * for failed-trick penalty levels/streaks, personalised 4-frame Sigh of Relief animations,
  * and playful Rang Vapas cutter taunts, while preserving fixed avatar dimensions and clean framing.
  */
-export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
+export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
   name,
   type,
   avatarColor,
@@ -1921,13 +1922,16 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         )}
       </div>
 
-      {/* Live Voice Speaking Pulse Badge */}
+      {/* Live Voice Speaking Pulse Badge (distinct mic badge, never confused with turn ring) */}
       {isSpeaking && (
         <span
-          aria-label="Speaking"
+          aria-label="Speaking in voice chat"
+          title="Speaking in voice chat"
           data-testid="voice-speaking-badge"
-          className="pointer-events-none absolute -top-1 -left-1 z-30 w-3.5 h-3.5 rounded-full bg-[#22C55E] border border-white shadow-[0_0_10px_rgba(34,197,94,0.85)] animate-pulse"
-        />
+          className="pointer-events-none absolute -top-1.5 -left-1.5 z-30 w-4 h-4 rounded-full bg-[#16A34A] text-white border border-white flex items-center justify-center shadow-[0_0_10px_rgba(34,197,94,0.85)] animate-pulse"
+        >
+          <Mic className="w-2.5 h-2.5 stroke-[2.75]" aria-hidden="true" />
+        </span>
       )}
 
       {/* Happy Sparkle Accent */}
@@ -2012,4 +2016,5 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
       )}
     </div>
   );
-};
+});
+PlayerAvatar.displayName = 'PlayerAvatar';

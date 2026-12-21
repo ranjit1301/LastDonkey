@@ -12,6 +12,7 @@ interface PlayingCardProps {
   waitingMuted?: boolean;
   highlighted?: boolean;
   onClick?: () => void;
+  onSelectCard?: (card: Card) => void;
   className?: string;
   compactLandscape?: boolean;
   compactPortrait?: boolean;
@@ -64,7 +65,7 @@ const SIZE_CLASSES: Record<
   },
 };
 
-export const PlayingCard: React.FC<PlayingCardProps> = ({
+export const PlayingCard: React.FC<PlayingCardProps> = React.memo(({
   card,
   size = 'md',
   playable = false,
@@ -73,6 +74,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   waitingMuted = false,
   highlighted = false,
   onClick,
+  onSelectCard,
   className = '',
   compactLandscape = false,
   compactPortrait = false,
@@ -84,8 +86,9 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   const isAceOfSpades = card.suit === 'spades' && card.rank === 14;
   const isCourt = card.rank >= 11 && card.rank <= 13;
   const tightVerticalMotion = compactLandscape || compactPortrait;
+  const isInteractive = Boolean(onClick || onSelectCard);
 
-  const interactiveClasses = onClick
+  const interactiveClasses = isInteractive
     ? playable
       ? `cursor-pointer ${
           tightVerticalMotion ? 'hover:-translate-y-1.5' : 'hover:-translate-y-2.5'
@@ -100,7 +103,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       : 'card-ivory';
 
   const borderClass =
-    onClick && playable && !selected
+    isInteractive && playable && !selected
       ? 'border-[#D4AE52]'
       : dimmed
         ? 'border-[#CEC3AE]'
@@ -112,7 +115,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       : '-translate-y-3.5 sm:-translate-y-4 ring-[2.5px] ring-[#D9B154] shadow-[0_14px_26px_-6px_rgba(182,138,44,0.52)]'
     : highlighted
       ? 'ring-2 ring-[#F0CB6B] shadow-[0_0_24px_rgba(240,203,107,0.35)]'
-      : onClick && playable
+      : isInteractive && playable
         ? 'shadow-[0_6px_14px_-4px_rgba(182,138,44,0.32),0_2px_4px_-1px_rgba(0,0,0,0.2)]'
         : '';
 
@@ -133,18 +136,28 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
         ? 'text-[#C81E1E]'
         : 'text-[#141A21]';
 
-  const Tag = onClick ? 'button' : 'div';
+  const Tag = isInteractive ? 'button' : 'div';
+  const handlePress = isInteractive
+    ? () => {
+        if (onSelectCard) {
+          onSelectCard(card);
+        } else {
+          onClick?.();
+        }
+      }
+    : undefined;
 
   return (
     <Tag
-      type={onClick ? 'button' : undefined}
-      onClick={onClick}
-      disabled={onClick ? !playable : undefined}
-      aria-disabled={onClick && !playable ? true : undefined}
-      aria-label={`${rankLabel} of ${SUIT_NAMES[card.suit]}${selected ? ', selected' : ''}${playable ? ', playable' : onClick ? ', not playable' : ''}`}
-      aria-pressed={onClick ? selected : undefined}
+      type={isInteractive ? 'button' : undefined}
+      onClick={handlePress}
+      disabled={isInteractive ? !playable : undefined}
+      aria-disabled={isInteractive && !playable ? true : undefined}
+      aria-label={`${rankLabel} of ${SUIT_NAMES[card.suit]}${selected ? ', selected' : ''}${playable ? ', playable' : isInteractive ? ', not playable' : ''}`}
+      aria-pressed={isInteractive ? selected : undefined}
       className={[
-        'relative overflow-hidden select-none border flex flex-col justify-between transition-[transform,opacity,filter,box-shadow,border-color] duration-150 ease-out will-change-transform',
+        'relative overflow-hidden select-none border flex flex-col justify-between transition-[transform,opacity,filter,box-shadow,border-color] duration-150 ease-out',
+        selected ? 'will-change-transform' : '',
         surfaceClass,
         borderClass,
         cfg.wrapper,
@@ -210,7 +223,8 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       </div>
     </Tag>
   );
-};
+});
+PlayingCard.displayName = 'PlayingCard';
 
 interface CardBackProps {
   size?: 'xs' | 'sm' | 'md';

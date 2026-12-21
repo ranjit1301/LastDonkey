@@ -3552,17 +3552,17 @@ html.ld-boot-emerald body {
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape {
-  width: 36px;
-  height: 42px;
-  border-radius: 6px;
-  padding: 0.14rem 0.18rem;
+  width: 44px;
+  height: 58px;
+  border-radius: 7px;
+  padding: 0.16rem 0.2rem;
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-hand-card-compact-landscape {
-  width: 44px;
-  height: 48px;
-  border-radius: 6px;
-  padding: 0.16rem 0.22rem;
+  width: 48px;
+  height: 60px;
+  border-radius: 7px;
+  padding: 0.18rem 0.24rem;
 }
 
 [data-testid="card-table-viewport"][data-compact-landscape="true"] .table-played-card-compact-landscape > div.relative > span:first-child,
@@ -3675,10 +3675,17 @@ html.ld-boot-emerald body {
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape {
-  width: 32px;
-  height: 30px;
-  border-radius: 5px;
-  padding: 0.06rem 0.1rem;
+  width: 40px;
+  height: 46px;
+  border-radius: 6px;
+  padding: 0.1rem 0.14rem;
+}
+
+[data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape-single {
+  width: 46px;
+  height: 60px;
+  border-radius: 7px;
+  padding: 0.14rem 0.18rem;
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div:first-child {
@@ -3686,24 +3693,24 @@ html.ld-boot-emerald body {
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div.relative > span:first-child {
-  font-size: 0.54rem;
+  font-size: 0.65rem;
   line-height: 1;
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div.relative > span:last-child {
-  font-size: 0.46rem;
+  font-size: 0.56rem;
   line-height: 1;
   margin-top: 0;
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-played-card-expanded-landscape > div.pointer-events-none {
-  transform: scale(0.54);
+  transform: scale(0.68);
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"][data-compact-landscape="true"] .table-hand-card-compact-landscape {
-  width: 42px;
-  height: 42px;
-  padding: 0.12rem 0.18rem;
+  width: 46px;
+  height: 54px;
+  padding: 0.14rem 0.2rem;
 }
 
 [data-testid="card-table-viewport"][data-expanded-table="true"] .table-played-card-expanded-desktop {

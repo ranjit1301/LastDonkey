@@ -54,15 +54,15 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
       }`}
     >
       <div
-        className={`inline-flex flex-wrap items-center justify-center ${
-          compact ? 'gap-1 px-1.5 py-0.5 rounded-lg' : 'gap-1 sm:gap-1.5 px-2 py-0.5 rounded-xl'
-        } skeuo-panel`}
+        className={`inline-flex ${
+          compact ? 'flex-nowrap gap-[3px] px-1 py-[2px] rounded-lg max-w-full overflow-x-auto' : 'flex-wrap gap-1 sm:gap-1.5 px-2 py-0.5 rounded-xl'
+        } items-center justify-center skeuo-panel`}
       >
         <div
           data-testid="medium-total-counts"
-          className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-md skeuo-recessed ${
-            compact ? 'text-[9.5px]' : 'text-[10.5px]'
-          } font-bold tabular-nums shrink-0`}
+          className={`inline-flex items-center gap-[2px] sm:gap-1 ${
+            compact ? 'px-1 py-[1px] text-[8.5px] min-[390px]:text-[9px]' : 'px-1.5 py-[1px] text-[10.5px]'
+          } rounded-md skeuo-recessed font-bold tabular-nums shrink-0 whitespace-nowrap`}
           title={`Total remaining in play: ${totalRemaining}, permanently discarded: ${totalDiscarded}`}
         >
           <span
@@ -82,7 +82,7 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
           </span>
         </div>
 
-        <div className="inline-flex flex-wrap items-center justify-center gap-1">
+        <div className={`inline-flex ${compact ? 'flex-nowrap gap-[2.5px]' : 'flex-wrap gap-1'} items-center justify-center`}>
           {TRACKER_SUIT_ORDER.map((suit) => {
             const red = isRedSuit(suit);
             const remaining = remainingCounts[suit];
@@ -93,9 +93,11 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
                 data-testid={`medium-suit-count-${suit}`}
                 aria-label={`${SUIT_NAMES[suit]}: ${remaining} remaining, ${discarded} discarded`}
                 title={`${SUIT_NAMES[suit]}: ${remaining} remaining · ${discarded} discarded`}
-                className={`inline-flex items-center gap-[2px] px-1.5 py-[1px] rounded-md skeuo-recessed ${
-                  compact ? 'text-[9.5px]' : 'text-[10.5px]'
-                } font-bold tabular-nums whitespace-nowrap ${remaining === 0 ? 'opacity-60' : ''}`}
+                className={`inline-flex items-center ${
+                  compact
+                    ? 'gap-[1px] px-1 py-[1px] text-[8.5px] min-[390px]:text-[9px]'
+                    : 'gap-[2px] px-1.5 py-[1px] text-[10.5px]'
+                } rounded-md skeuo-recessed font-bold tabular-nums whitespace-nowrap shrink-0 ${remaining === 0 ? 'opacity-60' : ''}`}
               >
                 <span
                   aria-hidden="true"
@@ -109,17 +111,17 @@ export const MediumAssistBar: React.FC<MediumAssistBarProps> = ({
                 </span>
                 <span className="font-mono text-[#17613D] dark:text-[#4ADE80]">
                   {remaining}
-                  <span className="text-[8.5px] font-semibold opacity-85 ml-[1px]">in</span>
+                  <span className={`${compact ? 'hidden min-[440px]:inline' : 'inline'} text-[8.5px] font-semibold opacity-85 ml-[1px]`}>in</span>
                 </span>
-                <span aria-hidden="true" className="text-[#9E8E7B] dark:text-[#5B6982] text-[8.5px]">
-                  ·
+                <span aria-hidden="true" className="text-[#9E8E7B] dark:text-[#5B6982] text-[8px]">
+                  {compact ? '/' : '·'}
                 </span>
                 <span
                   data-testid={`medium-suit-discarded-${suit}`}
                   className="font-mono font-semibold text-[#645748] dark:text-[#9AA8BE]"
                 >
                   {discarded}
-                  <span className="text-[8.5px] font-semibold opacity-85 ml-[1px]">out</span>
+                  <span className={`${compact ? 'hidden min-[440px]:inline' : 'inline'} text-[8.5px] font-semibold opacity-85 ml-[1px]`}>out</span>
                 </span>
               </div>
             );

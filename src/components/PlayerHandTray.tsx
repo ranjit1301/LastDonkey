@@ -62,7 +62,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayProps>(({
+export const PlayerHandTray = React.memo(forwardRef<PlayerHandTrayHandle, PlayerHandTrayProps>(({
   sortedHand,
   ledSuit,
   canActNow,
@@ -85,13 +85,15 @@ export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayPro
   const cardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const lastAutoScrolledKeyRef = useRef<string | null>(null);
 
-  // Touch drag guard: prevents accidental card taps while swiping on Android Chrome / iOS Safari
-  const touchStateRef = useRef<{ active: boolean; startX: number; startY: number }>({
+  // Touch drag guard: prevents accidental card taps while genuinely swiping on mobile
+  const touchStateRef = useRef<{ active: boolean; startX: number; startY: number; moved: boolean }>({
     active: false,
     startX: 0,
     startY: 0,
+    moved: false,
   });
   const suppressClickUntilRef = useRef<number>(0);
+  const scrollRafRef = useRef<number | null>(null);
 
   const [scrollMetrics, setScrollMetrics] = useState<ScrollMetrics>({
     canScrollLeft: false,
@@ -157,10 +159,15 @@ export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayPro
     syncScrollMetrics();
 
     const onScroll = () => {
-      if (touchStateRef.current.active) {
+      if (touchStateRef.current.active && touchStateRef.current.moved) {
         suppressClickUntilRef.current = Date.now() + 200;
       }
-      syncScrollMetrics();
+      if (scrollRafRef.current === null) {
+        scrollRafRef.current = window.requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          syncScrollMetrics();
+        });
+      }
     };
 
     el.addEventListener('scroll', onScroll, { passive: true });
@@ -176,6 +183,10 @@ export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayPro
     return () => {
       el.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', syncScrollMetrics);
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
       ro?.disconnect();
     };
   }, [syncScrollMetrics, sortedHand.length, layoutSpec.tier]);
@@ -311,10 +322,12 @@ export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayPro
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
     const touch = e.touches[0];
     if (!touch) return;
+    suppressClickUntilRef.current = 0;
     touchStateRef.current = {
       active: true,
       startX: touch.clientX,
       startY: touch.clientY,
+      moved: false,
     };
   }, []);
 
@@ -323,13 +336,15 @@ export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayPro
     if (!touch || !touchStateRef.current.active) return;
     const dx = touch.clientX - touchStateRef.current.startX;
     const dy = touch.clientY - touchStateRef.current.startY;
-    if (Math.hypot(dx, dy) > 10) {
-      suppressClickUntilRef.current = Date.now() + 260;
+    if (Math.hypot(dx, dy) > 12) {
+      touchStateRef.current.moved = true;
+      suppressClickUntilRef.current = Date.now() + 220;
     }
   }, []);
 
   const handleTouchEnd = useCallback(() => {
     touchStateRef.current.active = false;
+    touchStateRef.current.moved = false;
   }, []);
 
   const handleCardClickSafe = useCallback(
@@ -478,7 +493,7 @@ export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayPro
                       dimmed={cardState.isVisuallyDisabled}
                       waitingMuted={cardState.isWaitingMuted}
                       highlighted={false}
-                      onClick={() => handleCardClickSafe(card)}
+                      onSelectCard={handleCardClickSafe}
                       compactLandscape={compactLandscape}
                       compactPortrait={compactPortrait}
                       className={
@@ -516,6 +531,6 @@ export const PlayerHandTray = forwardRef<PlayerHandTrayHandle, PlayerHandTrayPro
       </div>
     </div>
   );
-});
+}));
 
 PlayerHandTray.displayName = 'PlayerHandTray';

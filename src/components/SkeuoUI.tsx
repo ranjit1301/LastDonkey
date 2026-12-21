@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 
 /**
@@ -250,6 +250,55 @@ export const AnalogCountdownTimer: React.FC<AnalogCountdownTimerProps> = ({
     </div>
   );
 };
+
+interface LiveAnalogCountdownTimerProps {
+  deadlineAt: number | null;
+  totalSeconds?: number;
+  size?: '2xs' | 'xs' | 'sm' | 'md';
+  className?: string;
+  testId?: string;
+}
+
+/**
+ * Self-ticking wrapper around AnalogCountdownTimer that re-renders ONLY itself
+ * when the displayed integer second changes — eliminating 4Hz full-table re-renders.
+ */
+export const LiveAnalogCountdownTimer: React.FC<LiveAnalogCountdownTimerProps> = React.memo(({
+  deadlineAt,
+  totalSeconds = 20,
+  size = 'sm',
+  className = '',
+  testId = 'analog-countdown-timer',
+}) => {
+  const computeLeft = (target: number | null) =>
+    target === null ? null : Math.max(0, Math.ceil((target - Date.now()) / 1000));
+
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(() => computeLeft(deadlineAt));
+
+  useEffect(() => {
+    const initial = computeLeft(deadlineAt);
+    setSecondsLeft(initial);
+    if (deadlineAt === null) return;
+
+    const id = window.setInterval(() => {
+      const next = computeLeft(deadlineAt);
+      setSecondsLeft((prev) => (prev === next ? prev : next));
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [deadlineAt]);
+
+  if (secondsLeft === null) return null;
+  return (
+    <AnalogCountdownTimer
+      secondsLeft={secondsLeft}
+      totalSeconds={totalSeconds}
+      size={size}
+      className={className}
+      testId={testId}
+    />
+  );
+});
+LiveAnalogCountdownTimer.displayName = 'LiveAnalogCountdownTimer';
 
 interface TactileProgressBarProps {
   value: number;

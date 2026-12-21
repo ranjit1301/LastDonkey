@@ -340,7 +340,7 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
 
     // Center felt must never slice Zone 3 turn banner/timer vertically in compact landscape
     assert.ok(tableSrc.includes('min-h-fit overflow-x-clip'));
-    assert.ok(tableSrc.includes('<AnalogCountdownTimer'));
+    assert.ok(tableSrc.includes('<LiveAnalogCountdownTimer'));
     assert.ok(tableSrc.includes("? '2xs'"));
     assert.ok(tableSrc.includes('data-seat-layout={'));
     assert.ok(tableSrc.includes("'two-row-full-name'"));
@@ -359,8 +359,8 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
     assert.ok(chatSrc.includes('onWheel={handleQuickRepliesWheel}'));
     assert.ok(cssSrc.includes('.chat-quick-scrollbar'));
     assert.ok(cssSrc.includes('.table-opp-avatar-compact-landscape'));
-    assert.ok(cssSrc.includes('width: 44px;'));
-    assert.ok(cssSrc.includes('height: 48px;'));
+    assert.ok(cssSrc.includes('width: 48px;'));
+    assert.ok(cssSrc.includes('height: 60px;'));
   });
 
   it('provides gameplay-first chat UX: collapsed default with unread badge, 3.5s seat bubbles, zero-keyboard quick replies/emojis, minimal typing mode, autofill off, and auto-dismiss', () => {
