@@ -45,6 +45,7 @@ import {
   parseInviteRouteParams,
   resolvePublicOrigin,
 } from './src/server/inviteMetadata.ts';
+import { resolveAndroidUpdatePolicy } from './src/server/appUpdatePolicy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -237,6 +238,24 @@ async function startServer() {
   });
   app.get('/api/health', (req, res) => {
     void handleHealth(req, res);
+  });
+
+  // Server-controlled Android release policy for backward-compatible update notifications
+  // and Google Play In-App Updates (disabled by default until the signed AAB is live on Play).
+  const allowUpdatePolicy = createIpRateLimiter({ windowMs: 60_000, maxRequests: 60 });
+  app.get('/api/app-update/policy', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!allowUpdatePolicy(req)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Too many update policy requests. Please wait a moment.',
+      });
+      return;
+    }
+    res.status(200).json({
+      ok: true,
+      android: resolveAndroidUpdatePolicy(process.env),
+    });
   });
 
   // Android App Links (Digital Asset Links) verification for com.lastdonkey.game

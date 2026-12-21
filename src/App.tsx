@@ -105,7 +105,24 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { GlobalThemeBackdrop } from './components/HomeLobbyArt';
 import { StartupSplashScreen } from './components/StartupSplashScreen';
 import { ThemeSelectorModal } from './components/ThemeSelectorModal';
+import { AppUpdateModal } from './components/AppUpdateModal';
 import { WelcomeScreen } from './screens/WelcomeScreen';
+import { resolveAppVersionInfo, type ResolvedAppVersionInfo } from './lib/appVersion';
+import {
+  evaluateAndroidUpdate,
+  fetchAppUpdatePolicy,
+  isNativePlayUpdateBridgeSupported,
+  isSafeToShowUpdatePrompt,
+  markUpdateDismissed,
+  openOfficialPlayStoreListing,
+  readUpdateDismissRecord,
+  triggerNativeFlexibleUpdateInstall,
+  triggerNativePlayUpdateCheck,
+  type NativePlayUpdateEvent,
+  type NativeUpdateEventStatus,
+  type UpdateDismissRecord,
+} from './lib/appUpdate';
+import type { AndroidUpdatePolicy } from './server/appUpdatePolicy';
 import {
   PUBLIC_DELETE_ACCOUNT_PATH,
   PUBLIC_PRIVACY_POLICY_PATH,
@@ -377,6 +394,14 @@ export default function App() {
   const [emojiCooldownUntilMs, setEmojiCooldownUntilMs] = useState<number>(0);
   const [voiceRoster, setVoiceRoster] = useState<VoiceParticipantState[]>([]);
   const [voiceSnapshot, setVoiceSnapshot] = useState<VoiceClientSnapshot | null>(null);
+  const [nativeVersionInfo, setNativeVersionInfo] = useState<ResolvedAppVersionInfo | null>(null);
+  const [androidUpdatePolicy, setAndroidUpdatePolicy] = useState<AndroidUpdatePolicy | null>(null);
+  const [nativeUpdateStatus, setNativeUpdateStatus] = useState<NativeUpdateEventStatus | null>(null);
+  const [updateDismissRecord, setUpdateDismissRecord] = useState<UpdateDismissRecord>(() =>
+    readUpdateDismissRecord()
+  );
+  const [updateCheckTick, setUpdateCheckTick] = useState<number>(0);
+  const nativeUpdateAttemptedKeyRef = useRef<string | null>(null);
 
   // Real-time online room chat state (strictly scoped to online rooms; never enabled offline)
   const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
@@ -1322,6 +1347,138 @@ export default function App() {
     };
   }, [publicLegalRoute, updateSettings]);
 
+  // Listen for native Google Play In-App Update events and app resume notifications on Android.
+  useEffect(() => {
+    if (publicLegalRoute !== null) return;
+    const onNativeUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<NativePlayUpdateEvent>).detail;
+      if (detail && typeof detail.status === 'string') {
+        setNativeUpdateStatus(detail.status);
+      }
+    };
+    const onAppResume = () => {
+      setUpdateCheckTick((prev) => prev + 1);
+    };
+    window.addEventListener('lastdonkey:native-update', onNativeUpdate);
+    window.addEventListener('lastdonkey:app-resume', onAppResume);
+    return () => {
+      window.removeEventListener('lastdonkey:native-update', onNativeUpdate);
+      window.removeEventListener('lastdonkey:app-resume', onAppResume);
+    };
+  }, [publicLegalRoute]);
+
+  const isVoiceSessionActive = Boolean(
+    voiceSnapshot && (voiceSnapshot.joined || voiceSnapshot.joining)
+  );
+
+  const updateSafetyContext = useMemo(
+    () => ({
+      isHomeScreen: screen === 'welcome',
+      showStartupSplash,
+      isRestoringSession: Boolean(restoringRoomCode),
+      hasActiveOnlineRoom: Boolean(onlineRoom),
+      hasActiveLocalGame: Boolean(localGame),
+      hasIncomingInvite: Boolean(incomingInvite),
+      hasRejoinableRoom: Boolean(rejoinableRoom),
+      isVoiceActive: isVoiceSessionActive,
+    }),
+    [
+      screen,
+      showStartupSplash,
+      restoringRoomCode,
+      onlineRoom,
+      localGame,
+      incomingInvite,
+      rejoinableRoom,
+      isVoiceSessionActive,
+    ]
+  );
+
+  // Check native Android version & server-controlled release policy ONLY when safely on Home.
+  // Never runs for normal desktop/mobile web browsers and never blocks offline startup.
+  useEffect(() => {
+    if (publicLegalRoute !== null) return;
+    if (!isSafeToShowUpdatePrompt(updateSafetyContext)) return;
+    const isAndroidNative =
+      isCapacitorAndroidRuntime() || isNativePlayUpdateBridgeSupported();
+    if (!isAndroidNative) return;
+
+    let cancelled = false;
+    void (async () => {
+      const [versionInfo, policy] = await Promise.all([
+        resolveAppVersionInfo(),
+        fetchAppUpdatePolicy(),
+      ]);
+      if (cancelled) return;
+      setNativeVersionInfo(versionInfo);
+      if (policy) {
+        setAndroidUpdatePolicy(policy);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [publicLegalRoute, screen, showStartupSplash, updateCheckTick, updateSafetyContext]);
+
+  const nativePlaySupported = isNativePlayUpdateBridgeSupported();
+  const updateEvaluation = useMemo(
+    () =>
+      evaluateAndroidUpdate({
+        isAndroidNative:
+          nativeVersionInfo?.platform === 'android' || isNativePlayUpdateBridgeSupported(),
+        installedVersionName: nativeVersionInfo?.androidVersionName ?? null,
+        installedVersionCodeRaw: nativeVersionInfo?.androidVersionCode ?? null,
+        policy: androidUpdatePolicy,
+        safety: updateSafetyContext,
+        dismissedRecord: updateDismissRecord,
+        nativePlaySupported,
+        nativeStatus: nativeUpdateStatus,
+      }),
+    [
+      nativeVersionInfo,
+      androidUpdatePolicy,
+      updateSafetyContext,
+      updateDismissRecord,
+      nativePlaySupported,
+      nativeUpdateStatus,
+    ]
+  );
+
+  // Prefer the official Google Play In-App Updates flow on v1.6+ APKs before any web popup.
+  useEffect(() => {
+    if (!updateEvaluation.shouldAttemptNativePlayFlow || !androidUpdatePolicy) return;
+    const attemptKey = `${androidUpdatePolicy.latestVersionCode}:${androidUpdatePolicy.minSupportedVersionCode}:${updateCheckTick}`;
+    if (nativeUpdateAttemptedKeyRef.current === attemptKey) return;
+    nativeUpdateAttemptedKeyRef.current = attemptKey;
+    const started = triggerNativePlayUpdateCheck({
+      allowImmediate: updateEvaluation.isCriticalImmediate,
+      minSupportedVersionCode: androidUpdatePolicy.minSupportedVersionCode,
+      latestVersionCode: androidUpdatePolicy.latestVersionCode,
+    });
+    if (!started) {
+      setNativeUpdateStatus('unsupported');
+    }
+  }, [updateEvaluation, androidUpdatePolicy, updateCheckTick]);
+
+  const handleUpdateModalPrimary = useCallback(() => {
+    if (updateEvaluation.mode === 'native-downloaded') {
+      const invoked = triggerNativeFlexibleUpdateInstall();
+      if (!invoked) {
+        openOfficialPlayStoreListing(updateEvaluation.playStoreUrl);
+      }
+      return;
+    }
+    openOfficialPlayStoreListing(updateEvaluation.playStoreUrl);
+  }, [updateEvaluation]);
+
+  const handleUpdateModalLater = useCallback(() => {
+    if (updateEvaluation.availableVersionCode !== null) {
+      const next = markUpdateDismissed(updateEvaluation.availableVersionCode);
+      setUpdateDismissRecord(next);
+    }
+  }, [updateEvaluation]);
+
   const syncProfileIdentity = useCallback((updates: { nickname?: string; avatarId?: string }) => {
     if (!updates.nickname && !updates.avatarId) return;
     void updateMyProfile(updates).then((res) => {
@@ -2021,6 +2178,20 @@ export default function App() {
         onSelectTheme={handleSelectTheme}
         onClose={() => setThemeModalOpen(false)}
       />
+
+      {updateEvaluation.shouldShowModal &&
+        updateEvaluation.mode !== 'none' &&
+        updateEvaluation.installedVersionLabel &&
+        updateEvaluation.availableVersionLabel && (
+          <AppUpdateModal
+            mode={updateEvaluation.mode}
+            installedVersionLabel={updateEvaluation.installedVersionLabel}
+            availableVersionLabel={updateEvaluation.availableVersionLabel}
+            releaseNotes={updateEvaluation.releaseNotes}
+            onUpdateNow={handleUpdateModalPrimary}
+            onLater={handleUpdateModalLater}
+          />
+        )}
 
       {toasts.length > 0 && (
         <div
