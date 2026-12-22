@@ -966,40 +966,45 @@ public class MainActivity extends BridgeActivity {
                                 credential instanceof CustomCredential &&
                                 GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())
                             ) {
+                                final String idToken;
                                 try {
                                     final GoogleIdTokenCredential googleCredential =
                                         GoogleIdTokenCredential.createFrom(credential.getData());
-                                    final String idToken = googleCredential.getIdToken();
-                                    if (idToken == null || idToken.trim().isEmpty()) {
-                                        emitNativeGoogleAuthEvent(
-                                            safeRequestId,
-                                            false,
-                                            null,
-                                            false,
-                                            "INVALID_CREDENTIAL",
-                                            "Google did not return a valid sign-in token. Please try again."
-                                        );
-                                        return;
-                                    }
-                                    // Never log idToken or nonce. Emit only to trusted origin.
+                                    idToken = googleCredential.getIdToken();
+                                } catch (Exception ex) {
+                                    final boolean isParseError = ex instanceof GoogleIdTokenParsingException;
                                     emitNativeGoogleAuthEvent(
                                         safeRequestId,
-                                        true,
-                                        idToken,
                                         false,
                                         null,
-                                        null
+                                        false,
+                                        isParseError ? "INVALID_CREDENTIAL" : "GOOGLE_SIGN_IN_FAILED",
+                                        isParseError
+                                            ? "Received an invalid Google sign-in response. Please try again."
+                                            : "Google sign-in could not be completed. Please try again."
                                     );
-                                } catch (GoogleIdTokenParsingException ignored) {
+                                    return;
+                                }
+                                if (idToken == null || idToken.trim().isEmpty()) {
                                     emitNativeGoogleAuthEvent(
                                         safeRequestId,
                                         false,
                                         null,
                                         false,
                                         "INVALID_CREDENTIAL",
-                                        "Received an invalid Google sign-in response. Please try again."
+                                        "Google did not return a valid sign-in token. Please try again."
                                     );
+                                    return;
                                 }
+                                // Never log idToken or nonce. Emit only to trusted origin.
+                                emitNativeGoogleAuthEvent(
+                                    safeRequestId,
+                                    true,
+                                    idToken,
+                                    false,
+                                    null,
+                                    null
+                                );
                             } else {
                                 emitNativeGoogleAuthEvent(
                                     safeRequestId,

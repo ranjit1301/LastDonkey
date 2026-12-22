@@ -373,6 +373,9 @@ describe('Native Android Credential Manager — Google ID token verification & b
     assert.ok(mainActivity.includes('GetCredentialCancellationException'));
     assert.ok(mainActivity.includes('NoCredentialException'));
     assert.ok(mainActivity.includes('ContextCompat.getMainExecutor(MainActivity.this)'));
+    assert.ok(!mainActivity.includes('catch (GoogleIdTokenParsingException'));
+    assert.ok(mainActivity.includes('catch (Exception ex)'));
+    assert.ok(mainActivity.includes('instanceof GoogleIdTokenParsingException'));
     assert.ok(!/[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com/i.test(mainActivity));
 
     assert.ok(profileClient.includes('/api/auth/google/native/config?purpose='));
