@@ -349,13 +349,13 @@ describe('Final UI Fixes & Regression Checks (Items 1–7)', () => {
     assert.ok(tableSrc.includes('onLeaveVoice={onLeaveVoice}'));
   });
 
-  it('Item 6: preserves Android v1.6 (versionCode 7) and production safety', () => {
+  it('Item 6: preserves Android v1.7 (versionCode 8) and production safety', () => {
     const gradleSrc = fs.readFileSync(
       path.join(ROOT_DIR, 'android/app/build.gradle'),
       'utf8'
     );
-    assert.ok(gradleSrc.includes('versionCode 7'));
-    assert.ok(gradleSrc.includes('versionName "1.6"'));
+    assert.ok(gradleSrc.includes('versionCode 8'));
+    assert.ok(gradleSrc.includes('versionName "1.7"'));
   });
 
   it('Item 7: enhances Easy tracker with all 4 suits, 13 ranks, discarded/remaining counts & 0/1/2 double-deck copies, limits Medium to suit/total counts, hides global tracking in Hard, and keeps local hand suit counts across all modes', () => {

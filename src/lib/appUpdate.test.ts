@@ -38,8 +38,8 @@ const SAFE_HOME: UpdateSafetyContext = {
 function makePolicy(overrides: Partial<AndroidUpdatePolicy> = {}): AndroidUpdatePolicy {
   return {
     enabled: true,
-    latestVersionName: '1.6',
-    latestVersionCode: 7,
+    latestVersionName: '1.7',
+    latestVersionCode: 8,
     minSupportedVersionCode: 0,
     releaseNotes: '',
     playStoreUrl: PLAY_STORE_LISTING_URL,
@@ -52,8 +52,8 @@ describe('Android App Update Policy & Notification System', () => {
   it('defaults server policy to notifications disabled and forced/immediate updates off', () => {
     const policy = resolveAndroidUpdatePolicy({});
     assert.equal(policy.enabled, false);
-    assert.equal(policy.latestVersionName, '1.6');
-    assert.equal(policy.latestVersionCode, 7);
+    assert.equal(policy.latestVersionName, '1.7');
+    assert.equal(policy.latestVersionCode, 8);
     assert.equal(policy.minSupportedVersionCode, 0);
     assert.equal(policy.updateMode, 'none');
     assert.equal(policy.playStoreUrl, LAST_DONKEY_PLAY_STORE_URL);
@@ -63,25 +63,25 @@ describe('Android App Update Policy & Notification System', () => {
   it('parses and clamps server policy env vars safely against invalid values', () => {
     const flex = resolveAndroidUpdatePolicy({
       ANDROID_UPDATE_NOTIFICATIONS_ENABLED: 'true',
-      ANDROID_LATEST_VERSION_NAME: ' 1.7 ',
-      ANDROID_LATEST_VERSION_CODE: '8',
+      ANDROID_LATEST_VERSION_NAME: ' 1.8 ',
+      ANDROID_LATEST_VERSION_CODE: '9',
       ANDROID_MIN_SUPPORTED_VERSION_CODE: '0',
       ANDROID_UPDATE_RELEASE_NOTES: '  Stability fixes\nfor 12P  ',
     });
     assert.equal(flex.enabled, true);
-    assert.equal(flex.latestVersionName, '1.7');
-    assert.equal(flex.latestVersionCode, 8);
+    assert.equal(flex.latestVersionName, '1.8');
+    assert.equal(flex.latestVersionCode, 9);
     assert.equal(flex.minSupportedVersionCode, 0);
     assert.equal(flex.updateMode, 'flexible');
     assert.equal(flex.releaseNotes, 'Stability fixes for 12P');
 
     const imm = resolveAndroidUpdatePolicy({
       ANDROID_UPDATE_NOTIFICATIONS_ENABLED: 'true',
-      ANDROID_LATEST_VERSION_NAME: '1.6',
-      ANDROID_LATEST_VERSION_CODE: '7',
-      ANDROID_MIN_SUPPORTED_VERSION_CODE: '99', // must clamp to latestVersionCode (7)
+      ANDROID_LATEST_VERSION_NAME: '1.7',
+      ANDROID_LATEST_VERSION_CODE: '8',
+      ANDROID_MIN_SUPPORTED_VERSION_CODE: '99', // must clamp to latestVersionCode (8)
     });
-    assert.equal(imm.minSupportedVersionCode, 7);
+    assert.equal(imm.minSupportedVersionCode, 8);
     assert.equal(imm.updateMode, 'immediate');
 
     const bad = resolveAndroidUpdatePolicy({
@@ -90,11 +90,11 @@ describe('Android App Update Policy & Notification System', () => {
       ANDROID_MIN_SUPPORTED_VERSION_CODE: 'abc',
     });
     assert.equal(bad.enabled, false);
-    assert.equal(bad.latestVersionCode, 7);
+    assert.equal(bad.latestVersionCode, 8);
     assert.equal(bad.minSupportedVersionCode, 0);
   });
 
-  it('shows web-based flexible notification for existing v1.5 (code 6) users without native Play bridge', () => {
+  it('shows web-based flexible notification for existing v1.5 (code 6) and v1.6 (code 7) users without native Play bridge', () => {
     const res = evaluateAndroidUpdate({
       isAndroidNative: true,
       installedVersionName: '1.5',
@@ -109,16 +109,30 @@ describe('Android App Update Policy & Notification System', () => {
     assert.equal(res.mode, 'web-flexible');
     assert.equal(res.reason, 'eligible');
     assert.equal(res.installedVersionLabel, 'v1.5 (Build 6)');
-    assert.equal(res.availableVersionLabel, 'v1.6 (Build 7)');
+    assert.equal(res.availableVersionLabel, 'v1.7 (Build 8)');
     assert.equal(res.playStoreUrl, PLAY_STORE_LISTING_URL);
     assert.equal(res.shouldAttemptNativePlayFlow, false);
+
+    const v16Res = evaluateAndroidUpdate({
+      isAndroidNative: true,
+      installedVersionName: '1.6',
+      installedVersionCodeRaw: '7',
+      policy: makePolicy(),
+      safety: SAFE_HOME,
+      dismissedRecord: {},
+      nativePlaySupported: false,
+      nativeStatus: null,
+    });
+    assert.equal(v16Res.shouldShowModal, true);
+    assert.equal(v16Res.installedVersionLabel, 'v1.6 (Build 7)');
+    assert.equal(v16Res.availableVersionLabel, 'v1.7 (Build 8)');
   });
 
-  it('does not notify v1.6 (code 7) users or newer installs', () => {
-    for (const code of ['7', 7, '8']) {
+  it('does not notify v1.7 (code 8) users or newer installs', () => {
+    for (const code of ['8', 8, '9']) {
       const res = evaluateAndroidUpdate({
         isAndroidNative: true,
-        installedVersionName: '1.6',
+        installedVersionName: '1.7',
         installedVersionCodeRaw: code,
         policy: makePolicy(),
         safety: SAFE_HOME,
@@ -220,18 +234,18 @@ describe('Android App Update Policy & Notification System', () => {
 
   it('applies 24-hour Later dismissal cooldown per available versionCode for flexible updates only', () => {
     const t0 = 1_700_000_000_000;
-    const record = markUpdateDismissed(7, t0, {});
-    assert.equal(isUpdateDismissedWithinCooldown(7, record, t0 + 1000), true);
+    const record = markUpdateDismissed(8, t0, {});
+    assert.equal(isUpdateDismissedWithinCooldown(8, record, t0 + 1000), true);
     assert.equal(
-      isUpdateDismissedWithinCooldown(7, record, t0 + UPDATE_DISMISS_COOLDOWN_MS - 1),
+      isUpdateDismissedWithinCooldown(8, record, t0 + UPDATE_DISMISS_COOLDOWN_MS - 1),
       true
     );
     assert.equal(
-      isUpdateDismissedWithinCooldown(7, record, t0 + UPDATE_DISMISS_COOLDOWN_MS),
+      isUpdateDismissedWithinCooldown(8, record, t0 + UPDATE_DISMISS_COOLDOWN_MS),
       false
     );
-    // A newer versionCode (8) is NOT muted by dismissing versionCode 7
-    assert.equal(isUpdateDismissedWithinCooldown(8, record, t0 + 1000), false);
+    // A newer versionCode (9) is NOT muted by dismissing versionCode 8
+    assert.equal(isUpdateDismissedWithinCooldown(9, record, t0 + 1000), false);
 
     const cooledDown = evaluateAndroidUpdate({
       isAndroidNative: true,
@@ -327,7 +341,7 @@ describe('Android App Update Policy & Notification System', () => {
       React.createElement(AppUpdateModal, {
         mode: 'web-flexible',
         installedVersionLabel: 'v1.5 (Build 6)',
-        availableVersionLabel: 'v1.6 (Build 7)',
+        availableVersionLabel: 'v1.7 (Build 8)',
         releaseNotes: '12-player gameplay and mobile layout improvements.',
         onUpdateNow: () => {},
         onLater: () => {},
@@ -335,7 +349,7 @@ describe('Android App Update Policy & Notification System', () => {
     );
     assert.ok(flexHtml.includes('Update Available'));
     assert.ok(flexHtml.includes('v1.5 (Build 6)'));
-    assert.ok(flexHtml.includes('v1.6 (Build 7)'));
+    assert.ok(flexHtml.includes('v1.7 (Build 8)'));
     assert.ok(flexHtml.includes('Update Now'));
     assert.ok(flexHtml.includes('Later'));
     assert.ok(flexHtml.includes('12-player gameplay and mobile layout improvements.'));
@@ -344,7 +358,7 @@ describe('Android App Update Policy & Notification System', () => {
       React.createElement(AppUpdateModal, {
         mode: 'web-immediate',
         installedVersionLabel: 'v1.5 (Build 6)',
-        availableVersionLabel: 'v1.6 (Build 7)',
+        availableVersionLabel: 'v1.7 (Build 8)',
         onUpdateNow: () => {},
         onLater: () => {},
       })
@@ -356,7 +370,7 @@ describe('Android App Update Policy & Notification System', () => {
       React.createElement(AppUpdateModal, {
         mode: 'native-downloaded',
         installedVersionLabel: 'v1.5 (Build 6)',
-        availableVersionLabel: 'v1.6 (Build 7)',
+        availableVersionLabel: 'v1.7 (Build 8)',
         onUpdateNow: () => {},
         onLater: () => {},
       })
@@ -369,8 +383,8 @@ describe('Android App Update Policy & Notification System', () => {
   it('wires official Play In-App Updates in Android Gradle & MainActivity without disturbing startup recovery', () => {
     const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
     assert.ok(gradle.includes('com.google.android.play:app-update:2.1.0'));
-    assert.ok(gradle.includes('versionCode 7'));
-    assert.ok(gradle.includes('versionName "1.6"'));
+    assert.ok(gradle.includes('versionCode 8'));
+    assert.ok(gradle.includes('versionName "1.7"'));
 
     const mainJava = fs.readFileSync(
       path.join(ROOT, 'android/app/src/main/java/com/lastdonkey/game/MainActivity.java'),

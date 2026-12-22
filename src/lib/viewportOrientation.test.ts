@@ -315,8 +315,8 @@ describe('Portrait & landscape orientation geometry + non-blocking docked chat l
     assert.ok(cssSrc.includes('[data-testid="room-chat-panel"][data-dock-mode="right"]'));
     assert.ok(cssSrc.includes('[data-testid="room-chat-panel"][data-dock-mode="bottom"]'));
 
-    assert.ok(gradleSrc.includes('versionCode 7'));
-    assert.ok(gradleSrc.includes('versionName "1.6"'));
+    assert.ok(gradleSrc.includes('versionCode 8'));
+    assert.ok(gradleSrc.includes('versionName "1.7"'));
   });
 
   it('prevents landscape felt/timer clipping, keeps hand lift within track padding, supports two-row full-name seats, and scrolls quick chat horizontally', () => {

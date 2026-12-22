@@ -7,9 +7,9 @@ export type ServerUpdateMode = 'none' | 'flexible' | 'immediate';
 export interface AndroidUpdatePolicy {
   /** Whether Android update notifications are enabled on the server (default: false). */
   enabled: boolean;
-  /** Latest Android release versionName published on Google Play (e.g. "1.6"). */
+  /** Latest Android release versionName published on Google Play (e.g. "1.7"). */
   latestVersionName: string;
-  /** Latest Android release versionCode published on Google Play (e.g. 7). */
+  /** Latest Android release versionCode published on Google Play (e.g. 8). */
   latestVersionCode: number;
   /**
    * Minimum supported Android versionCode. Defaults to 0 (no forced/immediate updates).
@@ -56,10 +56,10 @@ export function resolveAndroidUpdatePolicy(
   const enabled = env.ANDROID_UPDATE_NOTIFICATIONS_ENABLED?.trim().toLowerCase() === 'true';
 
   const rawVersionName = sanitizeText(env.ANDROID_LATEST_VERSION_NAME, MAX_VERSION_NAME_LEN);
-  const latestVersionName = rawVersionName || '1.6';
+  const latestVersionName = rawVersionName || '1.7';
 
-  const latestCodeRaw = parsePositiveInt(env.ANDROID_LATEST_VERSION_CODE, 7);
-  const latestVersionCode = latestCodeRaw > 0 ? latestCodeRaw : 7;
+  const latestCodeRaw = parsePositiveInt(env.ANDROID_LATEST_VERSION_CODE, 8);
+  const latestVersionCode = latestCodeRaw > 0 ? latestCodeRaw : 8;
 
   const rawMinSupported = parsePositiveInt(env.ANDROID_MIN_SUPPORTED_VERSION_CODE, 0);
   const minSupportedVersionCode =

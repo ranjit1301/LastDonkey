@@ -291,13 +291,21 @@ describe('Native Android Credential Manager — Google ID token verification & b
     assert.equal(rAud.ok, false);
     assert.equal(!rAud.ok && rAud.code, 'INVALID_TOKEN_AUDIENCE');
 
-    // Unauthorized azp when allowlist configured
+    // Unauthorized azp when allowlist configured (and both configured Android client IDs accepted)
     const envWithAllowlist = {
       GOOGLE_CLIENT_ID: TEST_CLIENT_ID,
-      GOOGLE_ANDROID_CLIENT_IDS: 'allowed-android.apps.googleusercontent.com',
+      GOOGLE_ANDROID_CLIENT_IDS: ' allowed-android-1.apps.googleusercontent.com , allowed-android-2.apps.googleusercontent.com , ',
     };
-    const badAzp = signJwt(basePayload('n4', nowSec, { azp: 'rogue-android.apps.googleusercontent.com' }));
-    const rAzp = await verifyGoogleIdToken({ idToken: badAzp, expectedNonce: 'n4', env: envWithAllowlist, nowMs, getJwks, skipReplayStore: true });
+    const okAzp1 = signJwt(basePayload('n4a', nowSec, { azp: 'allowed-android-1.apps.googleusercontent.com' }));
+    const rAzp1 = await verifyGoogleIdToken({ idToken: okAzp1, expectedNonce: 'n4a', env: envWithAllowlist, nowMs, getJwks, skipReplayStore: true });
+    assert.equal(rAzp1.ok, true);
+
+    const okAzp2 = signJwt(basePayload('n4b', nowSec, { azp: 'allowed-android-2.apps.googleusercontent.com' }));
+    const rAzp2 = await verifyGoogleIdToken({ idToken: okAzp2, expectedNonce: 'n4b', env: envWithAllowlist, nowMs, getJwks, skipReplayStore: true });
+    assert.equal(rAzp2.ok, true);
+
+    const badAzp = signJwt(basePayload('n4c', nowSec, { azp: 'rogue-android.apps.googleusercontent.com' }));
+    const rAzp = await verifyGoogleIdToken({ idToken: badAzp, expectedNonce: 'n4c', env: envWithAllowlist, nowMs, getJwks, skipReplayStore: true });
     assert.equal(rAzp.ok, false);
     assert.equal(!rAzp.ok && rAzp.code, 'INVALID_AUTHORIZED_PARTY');
 
@@ -354,8 +362,8 @@ describe('Native Android Credential Manager — Google ID token verification & b
     assert.ok(gradle.includes('androidx.credentials:credentials:1.5.0'));
     assert.ok(gradle.includes('androidx.credentials:credentials-play-services-auth:1.5.0'));
     assert.ok(gradle.includes('com.google.android.libraries.identity.googleid:googleid:1.1.1'));
-    assert.ok(gradle.includes('versionCode 7'));
-    assert.ok(gradle.includes('versionName "1.6"'));
+    assert.ok(gradle.includes('versionCode 8'));
+    assert.ok(gradle.includes('versionName "1.7"'));
     assert.ok(!gradle.includes('firebase-auth'));
 
     assert.ok(mainActivity.includes('NATIVE_AUTH_JS_BRIDGE_NAME = "LastDonkeyNativeAuth"'));
