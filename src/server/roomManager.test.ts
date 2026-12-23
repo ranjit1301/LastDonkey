@@ -10,7 +10,7 @@ import {
 } from './roomManager';
 import { createMultiplayerRuntime } from './wsHandler';
 import type { RoomNotification, ServerMessage } from './roomTypes';
-import { getBotAvatarById } from '../lib/botAvatars';
+import { ALL_CHARACTER_AVATARS, getBotAvatarById } from '../lib/botAvatars';
 import { MultiplayerClient } from '../lib/multiplayerClient';
 
 function createTestManager(overrides = {}) {
@@ -5086,20 +5086,15 @@ describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)'
         assert.equal(botSeats.length, 2);
         const [bot1, bot2] = botSeats;
 
-        // Host selects specific unused characters for Bot 1 and Bot 2 (avoiding random addBot collision)
+        // Host selects specific unused characters for Bot 1 and Bot 2 from the authoritative catalog
         const takenBeforePick = new Set(
           host.room.seats.map((s) => s.avatarId ?? s.botAvatarId).filter(Boolean)
         );
-        const candidatePool = [
-          'solar-knight',
-          'dark-empress',
-          'neon-phantom',
-          'forest-warden',
-          'cyber-mage',
-          'frost-valkyrie',
-        ].filter((id) => !takenBeforePick.has(id));
-        assert.ok(candidatePool.length >= 2);
-        const [char1, char2] = candidatePool;
+        const candidatePool = ALL_CHARACTER_AVATARS.map((avatar) => avatar.id).filter(
+          (id) => !takenBeforePick.has(id)
+        );
+        assert.ok(candidatePool.length >= 3);
+        const [char1, char2, unusedChar3] = candidatePool;
 
         const pickBot1 = manager.updateBotCharacter(
           host.room.roomCode,
@@ -5161,7 +5156,7 @@ describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)'
             host.room.roomCode,
             host.playerId,
             guest.playerId,
-            'neon-phantom'
+            unusedChar3
           ).ok,
           false
         );
@@ -5189,7 +5184,7 @@ describe('Online Multiplayer Bot Character Selection (Public & Private Lobbies)'
           host.room.roomCode,
           host.playerId,
           bot1.playerId,
-          'neon-phantom'
+          unusedChar3
         );
         assert.equal(midGameAttempt.ok, false);
 
