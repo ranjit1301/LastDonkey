@@ -37,6 +37,12 @@ export interface AppSettings {
   /** Guest-selected character avatar ID persisted in localStorage (empty string = auto-assign unused) */
   selectedAvatarId: string;
   defaultDifficulty: DifficultyMode;
+  /** Optional Firebase Analytics & Performance collection preference (default: true). */
+  analyticsEnabled: boolean;
+  /** Optional Firebase Crashlytics diagnostic collection preference (default: true). */
+  crashReportsEnabled: boolean;
+  /** Android FCM phone notification preference (default: false; prompts only when toggled on). */
+  pushNotificationsEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -52,6 +58,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   playerName: '',
   selectedAvatarId: '',
   defaultDifficulty: 'easy',
+  analyticsEnabled: true,
+  crashReportsEnabled: true,
+  pushNotificationsEnabled: false,
 };
 
 /**

@@ -366,6 +366,96 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </button>
           </div>
 
+          {/* Phone Notifications */}
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
+                Phone Notifications
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
+                Receive announcements and updates when the app is in the background. Never interrupts gameplay.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              data-testid="settings-push-toggle"
+              aria-checked={settings.pushNotificationsEnabled}
+              aria-label="Phone Notifications"
+              onClick={() => patch({ pushNotificationsEnabled: !settings.pushNotificationsEnabled })}
+              className={`min-h-[40px] min-w-[78px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
+                settings.pushNotificationsEnabled
+                  ? 'skeuo-option-selected'
+                  : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
+              }`}
+            >
+              {settings.pushNotificationsEnabled && (
+                <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+              )}
+              <span>{settings.pushNotificationsEnabled ? 'On' : 'Off'}</span>
+            </button>
+          </div>
+
+          {/* Usage Analytics & Performance Diagnostics */}
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
+                Usage Analytics
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
+                Share anonymous gameplay mode, performance, and stability metrics to help improve Last Donkey.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              data-testid="settings-analytics-toggle"
+              aria-checked={settings.analyticsEnabled}
+              aria-label="Usage Analytics"
+              onClick={() => patch({ analyticsEnabled: !settings.analyticsEnabled })}
+              className={`min-h-[40px] min-w-[78px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
+                settings.analyticsEnabled
+                  ? 'skeuo-option-selected'
+                  : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
+              }`}
+            >
+              {settings.analyticsEnabled && (
+                <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+              )}
+              <span>{settings.analyticsEnabled ? 'On' : 'Off'}</span>
+            </button>
+          </div>
+
+          {/* Crash Reports */}
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
+                Crash Reports
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
+                Automatically send diagnostic crash logs so issues can be fixed faster.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              data-testid="settings-crashlytics-toggle"
+              aria-checked={settings.crashReportsEnabled}
+              aria-label="Crash Reports"
+              onClick={() => patch({ crashReportsEnabled: !settings.crashReportsEnabled })}
+              className={`min-h-[40px] min-w-[78px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
+                settings.crashReportsEnabled
+                  ? 'skeuo-option-selected'
+                  : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
+              }`}
+            >
+              {settings.crashReportsEnabled && (
+                <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+              )}
+              <span>{settings.crashReportsEnabled ? 'On' : 'Off'}</span>
+            </button>
+          </div>
+
           <PWAInstallButton variant="card" />
         </SkeuoPanel>
 

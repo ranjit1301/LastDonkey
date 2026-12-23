@@ -350,7 +350,7 @@ describe('Native Android Credential Manager — Google ID token verification & b
     assert.equal(calls, 2);
   });
 
-  it('wires Android Credential Manager bridge securely without Firebase, hardcoded secrets, or version changes', () => {
+  it('wires Android Credential Manager + optional Firebase Auth bridge securely without hardcoded secrets', () => {
     const root = process.cwd();
     const gradle = readFileSync(resolve(root, 'android/app/build.gradle'), 'utf8');
     const mainActivity = readFileSync(
@@ -362,9 +362,11 @@ describe('Native Android Credential Manager — Google ID token verification & b
     assert.ok(gradle.includes('androidx.credentials:credentials:1.5.0'));
     assert.ok(gradle.includes('androidx.credentials:credentials-play-services-auth:1.5.0'));
     assert.ok(gradle.includes('com.google.android.libraries.identity.googleid:googleid:1.1.1'));
-    assert.ok(gradle.includes('versionCode 8'));
-    assert.ok(gradle.includes('versionName "1.7"'));
-    assert.ok(!gradle.includes('firebase-auth'));
+    assert.ok(gradle.includes('versionCode 9'));
+    assert.ok(gradle.includes('versionName "1.8"'));
+    assert.ok(gradle.includes('firebase-bom:33.10.0'));
+    assert.ok(gradle.includes("def servicesJSON = file('google-services.json')"));
+    assert.ok(gradle.includes("apply plugin: 'com.google.gms.google-services'"));
 
     assert.ok(mainActivity.includes('NATIVE_AUTH_JS_BRIDGE_NAME = "LastDonkeyNativeAuth"'));
     assert.ok(mainActivity.includes('isWebViewOnTrustedOrigin()'));

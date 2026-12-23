@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
+  Bell,
   BookOpen,
   Bot,
   ChevronRight,
@@ -16,6 +17,7 @@ import {
   Play,
   RotateCcw,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   Trophy,
   Users,
@@ -81,6 +83,10 @@ interface WelcomeScreenProps {
   onSkipLearnToPlay?: () => void;
   onSettings: () => void;
   onOpenProfile?: () => void;
+  unreadNotificationsCount?: number;
+  onOpenNotifications?: () => void;
+  isAdmin?: boolean;
+  onOpenAdminDashboard?: () => void;
   externalError?: string | null;
   onDismissError?: () => void;
 }
@@ -130,6 +136,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onSkipLearnToPlay,
   onSettings,
   onOpenProfile,
+  unreadNotificationsCount = 0,
+  onOpenNotifications,
+  isAdmin = false,
+  onOpenAdminDashboard,
   externalError,
   onDismissError,
 }) => {
@@ -504,24 +514,54 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
           </div>
 
-          {/* Right: Circular Gold-Rimmed Profile Avatar Badge ONLY */}
-          <button
-            type="button"
-            data-testid="open-profile-button"
-            onClick={() => {
-              setMenuOpen(false);
-              if (onOpenProfile) {
-                onOpenProfile();
-              } else {
-                setProfileEditorOpen(true);
-              }
-            }}
-            aria-label="Player profile, stats, and account"
-            title="Player Profile, Stats & Account"
-            className="lobby-home-avatar-badge skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0"
-          >
-            {getInitials(greetingName)}
-          </button>
+          {/* Right: Notification Bell beside Circular Gold-Rimmed Profile Avatar Badge */}
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenNotifications && (
+              <button
+                type="button"
+                data-testid="open-notifications-button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenNotifications();
+                }}
+                aria-label={
+                  unreadNotificationsCount > 0
+                    ? `Notifications (${unreadNotificationsCount} unread)`
+                    : 'Notifications'
+                }
+                title="Notifications"
+                className="relative skeuo-btn-silver w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer shrink-0"
+              >
+                <Bell className="w-4 h-4 sm:w-[19px] sm:h-[19px]" aria-hidden="true" />
+                {unreadNotificationsCount > 0 && (
+                  <span
+                    data-testid="home-notifications-badge"
+                    className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C83226] text-[#FFFFFF] border border-[#FFFFFF] dark:border-[#0F172A] text-[10px] font-extrabold leading-none flex items-center justify-center tabular-nums shadow-xs"
+                  >
+                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="open-profile-button"
+              onClick={() => {
+                setMenuOpen(false);
+                if (onOpenProfile) {
+                  onOpenProfile();
+                } else {
+                  setProfileEditorOpen(true);
+                }
+              }}
+              aria-label="Player profile, stats, and account"
+              title="Player Profile, Stats & Account"
+              className="lobby-home-avatar-badge skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0"
+            >
+              {getInitials(greetingName)}
+            </button>
+          </div>
 
           {/* Hamburger Dropdown Menu (Tutorial, Themes, Leaderboard, Settings & Quick Rules) */}
           {menuOpen && (
@@ -587,6 +627,31 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     </div>
                   </div>
                 </button>
+
+                {isAdmin && onOpenAdminDashboard && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-admin-dashboard-button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenAdminDashboard();
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl skeuo-btn-ivory text-left flex items-center gap-3 cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-full bg-[#E6F3EA] dark:bg-[#143726] border border-[#A7CFAF] dark:border-[#2C7F54] flex items-center justify-center text-[#17613D] dark:text-[#4ADE80] shrink-0">
+                      <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-display text-sm font-bold text-[#17613D] dark:text-[#ECF5F0] leading-tight">
+                        Admin Dashboard
+                      </div>
+                      <div className="text-[11px] text-[#5C4D3E] dark:text-[#94A3B8] leading-tight mt-0.5">
+                        Metrics &amp; announcements
+                      </div>
+                    </div>
+                  </button>
+                )}
 
                 <div className="pt-1 mt-1 border-t border-[#E0D5C2] dark:border-white/10">
                   <button

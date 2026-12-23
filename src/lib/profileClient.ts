@@ -12,18 +12,22 @@ import type {
   ProfileWithHistory,
 } from '../server/profileStore';
 import type { VerificationProviderStatus } from '../server/verificationProviders';
+import type { NotificationItem, PushDispatchSummary } from '../server/notificationService';
+import type { AdminOverviewStats, AdminPlayerRow } from '../server/adminService';
 import { isCapacitorAndroidRuntime } from './multiplayerClient';
 
 interface LastDonkeyNativeAuthBridge {
   isSupported?: () => boolean;
   startGoogleSignIn?: (requestId: string, serverClientId: string, nonce: string) => void;
   cancelGoogleSignIn?: () => void;
+  firebaseSignOut?: () => void;
 }
 
 interface NativeGoogleAuthEventDetail {
   requestId?: string;
   ok?: boolean;
   idToken?: string;
+  firebaseIdToken?: string;
   cancelled?: boolean;
   code?: string;
   error?: string;
@@ -111,12 +115,13 @@ async function performNativeGoogleSignIn(
 
   const requestId = createNativeAuthRequestId();
   const nativeOutcome = await new Promise<
-    { ok: true; idToken: string } | { ok: false; cancelled?: boolean; code?: string; error: string }
+    | { ok: true; idToken: string; firebaseIdToken?: string }
+    | { ok: false; cancelled?: boolean; code?: string; error: string }
   >((resolve) => {
     let settled = false;
     const finish = (
       outcome:
-        | { ok: true; idToken: string }
+        | { ok: true; idToken: string; firebaseIdToken?: string }
         | { ok: false; cancelled?: boolean; code?: string; error: string }
     ) => {
       if (settled) return;
@@ -130,7 +135,13 @@ async function performNativeGoogleSignIn(
       const detail = (evt as CustomEvent<NativeGoogleAuthEventDetail>).detail;
       if (!detail || detail.requestId !== requestId) return;
       if (detail.ok && typeof detail.idToken === 'string' && detail.idToken.trim()) {
-        finish({ ok: true, idToken: detail.idToken.trim() });
+        finish({
+          ok: true,
+          idToken: detail.idToken.trim(),
+          ...(typeof detail.firebaseIdToken === 'string' && detail.firebaseIdToken.trim()
+            ? { firebaseIdToken: detail.firebaseIdToken.trim() }
+            : {}),
+        });
       } else {
         finish({
           ok: false,
@@ -185,6 +196,7 @@ async function performNativeGoogleSignIn(
       cache: 'no-store',
       body: JSON.stringify({
         idToken: nativeOutcome.idToken,
+        ...(nativeOutcome.firebaseIdToken ? { firebaseIdToken: nativeOutcome.firebaseIdToken } : {}),
         nonce,
         purpose,
       }),
@@ -220,8 +232,12 @@ export interface StoredProfileCredentials {
   recoveryCode?: string;
 }
 
+export interface AuthenticatedAccountWithAdmin extends AuthenticatedAccountDetails {
+  isAdmin?: boolean;
+}
+
 export interface ProfileWithAccount extends ProfileWithHistory {
-  account?: AuthenticatedAccountDetails | null;
+  account?: AuthenticatedAccountWithAdmin | null;
 }
 
 export function readStoredProfileCredentials(): StoredProfileCredentials | null {
@@ -1086,6 +1102,11 @@ export async function signOutPlayerAccount(): Promise<void> {
   } catch {
     // Clear local session regardless of network state
   }
+  try {
+    getNativeGoogleAuthBridge()?.firebaseSignOut?.();
+  } catch {
+    // ignore native sign-out failure
+  }
   writeStoredProfileCredentials(null);
 }
 
@@ -1554,3 +1575,190 @@ export async function submitPracticeMatch(payload: {
     return false;
   }
 }
+
+// =========================================================================
+// NOTIFICATIONS & FCM PUSH TOKEN CLIENT
+// =========================================================================
+
+export async function fetchNotifications(limit = 50): Promise<
+  | { ok: true; notifications: NotificationItem[]; unreadCount: number }
+  | { ok: false; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Sign in or create a guest profile to view notifications.' };
+  try {
+    const res = await fetch(`/api/notifications?limit=${Math.max(1, Math.min(100, limit))}`, {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | { ok: true; notifications: NotificationItem[]; unreadCount: number }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Could not load notifications.' };
+    }
+    return { ok: true, notifications: json.notifications, unreadCount: json.unreadCount };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function markNotificationRead(notificationId: string): Promise<number | null> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return null;
+  try {
+    const res = await fetch('/api/notifications/read', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(creds),
+      },
+      body: JSON.stringify({ notificationId }),
+    });
+    const json = (await res.json()) as { ok: boolean; unreadCount?: number };
+    return res.ok && json.ok && typeof json.unreadCount === 'number' ? json.unreadCount : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function markAllNotificationsRead(): Promise<boolean> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return false;
+  try {
+    const res = await fetch('/api/notifications/read-all', {
+      method: 'POST',
+      headers: buildAuthHeader(creds),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function registerPushToken(token: string, platform: 'android' | 'web' = 'android'): Promise<boolean> {
+  const creds = readStoredProfileCredentials();
+  if (!creds || !token.trim()) return false;
+  try {
+    const res = await fetch('/api/notifications/push-token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(creds),
+      },
+      body: JSON.stringify({ token: token.trim(), platform, enabled: true }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function disablePushToken(token?: string): Promise<boolean> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return false;
+  try {
+    const res = await fetch('/api/notifications/push-token', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(creds),
+      },
+      body: JSON.stringify({ ...(token ? { token } : {}) }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// =========================================================================
+// SECURE ADMIN DASHBOARD CLIENT (Enforced server-side via RBAC allowlist)
+// =========================================================================
+
+export async function fetchAdminOverview(): Promise<
+  { ok: true; overview: AdminOverviewStats } | { ok: false; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const res = await fetch('/api/admin/overview', {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | { ok: true; overview: AdminOverviewStats }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Admin access denied.' };
+    }
+    return { ok: true, overview: json.overview };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function fetchAdminPlayers(params: {
+  search?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<
+  { ok: true; players: AdminPlayerRow[]; total: number } | { ok: false; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.offset) qs.set('offset', String(params.offset));
+    const res = await fetch(`/api/admin/players?${qs.toString()}`, {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | { ok: true; players: AdminPlayerRow[]; total: number }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Admin access denied.' };
+    }
+    return { ok: true, players: json.players, total: json.total };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function sendAdminNotification(payload: {
+  recipientPlayerId?: string | null;
+  title: string;
+  body: string;
+  category?: string;
+  actionUrl?: string | null;
+  sendPush?: boolean;
+}): Promise<
+  { ok: true; notification: NotificationItem; push: PushDispatchSummary }
+  | { ok: false; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const res = await fetch('/api/admin/notifications/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(creds),
+      },
+      body: JSON.stringify(payload),
+    });
+    const json = (await res.json()) as
+      | { ok: true; notification: NotificationItem; push: PushDispatchSummary }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Failed to send notification.' };
+    }
+    return { ok: true, notification: json.notification, push: json.push };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+

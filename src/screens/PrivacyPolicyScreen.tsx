@@ -102,6 +102,15 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
                 directly between room participants via WebRTC (using configured ICE/STUN relays) and
                 is not recorded or stored by Last Donkey.
               </li>
+              <li>
+                <strong>Notifications, Diagnostics &amp; App Performance (Android):</strong> If you
+                opt in to phone notifications, we store a Firebase Cloud Messaging (FCM) device
+                token solely to deliver announcements and updates you requested. On Android, we use
+                Firebase Analytics, Crashlytics, Performance Monitoring, and Remote Config to
+                measure anonymous usage (modes, player counts, difficulty), detect crashes, monitor
+                performance, and manage safe feature flags. You can disable Phone Notifications,
+                Usage Analytics, and Crash Reports at any time in <strong>Settings</strong>.
+              </li>
             </ul>
           </section>
 
@@ -112,7 +121,8 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
             <p>
               We use your information solely to operate Last Donkey multiplayer and practice
               matches, preserve your profile and game history, verify account ownership, maintain
-              fair ranked leaderboards, and protect the service against abuse. We do not sell your
+              fair ranked leaderboards, deliver requested notifications, diagnose crashes and
+              performance issues, and protect the service against abuse. We do not sell your
               personal data.
             </p>
           </section>
@@ -122,12 +132,15 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
               3. Infrastructure, Online Room Chat &amp; Data Sharing
             </h2>
             <p>
-              Last Donkey runs on Render web hosting and stores persistent account, match, and
-              leaderboard data in Turso (libSQL). If you choose Google Sign-In, authentication is
-              performed with Google OAuth 2.0. Other players in rooms and public leaderboards can
-              see your chosen display name, avatar, in-game emoji reactions, live room chat
-              messages, and public ranked statistics—never your email address, mobile number, or
-              password.
+              Last Donkey runs on Render web hosting and stores persistent account, match,
+              notification, and leaderboard data in Turso (libSQL). If you choose Google Sign-In,
+              authentication is performed with Google OAuth 2.0 and (on Android) Firebase
+              Authentication. On Android, Google Firebase services (Cloud Messaging, Analytics,
+              Crashlytics, Performance Monitoring, and Remote Config) process push tokens and
+              diagnostic telemetry according to Google&apos;s privacy terms. Other players in rooms
+              and public leaderboards can see your chosen display name, avatar, in-game emoji
+              reactions, live room chat messages, and public ranked statistics—never your email
+              address, mobile number, push token, or password.
             </p>
             <p>
               <strong>Online Room Text Chat &amp; Safety Moderation:</strong> Real-time text chat

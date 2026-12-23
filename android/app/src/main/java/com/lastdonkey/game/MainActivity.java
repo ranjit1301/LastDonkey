@@ -55,7 +55,22 @@ import com.google.android.play.core.install.InstallStateUpdatedListener;
 import com.google.android.play.core.install.model.AppUpdateType;
 import com.google.android.play.core.install.model.InstallStatus;
 import com.google.android.play.core.install.model.UpdateAvailability;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.analytics.FirebaseAnalytics;
+import com.google.firebase.auth.AuthCredential;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.GoogleAuthProvider;
+import com.google.firebase.crashlytics.FirebaseCrashlytics;
+import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.perf.FirebasePerformance;
+import com.google.firebase.perf.metrics.Trace;
+import com.google.firebase.remoteconfig.FirebaseRemoteConfig;
+import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings;
+import java.lang.ref.WeakReference;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -77,8 +92,12 @@ public class MainActivity extends BridgeActivity {
     private static final String KEY_LAST_CACHE_CLEARED_VERSION = "last_http_cache_cleared_version";
     private static final String NATIVE_UPDATE_JS_BRIDGE_NAME = "LastDonkeyNativeUpdate";
     private static final String NATIVE_AUTH_JS_BRIDGE_NAME = "LastDonkeyNativeAuth";
+    private static final String NATIVE_TELEMETRY_JS_BRIDGE_NAME = "LastDonkeyNativeTelemetry";
     private static final String SAFE_REQUEST_ID_REGEX = "^[A-Za-z0-9_-]{4,64}$";
     private static final String GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com";
+
+    private static volatile boolean activityInForeground = false;
+    private static WeakReference<MainActivity> activeInstanceRef = new WeakReference<>(null);
 
     private boolean pausedOnce = false;
     private String lastHandledDeepLinkUrl = null;
@@ -91,11 +110,41 @@ public class MainActivity extends BridgeActivity {
     private boolean installListenerRegistered = false;
     private int activeUpdateType = -1;
     private boolean immediateUpdateAllowedByPolicy = false;
+    private final Map<String, Trace> activePerfTraces = new HashMap<>();
+
+    public static boolean isActivityInForeground() {
+        return activityInForeground;
+    }
+
+    public static void dispatchFcmTokenIfActive(String token) {
+        final MainActivity activity = activeInstanceRef.get();
+        if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+            activity.emitNativeFcmTokenEvent(token);
+        }
+    }
+
+    public static void dispatchSilentForegroundNotification(String title, String body) {
+        final MainActivity activity = activeInstanceRef.get();
+        if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+            activity.emitSilentNotificationEvent(title, body);
+        }
+    }
 
     private final ActivityResultLauncher<String> recordAudioPermissionLauncher =
         registerForActivityResult(
             new ActivityResultContracts.RequestPermission(),
             this::handleRecordAudioPermissionResult
+        );
+
+    private final ActivityResultLauncher<String> notificationPermissionLauncher =
+        registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            isGranted -> {
+                emitPushPermissionEvent(Boolean.TRUE.equals(isGranted));
+                if (Boolean.TRUE.equals(isGranted)) {
+                    fetchAndEmitFcmToken();
+                }
+            }
         );
 
     private final ActivityResultLauncher<IntentSenderRequest> appUpdateResultLauncher =
@@ -153,10 +202,12 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         // Honor device auto-rotate across portrait and landscape while respecting system rotation lock.
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        activeInstanceRef = new WeakReference<>(this);
         appUpdateManager = AppUpdateManagerFactory.create(this);
         credentialManager = CredentialManager.create(this);
         configureEdgeToEdgeSystemBars();
         configureVoiceChatWebView();
+        initFirebaseRemoteConfigDefaults();
     }
 
     /**
@@ -224,14 +275,27 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onPause() {
+        activityInForeground = false;
         pausedOnce = true;
         super.onPause();
     }
 
     @Override
     public void onDestroy() {
+        activityInForeground = false;
+        if (activeInstanceRef.get() == this) {
+            activeInstanceRef.clear();
+        }
         unregisterInstallStateListener();
         cancelActiveGoogleAuth();
+        for (Trace trace : activePerfTraces.values()) {
+            try {
+                trace.stop();
+            } catch (RuntimeException ignored) {
+                // Ignore trace stop failure on teardown.
+            }
+        }
+        activePerfTraces.clear();
         if (pendingAudioPermissionRequest != null) {
             final PermissionRequest staleRequest = pendingAudioPermissionRequest;
             pendingAudioPermissionRequest = null;
@@ -264,6 +328,10 @@ public class MainActivity extends BridgeActivity {
         clearHttpCacheOnAppUpgrade(webView);
         webView.addJavascriptInterface(new NativePlayUpdateBridge(), NATIVE_UPDATE_JS_BRIDGE_NAME);
         webView.addJavascriptInterface(new NativeGoogleAuthBridge(), NATIVE_AUTH_JS_BRIDGE_NAME);
+        webView.addJavascriptInterface(
+            new NativeFirebaseTelemetryBridge(),
+            NATIVE_TELEMETRY_JS_BRIDGE_NAME
+        );
 
         webView.setWebViewClient(
             new BridgeWebViewClient(this.bridge) {
@@ -519,6 +587,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        activityInForeground = true;
+        activeInstanceRef = new WeakReference<>(this);
         ensureWebViewTextZoom();
         final View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
@@ -818,10 +888,19 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private boolean isFirebaseInitialized() {
+        try {
+            return !FirebaseApp.getApps(this).isEmpty();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     private void emitNativeGoogleAuthEvent(
         String requestId,
         boolean ok,
         String idToken,
+        String firebaseIdToken,
         boolean cancelled,
         String code,
         String errorMessage
@@ -844,6 +923,9 @@ public class MainActivity extends BridgeActivity {
                 if (ok && idToken != null && !idToken.isEmpty()) {
                     payload.put("idToken", idToken);
                 }
+                if (ok && firebaseIdToken != null && !firebaseIdToken.isEmpty()) {
+                    payload.put("firebaseIdToken", firebaseIdToken);
+                }
                 if (cancelled) {
                     payload.put("cancelled", true);
                 }
@@ -862,6 +944,105 @@ public class MainActivity extends BridgeActivity {
                 "}));";
             webView.evaluateJavascript(script, null);
         });
+    }
+
+    private void emitNativeGoogleAuthEvent(
+        String requestId,
+        boolean ok,
+        String idToken,
+        boolean cancelled,
+        String code,
+        String errorMessage
+    ) {
+        emitNativeGoogleAuthEvent(requestId, ok, idToken, null, cancelled, code, errorMessage);
+    }
+
+    private void emitPushPermissionEvent(boolean granted) {
+        dispatchTrustedJsEvent("lastdonkey:native-push-permission", "{\"granted\":" + granted + "}");
+    }
+
+    private void emitNativeFcmTokenEvent(String token) {
+        if (token == null || token.trim().isEmpty()) {
+            return;
+        }
+        try {
+            final JSONObject payload = new JSONObject();
+            payload.put("token", token.trim());
+            dispatchTrustedJsEvent("lastdonkey:native-fcm-token", payload.toString());
+        } catch (JSONException ignored) {
+            // Ignore malformed JSON.
+        }
+    }
+
+    private void emitSilentNotificationEvent(String title, String body) {
+        try {
+            final JSONObject payload = new JSONObject();
+            payload.put("title", title == null ? "" : title);
+            payload.put("body", body == null ? "" : body);
+            dispatchTrustedJsEvent("lastdonkey:native-foreground-notification", payload.toString());
+        } catch (JSONException ignored) {
+            // Ignore malformed JSON.
+        }
+    }
+
+    private void dispatchTrustedJsEvent(String eventName, String detailJson) {
+        if (this.bridge == null || isFinishing() || isDestroyed()) {
+            return;
+        }
+        final WebView webView = this.bridge.getWebView();
+        if (webView == null) {
+            return;
+        }
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !isWebViewOnTrustedOrigin()) {
+                return;
+            }
+            final String script =
+                "window.dispatchEvent(new CustomEvent('" +
+                eventName +
+                "',{detail:" +
+                detailJson +
+                "}));";
+            webView.evaluateJavascript(script, null);
+        });
+    }
+
+    private void fetchAndEmitFcmToken() {
+        if (!isFirebaseInitialized()) {
+            return;
+        }
+        try {
+            FirebaseMessaging.getInstance()
+                .getToken()
+                .addOnSuccessListener(token -> {
+                    if (token != null && !token.trim().isEmpty()) {
+                        emitNativeFcmTokenEvent(token.trim());
+                    }
+                });
+        } catch (RuntimeException ignored) {
+            // Push messaging unavailable in this build.
+        }
+    }
+
+    private void initFirebaseRemoteConfigDefaults() {
+        if (!isFirebaseInitialized()) {
+            return;
+        }
+        try {
+            final FirebaseRemoteConfig remoteConfig = FirebaseRemoteConfig.getInstance();
+            final FirebaseRemoteConfigSettings configSettings =
+                new FirebaseRemoteConfigSettings.Builder()
+                    .setMinimumFetchIntervalInSeconds(3600)
+                    .build();
+            remoteConfig.setConfigSettingsAsync(configSettings);
+            final Map<String, Object> defaults = new HashMap<>();
+            defaults.put("announcement_banner", "");
+            defaults.put("maintenance_mode", false);
+            defaults.put("feature_flags_json", "{}");
+            remoteConfig.setDefaultsAsync(defaults);
+        } catch (RuntimeException ignored) {
+            // Safe no-op if Remote Config is unavailable.
+        }
     }
 
     private boolean isValidGoogleServerClientId(String clientId) {
@@ -996,11 +1177,74 @@ public class MainActivity extends BridgeActivity {
                                     );
                                     return;
                                 }
-                                // Never log idToken or nonce. Emit only to trusted origin.
+                                // Exchange Credential Manager Google ID token with Firebase Auth when configured.
+                                // Never log idToken, firebaseIdToken, or nonce. Emit only to trusted origin.
+                                if (isFirebaseInitialized()) {
+                                    try {
+                                        final FirebaseAuth firebaseAuth = FirebaseAuth.getInstance();
+                                        final AuthCredential authCredential =
+                                            GoogleAuthProvider.getCredential(idToken, null);
+                                        firebaseAuth
+                                            .signInWithCredential(authCredential)
+                                            .addOnSuccessListener(authResult -> {
+                                                final FirebaseUser user = authResult.getUser();
+                                                if (user == null) {
+                                                    emitNativeGoogleAuthEvent(
+                                                        safeRequestId,
+                                                        true,
+                                                        idToken,
+                                                        null,
+                                                        false,
+                                                        null,
+                                                        null
+                                                    );
+                                                    return;
+                                                }
+                                                user.getIdToken(true)
+                                                    .addOnSuccessListener(tokenResult ->
+                                                        emitNativeGoogleAuthEvent(
+                                                            safeRequestId,
+                                                            true,
+                                                            idToken,
+                                                            tokenResult != null ? tokenResult.getToken() : null,
+                                                            false,
+                                                            null,
+                                                            null
+                                                        )
+                                                    )
+                                                    .addOnFailureListener(ignored ->
+                                                        emitNativeGoogleAuthEvent(
+                                                            safeRequestId,
+                                                            true,
+                                                            idToken,
+                                                            null,
+                                                            false,
+                                                            null,
+                                                            null
+                                                        )
+                                                    );
+                                            })
+                                            .addOnFailureListener(ignored ->
+                                                emitNativeGoogleAuthEvent(
+                                                    safeRequestId,
+                                                    true,
+                                                    idToken,
+                                                    null,
+                                                    false,
+                                                    null,
+                                                    null
+                                                )
+                                            );
+                                        return;
+                                    } catch (RuntimeException ignored) {
+                                        // Fall back safely to direct Google ID token verification.
+                                    }
+                                }
                                 emitNativeGoogleAuthEvent(
                                     safeRequestId,
                                     true,
                                     idToken,
+                                    null,
                                     false,
                                     null,
                                     null
@@ -1067,13 +1311,272 @@ public class MainActivity extends BridgeActivity {
                 );
             });
         }
+
+        @JavascriptInterface
+        public void firebaseSignOut() {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin() || !isFirebaseInitialized()) {
+                    return;
+                }
+                try {
+                    FirebaseAuth.getInstance().signOut();
+                } catch (RuntimeException ignored) {
+                    // Ignore sign-out failure.
+                }
+            });
+        }
+    }
+
+    private final class NativeFirebaseTelemetryBridge {
+        @JavascriptInterface
+        public boolean isSupported() {
+            return isFirebaseInitialized();
+        }
+
+        @JavascriptInterface
+        public String getPushPermissionStatus() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                return "not_required";
+            }
+            return ContextCompat.checkSelfPermission(
+                MainActivity.this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+                ? "granted"
+                : "denied";
+        }
+
+        @JavascriptInterface
+        public void requestPushPermission() {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin() || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                LastDonkeyFirebaseMessagingService.ensureNotificationChannel(MainActivity.this);
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    emitPushPermissionEvent(true);
+                    fetchAndEmitFcmToken();
+                    return;
+                }
+                if (
+                    ContextCompat.checkSelfPermission(
+                        MainActivity.this,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    emitPushPermissionEvent(true);
+                    fetchAndEmitFcmToken();
+                    return;
+                }
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            });
+        }
+
+        @JavascriptInterface
+        public void fetchFcmToken() {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin()) {
+                    return;
+                }
+                final SharedPreferences prefs = getSharedPreferences(
+                    LastDonkeyFirebaseMessagingService.PREFS_NAME,
+                    MODE_PRIVATE
+                );
+                final String cached = prefs.getString(
+                    LastDonkeyFirebaseMessagingService.KEY_PENDING_FCM_TOKEN,
+                    null
+                );
+                if (cached != null && !cached.trim().isEmpty()) {
+                    prefs.edit().remove(LastDonkeyFirebaseMessagingService.KEY_PENDING_FCM_TOKEN).apply();
+                    emitNativeFcmTokenEvent(cached.trim());
+                }
+                fetchAndEmitFcmToken();
+            });
+        }
+
+        @JavascriptInterface
+        public void setAnalyticsEnabled(final boolean enabled) {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin() || !isFirebaseInitialized()) {
+                    return;
+                }
+                try {
+                    FirebaseAnalytics.getInstance(MainActivity.this)
+                        .setAnalyticsCollectionEnabled(enabled);
+                    FirebasePerformance.getInstance().setPerformanceCollectionEnabled(enabled);
+                } catch (RuntimeException ignored) {
+                    // Safe no-op.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void logEvent(final String name, final String paramsJson) {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin() || !isFirebaseInitialized() || name == null) {
+                    return;
+                }
+                final String cleanName = name.trim().replaceAll("[^A-Za-z0-9_]", "_");
+                if (cleanName.isEmpty() || cleanName.length() > 40) {
+                    return;
+                }
+                try {
+                    final Bundle bundle = new Bundle();
+                    if (paramsJson != null && !paramsJson.trim().isEmpty()) {
+                        final JSONObject obj = new JSONObject(paramsJson);
+                        final Iterator<String> keys = obj.keys();
+                        while (keys.hasNext()) {
+                            final String key = keys.next();
+                            if (key == null || key.length() > 40) continue;
+                            final Object val = obj.opt(key);
+                            if (val instanceof Number) {
+                                bundle.putDouble(key, ((Number) val).doubleValue());
+                            } else if (val instanceof Boolean) {
+                                bundle.putString(key, String.valueOf(val));
+                            } else if (val instanceof String) {
+                                final String str = ((String) val).trim();
+                                bundle.putString(key, str.length() > 100 ? str.substring(0, 100) : str);
+                            }
+                        }
+                    }
+                    FirebaseAnalytics.getInstance(MainActivity.this).logEvent(cleanName, bundle);
+                } catch (JSONException | RuntimeException ignored) {
+                    // Never disrupt gameplay for telemetry errors.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setCrashlyticsEnabled(final boolean enabled) {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin() || !isFirebaseInitialized()) {
+                    return;
+                }
+                try {
+                    FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(enabled);
+                } catch (RuntimeException ignored) {
+                    // Safe no-op.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void recordNonFatalError(final String message, final String context) {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin() || !isFirebaseInitialized()) {
+                    return;
+                }
+                try {
+                    final FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
+                    if (context != null && !context.trim().isEmpty()) {
+                        crashlytics.setCustomKey("context", context.trim().substring(0, Math.min(context.trim().length(), 100)));
+                    }
+                    final String safeMsg = message == null ? "Non-fatal error" : message.trim();
+                    crashlytics.recordException(
+                        new RuntimeException(safeMsg.substring(0, Math.min(safeMsg.length(), 200)))
+                    );
+                } catch (RuntimeException ignored) {
+                    // Safe no-op.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void startTrace(final String traceName) {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin() || !isFirebaseInitialized() || traceName == null) {
+                    return;
+                }
+                final String key = traceName.trim().replaceAll("[^A-Za-z0-9_]", "_");
+                if (key.isEmpty() || key.length() > 64) {
+                    return;
+                }
+                try {
+                    final Trace existing = activePerfTraces.remove(key);
+                    if (existing != null) {
+                        existing.stop();
+                    }
+                    final Trace trace = FirebasePerformance.getInstance().newTrace(key);
+                    trace.start();
+                    activePerfTraces.put(key, trace);
+                } catch (RuntimeException ignored) {
+                    // Safe no-op.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopTrace(final String traceName) {
+            runOnUiThread(() -> {
+                if (traceName == null) {
+                    return;
+                }
+                final String key = traceName.trim().replaceAll("[^A-Za-z0-9_]", "_");
+                final Trace trace = activePerfTraces.remove(key);
+                if (trace != null) {
+                    try {
+                        trace.stop();
+                    } catch (RuntimeException ignored) {
+                        // Safe no-op.
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void fetchRemoteConfig() {
+            runOnUiThread(() -> {
+                if (!isWebViewOnTrustedOrigin() || !isFirebaseInitialized()) {
+                    return;
+                }
+                try {
+                    final FirebaseRemoteConfig remoteConfig = FirebaseRemoteConfig.getInstance();
+                    remoteConfig
+                        .fetchAndActivate()
+                        .addOnCompleteListener(task -> {
+                            final JSONObject payload = new JSONObject();
+                            try {
+                                payload.put(
+                                    "announcementBanner",
+                                    remoteConfig.getString("announcement_banner")
+                                );
+                                payload.put(
+                                    "maintenanceMode",
+                                    remoteConfig.getBoolean("maintenance_mode")
+                                );
+                                payload.put(
+                                    "featureFlagsJson",
+                                    remoteConfig.getString("feature_flags_json")
+                                );
+                                dispatchTrustedJsEvent(
+                                    "lastdonkey:native-remote-config",
+                                    payload.toString()
+                                );
+                            } catch (JSONException ignored) {
+                                // Ignore.
+                            }
+                        });
+                } catch (RuntimeException ignored) {
+                    // Safe no-op.
+                }
+            });
+        }
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        handleOpenNotificationsIntent(intent);
         handleInviteDeepLink(intent);
+    }
+
+    private void handleOpenNotificationsIntent(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra("openNotifications", false)) {
+            return;
+        }
+        intent.removeExtra("openNotifications");
+        dispatchTrustedJsEvent("lastdonkey:native-open-notifications", "{}");
     }
 
     /**

@@ -322,11 +322,45 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
         created_at INTEGER NOT NULL,
         retain_until INTEGER NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS notifications (
+        id TEXT PRIMARY KEY,
+        recipient_player_id TEXT,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'announcement',
+        action_url TEXT,
+        created_by_player_id TEXT,
+        created_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS notification_reads (
+        notification_id TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        read_at INTEGER NOT NULL,
+        PRIMARY KEY (notification_id, player_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS push_tokens (
+        token TEXT PRIMARY KEY,
+        player_id TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'android',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS player_progression (
+        player_id TEXT PRIMARY KEY,
+        level INTEGER NOT NULL DEFAULT 1,
+        xp INTEGER NOT NULL DEFAULT 0,
+        achievements_json TEXT NOT NULL DEFAULT '[]',
+        rewards_json TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER NOT NULL
+      )`,
       `CREATE INDEX IF NOT EXISTS idx_verification_lookup ON verification_challenges(player_id, purpose, channel, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_ranking_tx_player ON ranking_point_transactions(player_id, player_count_category, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_ranking_tx_match ON ranking_point_transactions(match_id)`,
       `CREATE INDEX IF NOT EXISTS idx_leaderboard_rank_lookup ON leaderboard_stats(player_count_category, period_type, period_key, points DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_chat_reports_created ON chat_reports(created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_notifications_recipient_created ON notifications(recipient_player_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_notification_reads_player ON notification_reads(player_id, read_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_push_tokens_player ON push_tokens(player_id, enabled)`,
     ];
 
     await batchWrite(ddl);
@@ -352,6 +386,10 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     'ranking_point_transactions',
     'leaderboard_stats',
     'chat_reports',
+    'notifications',
+    'notification_reads',
+    'push_tokens',
+    'player_progression',
   ] as const;
 
   const EXPECTED_INDEXES = [
@@ -364,6 +402,9 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     'idx_ranking_tx_match',
     'idx_leaderboard_rank_lookup',
     'idx_chat_reports_created',
+    'idx_notifications_recipient_created',
+    'idx_notification_reads_player',
+    'idx_push_tokens_player',
     'idx_matches_owner_lease',
     'idx_players_verified_email',
     'idx_players_verified_phone',

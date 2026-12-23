@@ -45,12 +45,30 @@ import {
 import { MultiTabSessionCoordinator } from './lib/multiTabSession';
 import {
   completeGoogleRedirectSignIn,
+  disablePushToken,
   ensureGuestProfile,
+  fetchNotifications,
   getProfileAuthCredentials,
+  markAllNotificationsRead,
+  markNotificationRead,
+  registerPushToken,
   submitPracticeMatch,
   updateMyProfile,
+  type AuthenticatedAccountWithAdmin,
   type ProfileWithAccount,
 } from './lib/profileClient';
+import type { NotificationItem } from './server/notificationService';
+import {
+  DEFAULT_REMOTE_CONFIG,
+  getNativePushPermissionStatus,
+  parseNativeRemoteConfigDetail,
+  requestNativeFcmToken,
+  requestNativePushPermission,
+  requestNativeRemoteConfigFetch,
+  syncFirebaseDiagnosticsPreferences,
+  trackFirebaseEvent,
+  type RemoteConfigState,
+} from './lib/firebaseTelemetry';
 import { parseInviteFromLocation } from './lib/roomInvite';
 import {
   buildDefaultPlayers,
@@ -89,6 +107,7 @@ import {
   type VoiceInputMode,
 } from './lib/voiceChatClient';
 import type { AccountPanelMode } from './components/AccountAuthPanel';
+import { AdminDashboardScreen } from './screens/AdminDashboardScreen';
 import { CardTableScreen } from './screens/CardTableScreen';
 import { CreateGameScreen, type CreateRoomMode } from './screens/CreateGameScreen';
 import { DeleteAccountScreen } from './screens/DeleteAccountScreen';
@@ -105,6 +124,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { GlobalThemeBackdrop } from './components/HomeLobbyArt';
 import { StartupSplashScreen } from './components/StartupSplashScreen';
 import { ThemeSelectorModal } from './components/ThemeSelectorModal';
+import { NotificationsModal } from './components/NotificationsModal';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { WelcomeScreen } from './screens/WelcomeScreen';
 import { resolveAppVersionInfo, type ResolvedAppVersionInfo } from './lib/appVersion';
@@ -158,7 +178,8 @@ type AppScreen =
   | 'results'
   | 'rules'
   | 'settings'
-  | 'profile';
+  | 'profile'
+  | 'admin';
 
 interface MultiTabConflictState {
   mode: 'duplicate_detected' | 'superseded';
@@ -224,7 +245,8 @@ export default function App() {
           screenRef.current === 'profile' ||
           screenRef.current === 'settings' ||
           screenRef.current === 'rules' ||
-          screenRef.current === 'tutorial'
+          screenRef.current === 'tutorial' ||
+          screenRef.current === 'admin'
         ) {
           setScreen('welcome');
         }
@@ -239,7 +261,8 @@ export default function App() {
         screenRef.current === 'profile' ||
         screenRef.current === 'settings' ||
         screenRef.current === 'rules' ||
-        screenRef.current === 'tutorial'
+        screenRef.current === 'tutorial' ||
+        screenRef.current === 'admin'
       ) {
         setScreen('welcome');
         return true;
@@ -377,6 +400,21 @@ export default function App() {
   const [profileAuthMode, setProfileAuthMode] = useState<AccountPanelMode>('overview');
   const [departedSafeSnapshot, setDepartedSafeSnapshot] = useState<FinishedGameSnapshot | null>(
     null
+  );
+
+  // Notifications & Firebase Telemetry / Remote Config state
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [notificationsError, setNotificationsError] = useState<string | null>(null);
+  const [pushPermissionStatus, setPushPermissionStatus] = useState<
+    'granted' | 'denied' | 'not_required' | 'unsupported'
+  >(() => getNativePushPermissionStatus());
+  const [remoteConfig, setRemoteConfig] = useState<RemoteConfigState>(DEFAULT_REMOTE_CONFIG);
+
+  const isAdminAccount = Boolean(
+    (profileData?.account as AuthenticatedAccountWithAdmin | null | undefined)?.isAdmin
   );
 
   // Authoritative Online Multiplayer state
@@ -1258,10 +1296,167 @@ export default function App() {
     [emojiCooldownUntilMs, localLobby.roomCode, pushTableEmoji]
   );
 
-  const updateSettings = useCallback((next: AppSettings) => {
-    setSettings(next);
-    saveSettings(next);
+  const handlePushToggleEffect = useCallback((nextEnabled: boolean) => {
+    if (nextEnabled) {
+      const currentPerm = getNativePushPermissionStatus();
+      setPushPermissionStatus(currentPerm);
+      if (currentPerm === 'granted' || currentPerm === 'not_required') {
+        requestNativeFcmToken();
+      } else if (currentPerm === 'denied') {
+        requestNativePushPermission();
+      } else {
+        requestNativePushPermission();
+      }
+    } else {
+      void disablePushToken();
+    }
   }, []);
+
+  const updateSettings = useCallback(
+    (next: AppSettings) => {
+      const prevPush = settingsRef.current.pushNotificationsEnabled;
+      setSettings(next);
+      saveSettings(next);
+      if (prevPush !== next.pushNotificationsEnabled) {
+        handlePushToggleEffect(next.pushNotificationsEnabled);
+      }
+    },
+    [handlePushToggleEffect]
+  );
+
+  const refreshNotifications = useCallback(async (showSpinner = false) => {
+    if (showSpinner) {
+      setNotificationsLoading(true);
+      setNotificationsError(null);
+    }
+    const res = await fetchNotifications(50);
+    if (res.ok) {
+      setNotifications(res.notifications);
+      setUnreadNotificationsCount(res.unreadCount);
+      setNotificationsError(null);
+    } else if (showSpinner) {
+      setNotificationsError(res.error);
+    }
+    if (showSpinner) {
+      setNotificationsLoading(false);
+    }
+  }, []);
+
+  const handleOpenNotifications = useCallback(() => {
+    setPushPermissionStatus(getNativePushPermissionStatus());
+    setNotificationsOpen(true);
+    void refreshNotifications(true);
+  }, [refreshNotifications]);
+
+  const handleMarkNotificationRead = useCallback(async (notificationId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
+    );
+    const updatedUnread = await markNotificationRead(notificationId);
+    if (typeof updatedUnread === 'number') {
+      setUnreadNotificationsCount(updatedUnread);
+    } else {
+      setUnreadNotificationsCount((prev) => Math.max(0, prev - 1));
+    }
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(async () => {
+    const ok = await markAllNotificationsRead();
+    if (ok) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadNotificationsCount(0);
+    }
+  }, []);
+
+  const handleTogglePushFromModal = useCallback(
+    (nextEnabled: boolean) => {
+      updateSettings({ ...settingsRef.current, pushNotificationsEnabled: nextEnabled });
+    },
+    [updateSettings]
+  );
+
+  // Sync Firebase Analytics & Crashlytics preferences whenever settings change
+  useEffect(() => {
+    if (publicLegalRoute !== null) return;
+    syncFirebaseDiagnosticsPreferences({
+      analyticsEnabled: settings.analyticsEnabled,
+      crashReportsEnabled: settings.crashReportsEnabled,
+    });
+  }, [publicLegalRoute, settings.analyticsEnabled, settings.crashReportsEnabled]);
+
+  // Track non-blocking Firebase Analytics screen views safely on native Android
+  useEffect(() => {
+    if (publicLegalRoute !== null) return;
+    trackFirebaseEvent('screen_view', { screen_name: screen }, settings.analyticsEnabled);
+  }, [publicLegalRoute, screen, settings.analyticsEnabled]);
+
+  // Fetch initial notifications after profile hydration (never blocks or interrupts gameplay)
+  const profilePlayerId = profileData?.profile.playerId ?? null;
+  useEffect(() => {
+    if (publicLegalRoute !== null || !profilePlayerId) return;
+    void refreshNotifications(false);
+  }, [publicLegalRoute, profilePlayerId, refreshNotifications]);
+
+  // Native Firebase FCM token, notification permission, silent foreground alert, and Remote Config listeners
+  useEffect(() => {
+    if (publicLegalRoute !== null) return;
+    requestNativeRemoteConfigFetch();
+
+    const onPushPermission = (event: Event) => {
+      const detail = (event as CustomEvent<{ granted?: boolean; status?: string }>).detail;
+      const nextStatus =
+        detail?.granted === true
+          ? 'granted'
+          : detail?.status === 'not_required'
+            ? 'not_required'
+            : 'denied';
+      setPushPermissionStatus(nextStatus);
+      if (detail?.granted === true && settingsRef.current.pushNotificationsEnabled) {
+        requestNativeFcmToken();
+      }
+    };
+
+    const onFcmToken = (event: Event) => {
+      const detail = (event as CustomEvent<{ token?: string }>).detail;
+      const token = typeof detail?.token === 'string' ? detail.token.trim() : '';
+      if (!token || !settingsRef.current.pushNotificationsEnabled) return;
+      void registerPushToken(token, 'android');
+    };
+
+    const onForegroundNotification = () => {
+      // Silently refresh unread badge count; never interrupt active gameplay, timers, or chat
+      void refreshNotifications(false);
+    };
+
+    const onRemoteConfig = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      setRemoteConfig(parseNativeRemoteConfigDetail(detail));
+    };
+
+    const onOpenNotifications = () => {
+      // Never interrupt an active gameplay table when opening from a notification tap.
+      if (screenRef.current === 'table') {
+        void refreshNotifications(false);
+        return;
+      }
+      setPushPermissionStatus(getNativePushPermissionStatus());
+      setNotificationsOpen(true);
+      void refreshNotifications(true);
+    };
+
+    window.addEventListener('lastdonkey:native-push-permission', onPushPermission);
+    window.addEventListener('lastdonkey:native-fcm-token', onFcmToken);
+    window.addEventListener('lastdonkey:native-foreground-notification', onForegroundNotification);
+    window.addEventListener('lastdonkey:native-remote-config', onRemoteConfig);
+    window.addEventListener('lastdonkey:native-open-notifications', onOpenNotifications);
+    return () => {
+      window.removeEventListener('lastdonkey:native-push-permission', onPushPermission);
+      window.removeEventListener('lastdonkey:native-fcm-token', onFcmToken);
+      window.removeEventListener('lastdonkey:native-foreground-notification', onForegroundNotification);
+      window.removeEventListener('lastdonkey:native-remote-config', onRemoteConfig);
+      window.removeEventListener('lastdonkey:native-open-notifications', onOpenNotifications);
+    };
+  }, [publicLegalRoute, refreshNotifications]);
 
   // Complete same-tab Google OAuth redirect fallback (used when Brave/Safari blocks popups or clears window.opener)
   useEffect(() => {
@@ -1574,6 +1769,15 @@ export default function App() {
       setLocalGame(fresh);
       setScreen('table');
       playDealSound(settingsRef.current.soundEnabled);
+      trackFirebaseEvent(
+        'game_start',
+        {
+          mode: safeConfig.mode,
+          player_count: safeConfig.players.length,
+          difficulty: safeConfig.difficulty,
+        },
+        settingsRef.current.analyticsEnabled
+      );
     },
     [pushToast, updateSettings]
   );
@@ -1844,6 +2048,16 @@ export default function App() {
       startedAt: meta.startedAt,
       completedAt: Date.now(),
     });
+    trackFirebaseEvent(
+      'game_complete',
+      {
+        mode: 'bots',
+        player_count: localGame.players.length,
+        difficulty: localGame.difficulty,
+        is_donkey: localGame.donkeyPlayerId === humanSeat.id,
+      },
+      settingsRef.current.analyticsEnabled
+    );
   }, [onlineRoom, localLobby.mode, localGame]);
 
   // Local transition to results screen
@@ -2179,6 +2393,24 @@ export default function App() {
         onClose={() => setThemeModalOpen(false)}
       />
 
+      <NotificationsModal
+        open={notificationsOpen && screen !== 'table'}
+        notifications={notifications}
+        unreadCount={unreadNotificationsCount}
+        loading={notificationsLoading}
+        error={notificationsError}
+        pushEnabled={settings.pushNotificationsEnabled}
+        pushPermissionStatus={pushPermissionStatus}
+        onTogglePush={handleTogglePushFromModal}
+        onMarkRead={(id) => {
+          void handleMarkNotificationRead(id);
+        }}
+        onMarkAllRead={() => {
+          void handleMarkAllNotificationsRead();
+        }}
+        onClose={() => setNotificationsOpen(false)}
+      />
+
       {updateEvaluation.shouldShowModal &&
         updateEvaluation.mode !== 'none' &&
         updateEvaluation.installedVersionLabel &&
@@ -2361,7 +2593,11 @@ export default function App() {
             setReturnScreen('welcome');
             setScreen('profile');
           }}
-          externalError={homeError}
+          unreadNotificationsCount={unreadNotificationsCount}
+          onOpenNotifications={handleOpenNotifications}
+          isAdmin={isAdminAccount}
+          onOpenAdminDashboard={() => setScreen('admin')}
+          externalError={homeError ?? (remoteConfig.maintenanceMode ? remoteConfig.announcementBanner || 'Maintenance in progress. Please check back shortly.' : null)}
           onDismissError={() => setHomeError(null)}
         />
       );
@@ -2827,6 +3063,10 @@ export default function App() {
           backLabel={returnScreen === 'table' ? 'Return to Table' : 'Back'}
         />
       );
+    }
+
+    if (screen === 'admin' && isAdminAccount) {
+      return <AdminDashboardScreen onBack={() => setScreen('welcome')} />;
     }
 
     return (

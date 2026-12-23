@@ -22,8 +22,10 @@ import {
   createGoogleAuthorizationRequest,
   exchangeGoogleCodeForProfile,
   getAppUrl,
+  getFirebaseProjectId,
   getGoogleWebClientId,
   isAllowedRequestOrigin,
+  isFirebaseAuthConfigured,
   isGoogleNativeIdTokenConfigured,
   isHttpsAppUrl,
   issueGoogleExchangeTicket,
@@ -32,9 +34,13 @@ import {
   parseAllCookies,
   renderOAuthCallbackHtml,
   resolveOAuthCookieSameSite,
+  verifyFirebaseIdToken,
   verifyGoogleIdToken,
   type NativeGoogleAuthPurpose,
 } from './src/server/googleOAuth.ts';
+import { isAuthorizedAdminAccount } from './src/server/adminAuth.ts';
+import { AdminService } from './src/server/adminService.ts';
+import { NotificationService } from './src/server/notificationService.ts';
 import { LeaderboardService } from './src/server/leaderboardService.ts';
 import {
   ProfileStore,
@@ -81,6 +87,8 @@ const db = createLastDonkeyDb();
 const profileStore = new ProfileStore(db, serverOwnership);
 const authService = new AuthService(db, profileStore);
 const leaderboardService = new LeaderboardService(db);
+const notificationService = new NotificationService(db);
+const adminService = new AdminService(db);
 const runtime = createMultiplayerRuntime({ db, profileStore, authService, leaderboardService });
 const { roomManager } = runtime;
 const startedAtMs = Date.now();
@@ -440,9 +448,25 @@ async function startServer() {
     return account ? account.playerId : null;
   };
 
+  const requireAdminAccount = async (
+    req: express.Request,
+    res: express.Response
+  ): Promise<AuthenticatedAccountDetails | null> => {
+    const account = await requireAuthenticatedAccount(req, res);
+    if (!account) return null;
+    const allowed = await isAuthorizedAdminAccount(db, account);
+    if (!allowed) {
+      res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'Admin access required.' });
+      return null;
+    }
+    return account;
+  };
+
   const allowAuthMutation = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 25 });
   const allowVerificationSend = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 15 });
   const allowLeaderboardRead = createIpRateLimiter({ windowMs: 60_000, maxRequests: 90 });
+  const allowNotificationsMutation = createIpRateLimiter({ windowMs: 60_000, maxRequests: 60 });
+  const allowAdminMutation = createIpRateLimiter({ windowMs: 60_000, maxRequests: 30 });
   const allowPublicAccountDeletion = createIpRateLimiter({
     windowMs: 15 * 60_000,
     maxRequests: 10,
@@ -728,9 +752,10 @@ async function startServer() {
         return;
       }
 
+      const isAdmin = await isAuthorizedAdminAccount(db, account);
       res.json({
         ok: true,
-        account,
+        account: { ...account, isAdmin },
         sessionToken: ticket.sessionToken,
       });
     } catch (err) {
@@ -784,6 +809,8 @@ async function startServer() {
         serverClientId: getGoogleWebClientId(),
         nonce,
         purpose,
+        firebaseAuthEnabled: isFirebaseAuthConfigured(),
+        ...(isFirebaseAuthConfigured() ? { firebaseProjectId: getFirebaseProjectId() } : {}),
       });
     } catch (err) {
       next(err);
@@ -827,6 +854,8 @@ async function startServer() {
 
       const body = (req.body ?? {}) as Record<string, unknown>;
       const idToken = typeof body.idToken === 'string' ? body.idToken : '';
+      const firebaseIdToken =
+        typeof body.firebaseIdToken === 'string' ? body.firebaseIdToken : '';
       const nonce = typeof body.nonce === 'string' ? body.nonce : '';
       const rawPurpose = typeof body.purpose === 'string' ? body.purpose.trim() : 'signin';
       if (rawPurpose !== 'signin' && rawPurpose !== 'delete_verify') {
@@ -849,27 +878,97 @@ async function startServer() {
         return;
       }
 
-      const verifyRes = await verifyGoogleIdToken({
-        idToken,
-        expectedNonce: nonce,
-      });
-      if (!verifyRes.ok) {
-        const status =
-          verifyRes.code === 'GOOGLE_OAUTH_NOT_CONFIGURED' || verifyRes.code === 'JWKS_UNAVAILABLE'
-            ? 503
-            : 401;
-        res.status(status).json({
-          ok: false,
-          code: verifyRes.code,
-          error: verifyRes.message,
+      let verifiedProfile:
+        | { sub: string; email: string; emailVerified: boolean; name: string }
+        | null = null;
+
+      if (firebaseIdToken.trim() && isFirebaseAuthConfigured()) {
+        // When Android supplies BOTH the Credential Manager Google ID token (carrying our single-use nonce)
+        // and the exchanged Firebase Auth ID token, verify BOTH cryptographically.
+        if (idToken.trim()) {
+          const googleCheck = await verifyGoogleIdToken({ idToken, expectedNonce: nonce });
+          if (!googleCheck.ok) {
+            const status =
+              googleCheck.code === 'GOOGLE_OAUTH_NOT_CONFIGURED' || googleCheck.code === 'JWKS_UNAVAILABLE'
+                ? 503
+                : 401;
+            res.status(status).json({
+              ok: false,
+              code: googleCheck.code,
+              error: googleCheck.message,
+            });
+            return;
+          }
+          const firebaseCheck = await verifyFirebaseIdToken({
+            idToken: firebaseIdToken,
+            requireRecentAuth: true,
+          });
+          if (!firebaseCheck.ok) {
+            const status =
+              firebaseCheck.code === 'FIREBASE_AUTH_NOT_CONFIGURED' ||
+              firebaseCheck.code === 'JWKS_UNAVAILABLE'
+                ? 503
+                : 401;
+            res.status(status).json({
+              ok: false,
+              code: firebaseCheck.code,
+              error: firebaseCheck.message,
+            });
+            return;
+          }
+          if (firebaseCheck.profile.email !== googleCheck.profile.email) {
+            res.status(401).json({
+              ok: false,
+              code: 'TOKEN_IDENTITY_MISMATCH',
+              error: 'Authentication verification mismatch. Please try again.',
+            });
+            return;
+          }
+          verifiedProfile = googleCheck.profile;
+        } else {
+          const firebaseCheck = await verifyFirebaseIdToken({
+            idToken: firebaseIdToken,
+            requireRecentAuth: true,
+          });
+          if (!firebaseCheck.ok) {
+            const status =
+              firebaseCheck.code === 'FIREBASE_AUTH_NOT_CONFIGURED' ||
+              firebaseCheck.code === 'JWKS_UNAVAILABLE'
+                ? 503
+                : 401;
+            res.status(status).json({
+              ok: false,
+              code: firebaseCheck.code,
+              error: firebaseCheck.message,
+            });
+            return;
+          }
+          verifiedProfile = firebaseCheck.profile;
+        }
+      } else {
+        const verifyRes = await verifyGoogleIdToken({
+          idToken,
+          expectedNonce: nonce,
         });
-        return;
+        if (!verifyRes.ok) {
+          const status =
+            verifyRes.code === 'GOOGLE_OAUTH_NOT_CONFIGURED' || verifyRes.code === 'JWKS_UNAVAILABLE'
+              ? 503
+              : 401;
+          res.status(status).json({
+            ok: false,
+            code: verifyRes.code,
+            error: verifyRes.message,
+          });
+          return;
+        }
+        verifiedProfile = verifyRes.profile;
       }
 
       const signInResult = await authService.completeGoogleSignIn({
-        googleSubject: verifyRes.profile.sub,
-        email: verifyRes.profile.email,
-        displayName: verifyRes.profile.name,
+        googleSubject: verifiedProfile.sub,
+        email: verifiedProfile.email,
+        displayName: verifiedProfile.name,
         existingGuestPlayerId: purpose === 'signin' ? nonceCheck.guestPlayerId : null,
         userAgent: req.header('user-agent') ?? null,
       });
@@ -882,9 +981,10 @@ async function startServer() {
         return;
       }
 
+      const isAdmin = await isAuthorizedAdminAccount(db, signInResult.account);
       res.json({
         ok: true,
-        account: signInResult.account,
+        account: { ...signInResult.account, isAdmin },
         sessionToken: signInResult.sessionToken,
       });
     } catch (err) {
@@ -1317,7 +1417,8 @@ async function startServer() {
         res.status(404).json({ ok: false, error: 'Profile not found.' });
         return;
       }
-      res.json({ ok: true, ...data, account });
+      const isAdmin = await isAuthorizedAdminAccount(db, account);
+      res.json({ ok: true, ...data, account: { ...account, isAdmin } });
     } catch (err) {
       next(err);
     }
@@ -1444,6 +1545,171 @@ async function startServer() {
         return;
       }
       res.status(201).json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // =========================================================================
+  // NOTIFICATIONS & FCM DEVICE TOKEN API (Turso-backed, never interrupts games)
+  // =========================================================================
+
+  app.get('/api/notifications', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
+      const result = await notificationService.listForPlayer(
+        playerId,
+        Number.isFinite(limitRaw) ? limitRaw : 50
+      );
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/notifications/read', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowNotificationsMutation(req)) {
+        res.status(429).json({ ok: false, error: 'Too many requests. Please slow down.' });
+        return;
+      }
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const notificationId = typeof body.notificationId === 'string' ? body.notificationId : '';
+      const result = await notificationService.markRead(playerId, notificationId);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/notifications/read-all', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowNotificationsMutation(req)) {
+        res.status(429).json({ ok: false, error: 'Too many requests. Please slow down.' });
+        return;
+      }
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const result = await notificationService.markAllRead(playerId);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/notifications/push-token', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowNotificationsMutation(req)) {
+        res.status(429).json({ ok: false, error: 'Too many requests. Please slow down.' });
+        return;
+      }
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await notificationService.upsertPushToken({
+        playerId,
+        token: typeof body.token === 'string' ? body.token : '',
+        platform: typeof body.platform === 'string' ? body.platform : 'android',
+        enabled: body.enabled !== false,
+      });
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/notifications/push-token', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowNotificationsMutation(req)) {
+        res.status(429).json({ ok: false, error: 'Too many requests. Please slow down.' });
+        return;
+      }
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const token = typeof body.token === 'string' ? body.token : undefined;
+      await notificationService.disablePushTokensForPlayer(playerId, token);
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // =========================================================================
+  // SECURE ADMIN DASHBOARD API (Strict fail-closed RBAC allowlist)
+  // =========================================================================
+
+  app.get('/api/admin/overview', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const overview = await adminService.getOverview();
+      res.json({ ok: true, overview });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/admin/players', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
+      const offsetRaw = typeof req.query.offset === 'string' ? Number(req.query.offset) : 0;
+      const result = await adminService.listPlayers({
+        search,
+        limit: Number.isFinite(limitRaw) ? limitRaw : 50,
+        offset: Number.isFinite(offsetRaw) ? offsetRaw : 0,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/admin/notifications/send', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAdminMutation(req)) {
+        res.status(429).json({ ok: false, error: 'Too many admin notification requests.' });
+        return;
+      }
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const sent = await notificationService.sendNotification({
+        recipientPlayerId:
+          typeof body.recipientPlayerId === 'string' && body.recipientPlayerId.trim()
+            ? body.recipientPlayerId.trim()
+            : null,
+        title: typeof body.title === 'string' ? body.title : '',
+        body: typeof body.body === 'string' ? body.body : '',
+        category: typeof body.category === 'string' ? body.category : 'announcement',
+        actionUrl: typeof body.actionUrl === 'string' ? body.actionUrl : null,
+        createdByPlayerId: admin.playerId,
+        sendPush: body.sendPush === true,
+      });
+      if (!sent.ok) {
+        res.status(sent.status).json({ ok: false, error: sent.error });
+        return;
+      }
+      res.status(201).json(sent);
     } catch (err) {
       next(err);
     }

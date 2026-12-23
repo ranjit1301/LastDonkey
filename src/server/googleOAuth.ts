@@ -942,3 +942,307 @@ export async function verifyGoogleIdToken(
   };
 }
 
+// =========================================================================
+// FIREBASE AUTHENTICATION — FIREBASE ID TOKEN VERIFICATION
+// =========================================================================
+
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const MAX_FIREBASE_AUTH_AGE_SECONDS = 5 * 60; // Require recent sign-in when used standalone
+
+const globalFirebaseOAuthStore = globalThis as typeof globalThis & {
+  __ldFirebaseJwksCache?: CachedGoogleJwks | null;
+};
+
+export function getFirebaseProjectId(
+  env: Record<string, string | undefined> = process.env
+): string {
+  return env.FIREBASE_PROJECT_ID?.trim() || '';
+}
+
+export function isFirebaseAuthConfigured(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return Boolean(getFirebaseProjectId(env));
+}
+
+async function fetchFirebasePublicJwks(forceRefresh = false): Promise<GoogleJwk[]> {
+  const now = Date.now();
+  const cached = globalFirebaseOAuthStore.__ldFirebaseJwksCache;
+  if (!forceRefresh && cached && cached.expiresAt > now && cached.keys.length > 0) {
+    return cached.keys;
+  }
+
+  const res = await fetch(FIREBASE_CERTS_URL, {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error('Failed to fetch Firebase signing certificates.');
+  }
+  const data = (await res.json()) as { keys?: unknown };
+  const keys = Array.isArray(data.keys)
+    ? data.keys.filter(
+        (k): k is GoogleJwk =>
+          Boolean(k && typeof k === 'object') &&
+          (k as GoogleJwk).kty === 'RSA' &&
+          typeof (k as GoogleJwk).n === 'string' &&
+          typeof (k as GoogleJwk).e === 'string'
+      )
+    : [];
+  if (keys.length === 0) {
+    throw new Error('Firebase signing certificates response contained no RSA keys.');
+  }
+
+  const ttlMs = parseCacheControlMaxAgeMs(res.headers.get('cache-control'));
+  globalFirebaseOAuthStore.__ldFirebaseJwksCache = {
+    keys,
+    expiresAt: now + ttlMs,
+  };
+  return keys;
+}
+
+export interface VerifyFirebaseIdTokenOptions {
+  idToken: string;
+  env?: Record<string, string | undefined>;
+  nowMs?: number;
+  getJwks?: (forceRefresh: boolean) => Promise<GoogleJwk[]>;
+  skipReplayStore?: boolean;
+  /** Enforce recent auth_time (default true) to mitigate stale/stolen Firebase ID tokens. */
+  requireRecentAuth?: boolean;
+}
+
+/**
+ * Cryptographically verifies a Firebase Auth ID token issued after Google Sign-In
+ * (RS256 signature via Google securetoken JWKS, issuer, audience == FIREBASE_PROJECT_ID,
+ * expiry/iat, optional auth_time freshness, verified email, and SHA-256 replay protection).
+ * Extracts the underlying Google provider subject (`firebase.identities['google.com'][0]`)
+ * when available so existing player IDs linked by Google `sub` are preserved seamlessly.
+ */
+export async function verifyFirebaseIdToken(
+  options: VerifyFirebaseIdTokenOptions
+): Promise<{ ok: true; profile: GoogleOAuthProfile } | { ok: false; code: string; message: string }> {
+  const env = options.env ?? process.env;
+  const projectId = getFirebaseProjectId(env);
+  if (!projectId) {
+    return {
+      ok: false,
+      code: 'FIREBASE_AUTH_NOT_CONFIGURED',
+      message: 'Firebase Authentication is not configured on this server yet.',
+    };
+  }
+
+  const rawToken = typeof options.idToken === 'string' ? options.idToken.trim() : '';
+  if (!rawToken || rawToken.length > MAX_ID_TOKEN_LENGTH) {
+    return {
+      ok: false,
+      code: 'INVALID_ID_TOKEN',
+      message: 'Invalid Firebase sign-in token. Please try again.',
+    };
+  }
+
+  const parts = rawToken.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    return {
+      ok: false,
+      code: 'INVALID_ID_TOKEN',
+      message: 'Malformed Firebase sign-in token. Please try again.',
+    };
+  }
+
+  const header = decodeBase64UrlJson(parts[0]);
+  const payload = decodeBase64UrlJson(parts[1]);
+  if (!header || !payload) {
+    return {
+      ok: false,
+      code: 'INVALID_ID_TOKEN',
+      message: 'Malformed Firebase sign-in token. Please try again.',
+    };
+  }
+
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid.trim()) {
+    return {
+      ok: false,
+      code: 'INVALID_ID_TOKEN',
+      message: 'Unsupported Firebase sign-in token format. Please try again.',
+    };
+  }
+
+  const kid = header.kid.trim();
+  const getJwks = options.getJwks ?? fetchFirebasePublicJwks;
+  let jwk: GoogleJwk | undefined;
+  try {
+    const keys = await getJwks(false);
+    jwk = keys.find((k) => k.kid === kid);
+    if (!jwk) {
+      const refreshedKeys = await getJwks(true);
+      jwk = refreshedKeys.find((k) => k.kid === kid);
+    }
+  } catch {
+    return {
+      ok: false,
+      code: 'JWKS_UNAVAILABLE',
+      message: 'Could not reach Firebase authentication services. Please try again shortly.',
+    };
+  }
+
+  if (!jwk) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_SIGNATURE',
+      message: 'Firebase sign-in token could not be verified. Please try again.',
+    };
+  }
+
+  let signatureValid = false;
+  try {
+    const publicKey = crypto.createPublicKey({
+      key: jwk as unknown as crypto.JsonWebKey,
+      format: 'jwk',
+    });
+    const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8');
+    const signature = Buffer.from(parts[2], 'base64url');
+    signatureValid = crypto.verify('RSA-SHA256', signingInput, publicKey, signature);
+  } catch {
+    signatureValid = false;
+  }
+
+  if (!signatureValid) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_SIGNATURE',
+      message: 'Firebase sign-in token signature verification failed.',
+    };
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+
+  const expectedIss = `https://securetoken.google.com/${projectId}`;
+  const iss = typeof payload.iss === 'string' ? payload.iss.trim() : '';
+  if (iss !== expectedIss) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_ISSUER',
+      message: 'Firebase sign-in token issuer is invalid.',
+    };
+  }
+
+  const aud = typeof payload.aud === 'string' ? payload.aud.trim() : '';
+  if (aud !== projectId) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_AUDIENCE',
+      message: 'Firebase sign-in token is not valid for this application.',
+    };
+  }
+
+  const exp = typeof payload.exp === 'number' && Number.isFinite(payload.exp) ? payload.exp : 0;
+  if (exp <= 0 || nowSec > exp + CLOCK_SKEW_SECONDS) {
+    return {
+      ok: false,
+      code: 'TOKEN_EXPIRED',
+      message: 'Firebase sign-in token has expired. Please try again.',
+    };
+  }
+
+  const iat = typeof payload.iat === 'number' && Number.isFinite(payload.iat) ? payload.iat : 0;
+  if (iat <= 0 || iat > nowSec + CLOCK_SKEW_SECONDS) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN_TIME',
+      message: 'Firebase sign-in token timestamp is invalid. Please try again.',
+    };
+  }
+
+  const authTime =
+    typeof payload.auth_time === 'number' && Number.isFinite(payload.auth_time)
+      ? payload.auth_time
+      : 0;
+  if (authTime <= 0 || authTime > nowSec + CLOCK_SKEW_SECONDS) {
+    return {
+      ok: false,
+      code: 'INVALID_AUTH_TIME',
+      message: 'Firebase sign-in authentication time is invalid. Please try again.',
+    };
+  }
+  if (
+    options.requireRecentAuth !== false &&
+    nowSec - authTime > MAX_FIREBASE_AUTH_AGE_SECONDS + CLOCK_SKEW_SECONDS
+  ) {
+    return {
+      ok: false,
+      code: 'STALE_AUTH_TOKEN',
+      message: 'Please sign in again to verify your Google account.',
+    };
+  }
+
+  const firebaseClaim =
+    payload.firebase && typeof payload.firebase === 'object' && !Array.isArray(payload.firebase)
+      ? (payload.firebase as Record<string, unknown>)
+      : null;
+  const identities =
+    firebaseClaim?.identities &&
+    typeof firebaseClaim.identities === 'object' &&
+    !Array.isArray(firebaseClaim.identities)
+      ? (firebaseClaim.identities as Record<string, unknown>)
+      : null;
+  const googleIds = Array.isArray(identities?.['google.com'])
+    ? (identities?.['google.com'] as unknown[])
+    : null;
+  const googleSub =
+    googleIds && typeof googleIds[0] === 'string' && googleIds[0].trim()
+      ? googleIds[0].trim()
+      : '';
+  const firebaseUid = typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  const sub = googleSub || firebaseUid;
+  const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  const emailVerified = payload.email_verified === true;
+
+  if (!firebaseUid || !sub || !email || !email.includes('@')) {
+    return {
+      ok: false,
+      code: 'INVALID_GOOGLE_PROFILE',
+      message: 'Firebase account did not provide a valid email address.',
+    };
+  }
+  if (!emailVerified) {
+    return {
+      ok: false,
+      code: 'EMAIL_NOT_VERIFIED',
+      message: 'Your Google account email address must be verified before signing in.',
+    };
+  }
+
+  if (!options.skipReplayStore) {
+    pruneMap(consumedIdTokenHashes, nowMs);
+    const tokenHash = sha256Hex(rawToken);
+    if (consumedIdTokenHashes.has(tokenHash)) {
+      return {
+        ok: false,
+        code: 'TOKEN_REPLAYED',
+        message: 'This sign-in token has already been used. Please try again.',
+      };
+    }
+    consumedIdTokenHashes.set(tokenHash, {
+      expiresAt: (exp + CLOCK_SKEW_SECONDS + 30) * 1000,
+    });
+  }
+
+  const rawName =
+    typeof payload.name === 'string' && payload.name.trim()
+      ? payload.name.trim()
+      : email.split('@')[0] || 'Player';
+
+  return {
+    ok: true,
+    profile: {
+      sub,
+      email,
+      emailVerified: true,
+      name: rawName,
+    },
+  };
+}
+
+
