@@ -149,4 +149,65 @@ describe('Docker Production Runtime Dependency Audit', () => {
       `Server imports packages missing from package.json dependencies (omitted by npm ci --omit=dev): ${missingProdDeps.join(', ')}`
     );
   });
+
+  it('keeps package-lock.json in sync with package.json including sharp and optional platform binaries', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const lock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8')) as {
+      lockfileVersion?: number;
+      packages?: Record<
+        string,
+        {
+          version?: string;
+          dependencies?: Record<string, string>;
+          devDependencies?: Record<string, string>;
+          optionalDependencies?: Record<string, string>;
+        }
+      >;
+    };
+
+    assert.equal(lock.lockfileVersion, 3, 'Expected lockfileVersion 3 for npm 10 / Node 22');
+    const rootEntry = lock.packages?.[''];
+    assert.ok(rootEntry, 'Expected root package entry in package-lock.json');
+    assert.deepEqual(
+      rootEntry.dependencies,
+      pkg.dependencies,
+      'package-lock.json root dependencies are out of sync with package.json'
+    );
+    assert.deepEqual(
+      rootEntry.devDependencies,
+      pkg.devDependencies,
+      'package-lock.json root devDependencies are out of sync with package.json'
+    );
+
+    const sharpEntry = lock.packages?.['node_modules/sharp'];
+    assert.ok(sharpEntry?.version, 'Expected node_modules/sharp in package-lock.json');
+    assert.equal(sharpEntry.version, '0.35.6');
+
+    const allDeclared = {
+      ...(pkg.dependencies ?? {}),
+      ...(pkg.devDependencies ?? {}),
+    };
+    const missingLocked = Object.keys(allDeclared).filter(
+      (name) => !lock.packages?.[`node_modules/${name}`]
+    );
+    assert.deepEqual(
+      missingLocked,
+      [],
+      `Packages missing from package-lock.json: ${missingLocked.join(', ')}`
+    );
+
+    for (const optName of Object.keys(sharpEntry.optionalDependencies ?? {})) {
+      assert.ok(
+        lock.packages?.[`node_modules/${optName}`],
+        `Missing sharp optional platform package in lockfile: ${optName}`
+      );
+    }
+
+    const dockerfile = fs.readFileSync(path.join(REPO_ROOT, 'Dockerfile'), 'utf8');
+    assert.ok(dockerfile.includes('RUN npm ci --no-audit --no-fund'));
+    assert.ok(dockerfile.includes('RUN npm ci --omit=dev --no-audit --no-fund'));
+  });
 });

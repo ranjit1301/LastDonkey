@@ -1,0 +1,51 @@
+name: CI Dependency & Build Checks
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-lockfile-and-build:
+    name: Verify Lockfile, Tests, Types & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22.22.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: 'npm'
+
+      - name: Verify package.json and package-lock.json consistency
+        run: npm ci --no-audit --no-fund --dry-run
+
+      - name: Clean install (all dependencies)
+        run: npm ci --no-audit --no-fund
+
+      - name: Clean production-only install (matches Dockerfile stage 2)
+        run: |
+          PROD_TMP="$(mktemp -d)"
+          trap 'rm -rf "$PROD_TMP"' EXIT
+          cp package.json package-lock.json "$PROD_TMP/"
+          npm --prefix "$PROD_TMP" ci --omit=dev --no-audit --no-fund
+          node --input-type=module -e "import { createRequire } from 'node:module'; const req = createRequire('$PROD_TMP/package.json'); const sharp = req('sharp'); console.log('sharp ok:', sharp.versions.sharp);"
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Run regression tests
+        run: npm test
+
+      - name: Build production web bundle
+        run: npm run build
