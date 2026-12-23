@@ -43,6 +43,7 @@ import {
 } from '../lib/profileAccordion';
 import { AccountAuthPanel, type AccountPanelMode } from '../components/AccountAuthPanel';
 import {
+  deleteMyCustomAvatar,
   ensureGuestProfile,
   fetchMyProfile,
   recoverProfileByCode,
@@ -487,7 +488,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
     setSaving(true);
     setFeedback(null);
-    const res = await updateMyProfile({ avatarId });
+    const res = await updateMyProfile({ avatarId, customAvatarUrl: null });
     setSaving(false);
     if (!res.ok) {
       setFeedback({ kind: 'error', text: res.error });
@@ -500,6 +501,46 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
     setAvatarPickerOpen(false);
     setFeedback({ kind: 'success', text: 'Profile avatar updated.' });
+  };
+
+  const handleUploadPhoto = async (dataUrl: string) => {
+    if (!profile) {
+      setFeedback({ kind: 'info', text: 'Finishing profile setup — please try again in a moment.' });
+      return;
+    }
+    setSaving(true);
+    setFeedback(null);
+    const res = await updateMyProfile({ customAvatarUrl: dataUrl });
+    setSaving(false);
+    if (!res.ok) {
+      setFeedback({ kind: 'error', text: res.error });
+      return;
+    }
+    if (data) {
+      const next = { ...data, profile: res.profile };
+      setData(next);
+      onProfileSynced(next, recoveryCode || undefined);
+    }
+    setAvatarPickerOpen(false);
+    setFeedback({ kind: 'success', text: 'Custom photo saved.' });
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!profile) return;
+    setSaving(true);
+    setFeedback(null);
+    const res = await deleteMyCustomAvatar();
+    setSaving(false);
+    if (!res.ok) {
+      setFeedback({ kind: 'error', text: res.error });
+      return;
+    }
+    if (data) {
+      const next = { ...data, profile: res.profile };
+      setData(next);
+      onProfileSynced(next, recoveryCode || undefined);
+    }
+    setFeedback({ kind: 'success', text: 'Custom photo removed.' });
   };
 
   const handleRotateCode = async () => {
@@ -658,6 +699,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 type="human"
                 avatarColor={avatarProfile?.accentColor ?? '#1F5C3B'}
                 avatarId={profile?.avatarId}
+                customAvatarUrl={profile?.customAvatarUrl}
                 size="lg"
                 animated={false}
               />
@@ -713,7 +755,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <div className="rounded-2xl skeuo-recessed p-3.5">
               <AvatarPicker
                 selectedAvatarId={profile?.avatarId ?? ''}
+                customAvatarUrl={profile?.customAvatarUrl}
+                allowUploadPhoto
                 onSelect={(id) => void handleSelectAvatar(id)}
+                onUploadPhoto={(dataUrl) => void handleUploadPhoto(dataUrl)}
+                onRemovePhoto={() => void handleRemovePhoto()}
                 compact
               />
             </div>

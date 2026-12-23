@@ -38,6 +38,12 @@ import {
   triggerRangVapasHaptic,
 } from './lib/audio';
 import {
+  disposeBackgroundMusic,
+  setBackgroundMusicDucked,
+  setBackgroundMusicEnabled,
+  setBackgroundMusicVolume,
+} from './lib/backgroundMusic';
+import {
   isCapacitorAndroidRuntime,
   MultiplayerClient,
   type ConnectionStatusInfo,
@@ -1495,6 +1501,7 @@ export default function App() {
             ...settingsRef.current,
             playerName: res.data.profile.nickname,
             selectedAvatarId: res.data.profile.avatarId,
+            customAvatarUrl: res.data.profile.customAvatarUrl ?? settingsRef.current.customAvatarUrl,
           });
           pushToast('success', `Signed in with Google as ${res.data.profile.nickname}.`);
         } else {
@@ -1529,11 +1536,16 @@ export default function App() {
         Boolean(res.data.profile.nickname) &&
         res.data.profile.nickname.trim().toLowerCase() !== 'guest player';
       const shouldAdoptAvatar = !curr.selectedAvatarId && Boolean(res.data.profile.avatarId);
-      if (shouldAdoptName || shouldAdoptAvatar) {
+      const shouldAdoptCustomAvatar =
+        !curr.customAvatarUrl && Boolean(res.data.profile.customAvatarUrl);
+      if (shouldAdoptName || shouldAdoptAvatar || shouldAdoptCustomAvatar) {
         updateSettings({
           ...curr,
           playerName: shouldAdoptName ? res.data.profile.nickname : curr.playerName,
           selectedAvatarId: shouldAdoptAvatar ? res.data.profile.avatarId : curr.selectedAvatarId,
+          customAvatarUrl: shouldAdoptCustomAvatar
+            ? (res.data.profile.customAvatarUrl ?? '')
+            : curr.customAvatarUrl,
         });
       }
     });
@@ -1674,13 +1686,46 @@ export default function App() {
     }
   }, [updateEvaluation]);
 
-  const syncProfileIdentity = useCallback((updates: { nickname?: string; avatarId?: string }) => {
-    if (!updates.nickname && !updates.avatarId) return;
-    void updateMyProfile(updates).then((res) => {
-      if (res.ok) {
-        setProfileData((prev) => (prev ? { ...prev, profile: res.profile } : prev));
-      }
-    });
+  const syncProfileIdentity = useCallback(
+    (updates: { nickname?: string; avatarId?: string; customAvatarUrl?: string | null }) => {
+      if (!updates.nickname && !updates.avatarId && updates.customAvatarUrl === undefined) return;
+      void updateMyProfile(updates).then((res) => {
+        if (res.ok) {
+          setProfileData((prev) => (prev ? { ...prev, profile: res.profile } : prev));
+          if (updates.customAvatarUrl !== undefined) {
+            const nextUrl = res.profile.customAvatarUrl ?? '';
+            if (settingsRef.current.customAvatarUrl !== nextUrl) {
+              updateSettings({
+                ...settingsRef.current,
+                customAvatarUrl: nextUrl,
+              });
+            }
+          }
+        }
+      });
+    },
+    [updateSettings]
+  );
+
+  // Keep background music strictly independent of SFX, timer ticks, and voice chat.
+  // Plays softly during live gameplay across all 4 modes when enabled, ducks during voice chat,
+  // and automatically pauses when the app goes into the background.
+  useEffect(() => {
+    setBackgroundMusicVolume(settings.musicVolume);
+  }, [settings.musicVolume]);
+
+  useEffect(() => {
+    setBackgroundMusicDucked(isVoiceSessionActive);
+  }, [isVoiceSessionActive]);
+
+  useEffect(() => {
+    setBackgroundMusicEnabled(settings.musicEnabled && screen === 'table');
+  }, [settings.musicEnabled, screen]);
+
+  useEffect(() => {
+    return () => {
+      disposeBackgroundMusic();
+    };
   }, []);
 
   const openRulesFrom = (from: AppScreen) => {
@@ -1744,14 +1789,19 @@ export default function App() {
       setPracticeEndedEarly(false);
       setLocalLobby(safeConfig);
       updateSettings({ ...settingsRef.current, defaultDifficulty: safeConfig.difficulty });
+      const playersWithCustomAvatar = safeConfig.players.map((p, idx) =>
+        idx === 0 && p.type === 'human' && !p.customAvatarUrl && settingsRef.current.customAvatarUrl
+          ? { ...p, customAvatarUrl: settingsRef.current.customAvatarUrl }
+          : p
+      );
       const playersForMatch = options?.isRematch
         ? randomizeRematchSeatingOrder(
-            safeConfig.players,
+            playersWithCustomAvatar,
             (p) => p.id,
             options.previousSeatOrder,
             createUnbiasedRng()
           )
-        : safeConfig.players;
+        : playersWithCustomAvatar;
       const fresh = createInitialGameState(playersForMatch, {
         difficulty: safeConfig.difficulty,
       });
@@ -2470,6 +2520,7 @@ export default function App() {
         <WelcomeScreen
           initialPlayerName={settings.playerName}
           initialAvatarId={settings.selectedAvatarId}
+          initialCustomAvatarUrl={settings.customAvatarUrl}
           incomingInvite={incomingInvite}
           onClearIncomingInvite={clearInviteParams}
           onSavePlayerName={(playerName) => updateSettings({ ...settings, playerName })}
@@ -2478,8 +2529,14 @@ export default function App() {
             if (trimmed) syncProfileIdentity({ nickname: trimmed });
           }}
           onSaveAvatarId={(selectedAvatarId) => {
-            updateSettings({ ...settings, selectedAvatarId });
-            if (selectedAvatarId) syncProfileIdentity({ avatarId: selectedAvatarId });
+            updateSettings({ ...settings, selectedAvatarId, customAvatarUrl: '' });
+            if (selectedAvatarId) {
+              syncProfileIdentity({ avatarId: selectedAvatarId, customAvatarUrl: null });
+            }
+          }}
+          onSaveCustomAvatarUrl={(customAvatarUrl) => {
+            updateSettings({ ...settings, customAvatarUrl });
+            syncProfileIdentity({ customAvatarUrl: customAvatarUrl || null });
           }}
           onOpenPublicRooms={(playerName, avatarId) => {
             updateSettings({
@@ -2678,6 +2735,7 @@ export default function App() {
               ...settingsRef.current,
               playerName: nextData.profile.nickname,
               selectedAvatarId: nextData.profile.avatarId,
+              customAvatarUrl: nextData.profile.customAvatarUrl ?? '',
             });
           }}
           onBack={() => {
@@ -2752,9 +2810,26 @@ export default function App() {
           onUpdateLocalConfig={(next) => {
             const safe = sanitizeLocalLobbyConfig(next);
             setLocalLobby(safe);
-            const hostAvatarId = safe.players[0]?.avatarId;
-            if (hostAvatarId && hostAvatarId !== settings.selectedAvatarId) {
-              updateSettings({ ...settings, selectedAvatarId: hostAvatarId });
+            const hostSeat = safe.players[0];
+            const hostAvatarId = hostSeat?.avatarId;
+            const hostCustomAvatarUrl = hostSeat?.customAvatarUrl ?? '';
+            if (
+              (hostAvatarId && hostAvatarId !== settings.selectedAvatarId) ||
+              hostCustomAvatarUrl !== settings.customAvatarUrl
+            ) {
+              updateSettings({
+                ...settings,
+                ...(hostAvatarId ? { selectedAvatarId: hostAvatarId } : {}),
+                customAvatarUrl: hostCustomAvatarUrl,
+              });
+              syncProfileIdentity({
+                ...(hostAvatarId && hostAvatarId !== settings.selectedAvatarId
+                  ? { avatarId: hostAvatarId }
+                  : {}),
+                ...(hostCustomAvatarUrl !== settings.customAvatarUrl
+                  ? { customAvatarUrl: hostCustomAvatarUrl || null }
+                  : {}),
+              });
             }
           }}
           onStartLocalGame={(config) => startLocalMatch(config)}
@@ -2863,6 +2938,9 @@ export default function App() {
               onContinueTrick={handleLocalContinueTrick}
               onToggleSound={() =>
                 updateSettings({ ...settings, soundEnabled: !settings.soundEnabled })
+              }
+              onToggleMusic={() =>
+                updateSettings({ ...settings, musicEnabled: !settings.musicEnabled })
               }
               onToggleOpenHands={() =>
                 updateSettings({ ...settings, openHandsTesting: !settings.openHandsTesting })

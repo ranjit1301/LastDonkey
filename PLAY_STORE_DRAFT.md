@@ -13,10 +13,15 @@ Intended for adults aged 18 and above. No real-money wagering. Support: lastdonk
 
 ## Submission worksheet (not a completed declaration)
 - Category: Game / Card; free distribution proposed. Ads declaration requires final dependency/runtime audit.
-- Data inventory from inspected source: persistent nickname, avatar, player identifier, hashed authentication/recovery credentials, match participation/history; IP-based rate limiting; optional microphone access and WebRTC ICE configuration. Verify actual hosting/database/relay providers, logging, retention, data sharing, encryption and deletion before completing Data Safety.
-- Content rating: disclose multiplayer interaction, player names, reactions and private voice chat accurately. Adult target audience does not determine rating.
+- Data inventory from inspected source (v1.9 / `versionCode 10`):
+  - **Personal info & Auth**: Display nickname, player ID, hashed authentication/recovery credentials, Google Sign-In email/subject (and Firebase Auth on Android).
+  - **Optional user-uploaded profile photo**: Picked via system photo/file picker (no broad storage permission). Server-side `sharp` pipeline validates PNG/JPEG/WebP, crops to square WebP (`<= 48 KB`), and strips all EXIF/GPS/XMP metadata before storing in Turso. Served via `/api/avatars/:playerId`. Supports self-service deletion, player abuse reporting (`avatar_reports`), and admin removal.
+  - **App activity & diagnostics (Android)**: Match participation/history, optional Firebase Cloud Messaging (FCM) push token, Firebase Analytics, Crashlytics, Performance Monitoring, and Remote Config (Analytics & Crash Reports can be toggled off in Settings; push alerts opt-in only).
+  - **Audio / Voice / Chat**: Optional microphone access for private-room WebRTC voice chat (never recorded); ephemeral room text chat with profanity filtering and 30-day abuse report retention; IP-based rate limiting.
+  - Verify actual hosting/database/relay providers, logging, retention, encryption in transit/at rest, and deletion before submitting Play Console Data Safety.
+- Content rating: disclose multiplayer interaction, player names, custom profile photos, reactions, text chat, and private voice chat accurately. Adult target audience does not determine rating.
 - App access: verify guest onboarding and provide reviewer instructions for multiplayer/voice.
 - Privacy Policy URL (`https://lastdonkey.onrender.com/privacy`) and Account Deletion URL (`https://lastdonkey.onrender.com/delete-account`) implemented in source and linked together; verify live after Render deployment.
 - Assets: existing logo candidate; verify 512x512 icon, create 1024x500 feature graphic, capture genuine release screenshots.
-- Release notes draft: Initial release of Last Donkey – Rang Vapas, with online rooms, practice bots, pass-and-play and guided tutorial.
-- Blockers: identity verification, compliance implementation and tests, audio/asset commercial rights, real-device smoke testing, Play signing enrollment and closed testing. No publication authorized.
+- Release notes draft (v1.9): Improved Google Sign-In reliability on web and Android, added subtle original background music with independent header toggle and Audio Settings volume slider, and added optional square-cropped custom profile photos with privacy metadata stripping and moderation tools.
+- Blockers: real-device Android Credential Manager & FCM verification, Play Data Safety form submission, audio/asset commercial rights confirmation, GitHub Actions signed v1.9 AAB build, and closed testing review. No publication authorized.

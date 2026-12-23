@@ -702,6 +702,8 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                   </div>
                   <AvatarPicker
                     selectedAvatarId={target.avatarId ?? target.botAvatarId ?? ''}
+                    customAvatarUrl={isBotSeat ? undefined : target.customAvatarUrl}
+                    allowUploadPhoto={!isBotSeat}
                     takenAvatarIds={takenIds}
                     ariaLabel={
                       isBotSeat
@@ -719,10 +721,29 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                           avatarColor: profile.accentColor,
                         });
                       } else {
-                        updateLocalPlayer(idx, { avatarId, botAvatarId: avatarId });
+                        updateLocalPlayer(idx, {
+                          avatarId,
+                          botAvatarId: avatarId,
+                          customAvatarUrl: undefined,
+                        });
                       }
                       setEditingAvatarSeatKey(null);
                     }}
+                    onUploadPhoto={
+                      isBotSeat
+                        ? undefined
+                        : (dataUrl) => {
+                            updateLocalPlayer(idx, { customAvatarUrl: dataUrl });
+                            setEditingAvatarSeatKey(null);
+                          }
+                    }
+                    onRemovePhoto={
+                      isBotSeat
+                        ? undefined
+                        : () => {
+                            updateLocalPlayer(idx, { customAvatarUrl: undefined });
+                          }
+                    }
                   />
                 </section>
               );
@@ -806,6 +827,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                           avatarColor={seat.avatarColor}
                           avatarId={seat.avatarId ?? seat.botAvatarId}
                           botAvatarId={seat.botAvatarId}
+                          customAvatarUrl={seat.type === 'human' ? seat.customAvatarUrl : undefined}
                           playerId={seat.playerId}
                           size="lg"
                           disconnected={!seat.connected && seat.type === 'human'}
@@ -818,6 +840,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                         avatarColor={seat.avatarColor}
                         avatarId={seat.avatarId ?? seat.botAvatarId}
                         botAvatarId={seat.botAvatarId}
+                        customAvatarUrl={seat.type === 'human' ? seat.customAvatarUrl : undefined}
                         playerId={seat.playerId}
                         size="lg"
                         disconnected={!seat.connected && seat.type === 'human'}
@@ -930,6 +953,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                           avatarColor={player.avatarColor ?? AVATAR_COLORS[index % AVATAR_COLORS.length]}
                           avatarId={player.avatarId ?? player.botAvatarId}
                           botAvatarId={player.botAvatarId}
+                          customAvatarUrl={player.type === 'human' ? player.customAvatarUrl : undefined}
                           playerId={player.id}
                           size="lg"
                         />
@@ -958,6 +982,7 @@ export const GameLobbyScreen: React.FC<GameLobbyScreenProps> = ({
                           avatarColor={player.avatarColor ?? AVATAR_COLORS[index % AVATAR_COLORS.length]}
                           avatarId={player.avatarId ?? player.botAvatarId}
                           botAvatarId={player.botAvatarId}
+                          customAvatarUrl={player.type === 'human' ? player.customAvatarUrl : undefined}
                           playerId={player.id}
                           size="lg"
                         />

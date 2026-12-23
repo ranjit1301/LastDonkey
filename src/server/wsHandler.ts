@@ -458,6 +458,16 @@ export function createMultiplayerRuntime(
               // Continue gracefully as guest if DB lookup temporarily fails
             }
 
+            let verifiedCustomAvatarUrl: string | undefined;
+            if (verifiedProfileId && options.profileStore) {
+              try {
+                const profile = await options.profileStore.getProfileById(verifiedProfileId);
+                verifiedCustomAvatarUrl = profile?.customAvatarUrl ?? undefined;
+              } catch {
+                // ignore optional avatar lookup errors
+              }
+            }
+
             if (ws.readyState !== WebSocket.OPEN || (meta.roomCode && meta.playerId)) {
               return;
             }
@@ -471,6 +481,7 @@ export function createMultiplayerRuntime(
               difficulty: msg.difficulty,
               avatarId: msg.avatarId ? String(msg.avatarId) : undefined,
               savedAvatarId: msg.savedAvatarId ? String(msg.savedAvatarId) : undefined,
+              customAvatarUrl: verifiedCustomAvatarUrl,
               profilePlayerId: verifiedProfileId,
               isVerifiedRegistered,
             });
@@ -530,6 +541,16 @@ export function createMultiplayerRuntime(
               // Continue gracefully if DB lookup temporarily fails
             }
 
+            let verifiedCustomAvatarUrl: string | undefined;
+            if (verifiedProfileId && options.profileStore) {
+              try {
+                const profile = await options.profileStore.getProfileById(verifiedProfileId);
+                verifiedCustomAvatarUrl = profile?.customAvatarUrl ?? undefined;
+              } catch {
+                // ignore optional avatar lookup errors
+              }
+            }
+
             if (ws.readyState !== WebSocket.OPEN || (meta.roomCode && meta.playerId)) {
               return;
             }
@@ -540,6 +561,7 @@ export function createMultiplayerRuntime(
               inviteToken: msg.inviteToken ? String(msg.inviteToken) : undefined,
               avatarId: msg.avatarId ? String(msg.avatarId) : undefined,
               savedAvatarId: msg.savedAvatarId ? String(msg.savedAvatarId) : undefined,
+              customAvatarUrl: verifiedCustomAvatarUrl,
               profilePlayerId: verifiedProfileId,
               isVerifiedRegistered,
             });

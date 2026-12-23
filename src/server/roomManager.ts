@@ -22,6 +22,7 @@ import {
   pickUniqueBotAvatar,
   pickUniqueCharacterAvatar,
 } from '../lib/botAvatars.ts';
+import { sanitizeAvatarRouteUrl } from '../lib/customAvatar.ts';
 import { DEFAULT_TURN_TIMER_SECONDS, type TurnTimerSeconds } from '../lib/settings.ts';
 import { cloneTrickOutcome } from '../lib/trickHistory.ts';
 import { ONLINE_GAME_TIMINGS } from '../lib/gameTimings.ts';
@@ -644,6 +645,9 @@ export class RoomManager {
                   botAvatarId: p.avatarId ?? p.botAvatarId,
                 }
               : {}),
+            ...(p.type === 'human' && sanitizeAvatarRouteUrl(p.customAvatarUrl)
+              ? { customAvatarUrl: sanitizeAvatarRouteUrl(p.customAvatarUrl) }
+              : {}),
           };
         }),
       };
@@ -669,6 +673,9 @@ export class RoomManager {
       hostGraceExpiresAt: room.hostGraceExpiresAt,
       seats: room.seats.map((s) => ({
         ...s,
+        customAvatarUrl:
+          s.type === 'human' ? sanitizeAvatarRouteUrl(s.customAvatarUrl) : undefined,
+        profilePlayerId: room.seatProfileIds.get(s.playerId),
         isVerifiedRegistered: room.seatVerifiedRegistered.get(s.playerId) === true,
       })),
       gameState: sanitizedGame,
@@ -694,6 +701,7 @@ export class RoomManager {
     difficulty?: DifficultyMode;
     avatarId?: string;
     savedAvatarId?: string;
+    customAvatarUrl?: string;
     profilePlayerId?: string;
     isVerifiedRegistered?: boolean;
   }):
@@ -754,6 +762,9 @@ export class RoomManager {
       avatarColor: hostAvatar.accentColor,
       avatarId: hostAvatar.id,
       botAvatarId: hostAvatar.id,
+      ...(sanitizeAvatarRouteUrl(params.customAvatarUrl)
+        ? { customAvatarUrl: sanitizeAvatarRouteUrl(params.customAvatarUrl) }
+        : {}),
       joinedAt: now,
     };
 
@@ -822,6 +833,7 @@ export class RoomManager {
     inviteToken?: string;
     avatarId?: string;
     savedAvatarId?: string;
+    customAvatarUrl?: string;
     profilePlayerId?: string;
     isVerifiedRegistered?: boolean;
   }):
@@ -880,6 +892,9 @@ export class RoomManager {
       avatarColor: assignedAvatar.accentColor,
       avatarId: assignedAvatar.id,
       botAvatarId: assignedAvatar.id,
+      ...(sanitizeAvatarRouteUrl(params.customAvatarUrl)
+        ? { customAvatarUrl: sanitizeAvatarRouteUrl(params.customAvatarUrl) }
+        : {}),
       joinedAt: Date.now(),
     };
 
@@ -2213,6 +2228,9 @@ export class RoomManager {
         ...(resolvedAvatarId
           ? { avatarId: resolvedAvatarId, botAvatarId: resolvedAvatarId }
           : {}),
+        ...(s.type === 'human' && sanitizeAvatarRouteUrl(s.customAvatarUrl)
+          ? { customAvatarUrl: sanitizeAvatarRouteUrl(s.customAvatarUrl) }
+          : {}),
       };
     });
 
@@ -2455,10 +2473,14 @@ export class RoomManager {
     return gs.players
       .map((p) => ({
         seatPlayerId: p.id,
+        profilePlayerId: room.matchParticipantProfiles.get(p.id) ?? room.seatProfileIds.get(p.id),
         name: p.name,
         type: p.type,
         avatarId: p.avatarId ?? p.botAvatarId,
         avatarColor: p.avatarColor,
+        ...(p.type === 'human' && sanitizeAvatarRouteUrl(p.customAvatarUrl)
+          ? { customAvatarUrl: sanitizeAvatarRouteUrl(p.customAvatarUrl) }
+          : {}),
         finishOrder: p.finishOrder,
         isDonkey: gs.donkeyPlayerId === p.id,
         removed: p.removed,

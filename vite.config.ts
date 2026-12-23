@@ -155,6 +155,7 @@ export default defineConfig(() => {
           globIgnores: ['**/assets/aistudio/**'],
           navigateFallbackDenylist: [
             /^\/api\//,
+            /^\/auth(?:\/|$)/i,
             /^\/ws/,
             /^\/healthz/,
             /^\/audio\//,
@@ -163,8 +164,23 @@ export default defineConfig(() => {
           ],
           runtimeCaching: [
             {
+              // Never let the SW cache or intercept OAuth redirects, callbacks, or popup flows
+              urlPattern: /\/auth(?:\/|$)/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              // Always fetch live custom avatars from server so updates and moderation removals reflect immediately
+              urlPattern: /\/api\/avatars\//i,
+              handler: 'NetworkOnly',
+            },
+            {
               // Never let the SW cache failed audio responses or interfere with 206 byte-range MP3 streaming
               urlPattern: /\/audio\//i,
+              handler: 'NetworkOnly',
+            },
+            {
+              // Avoid SW range-request interference for the Soft Jazz Lounge background music MP3
+              urlPattern: /\/assets\/aistudio\/.*\.mp3$/i,
               handler: 'NetworkOnly',
             },
             {

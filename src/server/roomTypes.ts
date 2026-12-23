@@ -18,6 +18,8 @@ export interface RoomSeat {
   avatarColor: string;
   avatarId?: string;
   botAvatarId?: string;
+  customAvatarUrl?: string;
+  profilePlayerId?: string;
   /** True when the seated human player is authenticated with a verified registered account */
   isVerifiedRegistered?: boolean;
   joinedAt: number;
@@ -131,6 +133,7 @@ export interface ClientPlayerView {
   avatarColor: string;
   avatarId?: string;
   botAvatarId?: string;
+  customAvatarUrl?: string;
   departedSafe?: boolean;
 }
 
@@ -181,10 +184,12 @@ export interface ClientRoomState {
 
 export interface FinishedGameStanding {
   seatPlayerId: string;
+  profilePlayerId?: string;
   name: string;
   type: PlayerType;
   avatarId?: string;
   avatarColor?: string;
+  customAvatarUrl?: string;
   finishOrder: number | null;
   isDonkey: boolean;
   removed: boolean;

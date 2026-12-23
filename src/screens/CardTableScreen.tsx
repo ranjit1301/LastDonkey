@@ -8,6 +8,7 @@ import {
   Flag,
   Layers,
   LogOut,
+  Music,
   Settings,
   Sparkles,
   Trash2,
@@ -140,6 +141,7 @@ interface UnifiedPlayer {
   avatarColor: string;
   avatarId?: string;
   botAvatarId?: string;
+  customAvatarUrl?: string;
 }
 
 function normalizePlayers(gameState: UnifiedGameState): UnifiedPlayer[] {
@@ -172,6 +174,7 @@ interface CardTableScreenProps {
   onLocalTurnDeadlineChange?: (deadlineAt: number | null) => void;
   onContinueTrick: () => void;
   onToggleSound: () => void;
+  onToggleMusic: () => void;
   onToggleOpenHands: () => void;
   onOpenRules: () => void;
   onOpenSettings: () => void;
@@ -215,6 +218,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
   onLocalTurnDeadlineChange,
   onContinueTrick,
   onToggleSound,
+  onToggleMusic,
   onToggleOpenHands,
   onOpenRules,
   onOpenSettings,
@@ -1520,6 +1524,27 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
 
           <button
             type="button"
+            onClick={onToggleMusic}
+            data-testid="gameplay-music-toggle"
+            aria-label={settings.musicEnabled ? 'Mute background music' : 'Play background music'}
+            aria-pressed={settings.musicEnabled}
+            title={settings.musicEnabled ? 'Music ON' : 'Music OFF'}
+            className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full skeuo-btn-silver text-[#2B231B] dark:text-[#E6ECF7] flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <Music
+              className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${settings.musicEnabled ? '' : 'opacity-50'}`}
+              aria-hidden="true"
+            />
+            {!settings.musicEnabled && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-[18px] h-[1.75px] rounded-full bg-current opacity-85 -rotate-45"
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleSound}
             aria-label={settings.soundEnabled ? 'Mute sound' : 'Unmute sound'}
             aria-pressed={settings.soundEnabled}
@@ -1706,6 +1731,7 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                       avatarColor={opp.avatarColor}
                       avatarId={opp.avatarId ?? opp.botAvatarId}
                       botAvatarId={opp.botAvatarId}
+                      customAvatarUrl={opp.type === 'human' ? opp.customAvatarUrl : undefined}
                       playerId={opp.id}
                       size={
                         mobileLayout.isMobile ||
@@ -2867,6 +2893,11 @@ export const CardTableScreen: React.FC<CardTableScreenProps> = ({
                                     perspectivePlayer.avatarId ?? perspectivePlayer.botAvatarId
                                   }
                                   botAvatarId={perspectivePlayer.botAvatarId}
+                                  customAvatarUrl={
+                                    perspectivePlayer.type === 'human'
+                                      ? perspectivePlayer.customAvatarUrl
+                                      : undefined
+                                  }
                                   playerId={perspectivePlayer.id}
                                   size={useCompactSize ? 'xs' : 'sm'}
                                   expression={localFacial.expression}

@@ -433,6 +433,7 @@ export async function ensureGuestProfile(seed: {
 export async function updateMyProfile(updates: {
   nickname?: string;
   avatarId?: string;
+  customAvatarUrl?: string | null;
 }): Promise<{ ok: true; profile: PlayerProfileSummary } | { ok: false; error: string }> {
   const creds = readStoredProfileCredentials();
   if (!creds) return { ok: false, error: 'Profile not initialized.' };
@@ -1762,3 +1763,131 @@ export async function sendAdminNotification(payload: {
   }
 }
 
+export interface AvatarReportItem {
+  id: string;
+  reportedPlayerId: string;
+  reportedNickname: string;
+  reportedAvatarId: string;
+  reportedCustomAvatarUrl: string | null;
+  reporterPlayerId: string;
+  reporterNickname: string;
+  reason: string;
+  status: 'open' | 'removed' | 'dismissed';
+  createdAt: number;
+  resolvedAt: number | null;
+  resolvedByPlayerId: string | null;
+}
+
+export async function deleteMyCustomAvatar(): Promise<
+  { ok: true; profile: PlayerProfileSummary } | { ok: false; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const res = await fetch('/api/profile/me/avatar', {
+      method: 'DELETE',
+      headers: buildAuthHeader(creds),
+    });
+    const json = (await res.json()) as
+      | { ok: true; profile: PlayerProfileSummary }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Could not remove photo.' };
+    }
+    return { ok: true, profile: json.profile };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function reportPlayerAvatar(
+  reportedPlayerId: string,
+  reason: string
+): Promise<{ ok: true; reportId: string } | { ok: false; error: string }> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Please wait for your profile to load before reporting.' };
+  try {
+    const res = await fetch(`/api/avatars/${encodeURIComponent(reportedPlayerId)}/report`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeader(creds),
+      },
+      body: JSON.stringify({ reason }),
+    });
+    const json = (await res.json()) as
+      | { ok: true; reportId: string }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Could not submit report.' };
+    }
+    return { ok: true, reportId: json.reportId };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function fetchAdminAvatarReports(
+  status: 'open' | 'removed' | 'dismissed' | 'all' = 'open'
+): Promise<{ ok: true; reports: AvatarReportItem[] } | { ok: false; error: string }> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const res = await fetch(`/api/admin/avatar-reports?status=${encodeURIComponent(status)}`, {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | { ok: true; reports: AvatarReportItem[] }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Admin access denied.' };
+    }
+    return { ok: true, reports: json.reports };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function adminRemovePlayerAvatar(
+  targetPlayerId: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const res = await fetch(`/api/admin/avatars/${encodeURIComponent(targetPlayerId)}/remove`, {
+      method: 'POST',
+      headers: buildAuthHeader(creds),
+    });
+    const json = (await res.json()) as { ok: true } | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Could not remove photo.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function adminDismissAvatarReport(
+  reportId: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const res = await fetch(
+      `/api/admin/avatar-reports/${encodeURIComponent(reportId)}/dismiss`,
+      {
+        method: 'POST',
+        headers: buildAuthHeader(creds),
+      }
+    );
+    const json = (await res.json()) as { ok: true } | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Could not dismiss report.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}

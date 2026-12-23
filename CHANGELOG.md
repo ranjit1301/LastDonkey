@@ -1,0 +1,31 @@
+# Changelog
+
+All notable releases for **Last Donkey — Rang Vapas** (`com.lastdonkey.game`).
+
+## v1.9 (`versionCode 10`) — 2026-12-23
+- **Google Sign-In reliability**
+  - Excluded `/auth/` routes from service worker navigation fallback and added `NetworkOnly` runtime caching for `/auth/` and `/api/avatars/` in `vite.config.ts`.
+  - Switched Android Credential Manager explicit sign-in button in `MainActivity.java` from `GetGoogleIdOption` to `GetSignInWithGoogleOption`.
+  - Added sanitized diagnostic error codes (`CONFIGURATION_ERROR`, `NETWORK_ERROR`, `CREDENTIAL_PROVIDER_UNAVAILABLE`, `UNAVAILABLE`, `INTERRUPTED`, `NO_GOOGLE_ACCOUNT`, `CANCELLED`) without logging tokens, nonces, or emails.
+- **Background music**
+  - Replaced the procedural loop in `src/lib/backgroundMusic.ts` with the owner-approved **Soft Jazz Lounge** MP3 (`/assets/aistudio/01-Soft-Jazz-Lounge_eb0bc49e.mp3`, 20.04s stereo, 441 KB) using an isolated Web Audio `AudioContext` with sample-accurate equal-power crossfade looping (1.5s fade + tiny edge-silence trim + resume offset) across all four game modes, three themes, and 2–12 players.
+  - Enabled by default at low volume (`musicEnabled: true`, `musicVolume: 0.25`) after user interaction, persisted in `localStorage`.
+  - Retained the independent Background Music ON/OFF toggle and 0%–100% volume slider in Audio Settings alongside the single music-note icon in the gameplay header.
+  - Automatically ducks during voice chat and pauses when the app moves into the background (`visibilitychange` / `pagehide`). Remains isolated from SFX, timer ticks, card effects, and Foxy tutorial narration.
+  - Added a `NetworkOnly` service worker rule for `/assets/aistudio/*.mp3` in `vite.config.ts` to prevent HTTP 206 range-request cache conflicts.
+- **Custom profile pictures**
+  - Added inline **Upload Photo** inside the existing `AvatarPicker` with interactive square crop, zoom, pan, preview, Save/Cancel, and revert to any of the 36 built-in avatars.
+  - Added server-side **`sharp`** processing (`src/server/avatarProcessor.ts`): rejects SVG/HTML/spoofed/animated/corrupted/>5 MB files, center-crops to square WebP (`<= 256×256`, `<= 48 KB`), and strips all EXIF/GPS/XMP metadata before storing in Turso.
+  - Served avatars via same-origin `/api/avatars/:playerId?v=<updatedAt>` URLs so raw base64 image data is never sent over WebSockets; synced across Home, Profile, lobbies, gameplay, results, and leaderboards.
+  - Added self-service removal (`DELETE /api/profile/me/avatar`), player abuse reporting (`POST /api/avatars/:playerId/report` + Leaderboard inline dialog), and Admin Dashboard moderation queue (`GET /api/admin/avatar-reports`, remove photo, dismiss report).
+- **Privacy & compliance**
+  - Updated `PrivacyPolicyScreen.tsx` and `PLAY_STORE_DRAFT.md` Data Safety disclosures for optional uploaded profile photos, metadata stripping, reporting, and moderation.
+
+## v1.8 (`versionCode 9`) — 2026-12-23
+- Official Firebase project integration (`directed-sonar-517419-p8`, `57780952656`) with Firebase Auth RS256 verification, Notifications bell + FCM background push, fail-closed RBAC Admin Dashboard, Analytics/Crashlytics/Performance/Remote Config native bridge, and `PrivacyPolicyScreen.tsx`.
+
+## v1.7 (`versionCode 8`) — 2026-12-22
+- Closed-testing release prep, multi-client `GOOGLE_ANDROID_CLIENT_IDS` allowlist verification, and landscape clearance validation across 6P/12P and all three themes.
+
+## v1.6 (`versionCode 7`) — 2026-12-21
+- Theme Selector Modal fit across portrait/landscape/desktop, Settings dedupe, and native Android Credential Manager Google Sign-In bridge.

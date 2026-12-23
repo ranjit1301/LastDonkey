@@ -146,6 +146,9 @@ export function createInitialGameState(
       ...(resolvedAvatarId
         ? { avatarId: resolvedAvatarId, botAvatarId: resolvedAvatarId }
         : {}),
+      ...(cfg.type === 'human' && cfg.customAvatarUrl
+        ? { customAvatarUrl: cfg.customAvatarUrl }
+        : {}),
     };
   });
 

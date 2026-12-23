@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { PlayerAvatar } from '../components/BotAvatar';
+import { isSafeAvatarImageSrc } from '../lib/customAvatar';
 import {
   ArchedGoldRibbon,
   BotsModeWatermark,
@@ -53,11 +54,13 @@ import type { PublicRoomSummary, RejoinableRoomSummary, RoomVisibility } from '.
 interface WelcomeScreenProps {
   initialPlayerName: string;
   initialAvatarId: string;
+  initialCustomAvatarUrl?: string;
   incomingInvite: { roomCode: string; inviteToken?: string } | null;
   onClearIncomingInvite: () => void;
   onSavePlayerName: (name: string) => void;
   onCommitPlayerName?: (name: string) => void;
   onSaveAvatarId: (avatarId: string) => void;
+  onSaveCustomAvatarUrl?: (customAvatarUrl: string) => void;
   onOpenPublicRooms: (playerName: string, avatarId?: string) => void;
   onOpenCreateRoom: (playerName: string, avatarId?: string, visibility?: RoomVisibility) => void;
   onOpenPractice: (playerName: string, avatarId?: string) => void;
@@ -111,11 +114,13 @@ function getInitials(name: string): string {
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   initialPlayerName,
   initialAvatarId,
+  initialCustomAvatarUrl = '',
   incomingInvite,
   onClearIncomingInvite,
   onSavePlayerName,
   onCommitPlayerName,
   onSaveAvatarId,
+  onSaveCustomAvatarUrl,
   onOpenPublicRooms,
   onOpenCreateRoom,
   onOpenPractice,
@@ -148,6 +153,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const hasEditedNameRef = useRef(false);
   const [name, setName] = useState(() => normalizeEditablePlayerName(initialPlayerName));
   const [selectedAvatarId, setSelectedAvatarId] = useState(initialAvatarId);
+  const [customAvatarUrl, setCustomAvatarUrl] = useState(initialCustomAvatarUrl);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
   const [roomCode, setRoomCode] = useState(incomingInvite?.roomCode ?? '');
@@ -170,6 +176,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   useEffect(() => {
     setSelectedAvatarId(initialAvatarId);
   }, [initialAvatarId]);
+
+  useEffect(() => {
+    setCustomAvatarUrl(initialCustomAvatarUrl);
+  }, [initialCustomAvatarUrl]);
 
   useEffect(() => {
     if (!hasEditedNameRef.current && !name) {
@@ -557,9 +567,17 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               }}
               aria-label="Player profile, stats, and account"
               title="Player Profile, Stats & Account"
-              className="lobby-home-avatar-badge skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0"
+              className="lobby-home-avatar-badge skeuo-enamel-badge w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer shrink-0 overflow-hidden"
             >
-              {getInitials(greetingName)}
+              {isSafeAvatarImageSrc(customAvatarUrl) ? (
+                <img
+                  src={customAvatarUrl}
+                  alt="Your avatar"
+                  className="w-full h-full object-cover object-center"
+                />
+              ) : (
+                getInitials(greetingName)
+              )}
             </button>
           </div>
 
@@ -1147,7 +1165,17 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                {selectedAvatarProfile ? (
+                {customAvatarUrl ? (
+                  <PlayerAvatar
+                    name={greetingName}
+                    type="human"
+                    avatarColor={selectedAvatarProfile?.accentColor ?? '#1F5C3B'}
+                    avatarId={selectedAvatarProfile?.id}
+                    customAvatarUrl={customAvatarUrl}
+                    size="sm"
+                    animated={false}
+                  />
+                ) : selectedAvatarProfile ? (
                   <PlayerAvatar
                     name={selectedAvatarProfile.name}
                     type="human"
@@ -1169,7 +1197,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     Player Name &amp; Avatar
                   </h2>
                   <p className="text-xs text-[#5C4D3E] dark:text-[#94A3B8] truncate">
-                    {selectedAvatarProfile ? selectedAvatarProfile.name : 'Auto-assigned character'}
+                    {customAvatarUrl
+                      ? 'Custom photo'
+                      : selectedAvatarProfile
+                        ? selectedAvatarProfile.name
+                        : 'Auto-assigned character'}
                   </p>
                 </div>
               </div>
@@ -1208,7 +1240,23 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <div className="rounded-2xl skeuo-card-inset p-3">
                 <AvatarPicker
                   selectedAvatarId={selectedAvatarId}
-                  onSelect={(id) => handleSelectAvatar(id)}
+                  customAvatarUrl={customAvatarUrl}
+                  allowUploadPhoto={Boolean(onSaveCustomAvatarUrl)}
+                  onSelect={(id) => {
+                    if (customAvatarUrl && onSaveCustomAvatarUrl) {
+                      setCustomAvatarUrl('');
+                      onSaveCustomAvatarUrl('');
+                    }
+                    handleSelectAvatar(id);
+                  }}
+                  onUploadPhoto={(dataUrl) => {
+                    setCustomAvatarUrl(dataUrl);
+                    onSaveCustomAvatarUrl?.(dataUrl);
+                  }}
+                  onRemovePhoto={() => {
+                    setCustomAvatarUrl('');
+                    onSaveCustomAvatarUrl?.('');
+                  }}
                   allowAuto
                   compact
                 />

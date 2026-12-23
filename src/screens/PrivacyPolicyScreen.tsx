@@ -111,6 +111,15 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
                 performance, and manage safe feature flags. You can disable Phone Notifications,
                 Usage Analytics, and Crash Reports at any time in <strong>Settings</strong>.
               </li>
+              <li>
+                <strong>Optional Custom Profile Photos:</strong> If you choose to upload a profile
+                photo using the system file picker (no broad storage permission is requested), the
+                image is validated, cropped to a compact square WebP, and stripped of embedded
+                metadata (such as EXIF/location data) on our server before being stored in our
+                database. You may remove your photo or switch back to a built-in avatar at any time
+                in <strong>Profile</strong>. Other players may report inappropriate photos for
+                moderation review; administrators may remove violating photos.
+              </li>
             </ul>
           </section>
 

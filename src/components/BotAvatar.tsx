@@ -19,6 +19,7 @@ import mishraJiReliefUrl from '../assets/images/mishra_ji_relief_sheet_v2_179581
 import dhamakaDonReliefUrl from '../assets/images/dhamaka_don_relief_sheet_1795817829226.jpg';
 import hasmukhDidiReliefUrl from '../assets/images/hasmukh_didi_relief_sheet_1795817827967.jpg';
 import { resolveCharacterAvatar, type BotAvatarProfile } from '../lib/botAvatars';
+import { isSafeAvatarImageSrc } from '../lib/customAvatar';
 import {
   getBotReliefMotionStyle,
   HUMAN_PERSONA_META,
@@ -1553,6 +1554,8 @@ export interface PlayerAvatarProps {
   avatarId?: string | null;
   /** Backward-compatible alias for avatarId */
   botAvatarId?: string | null;
+  /** Optional validated custom photo data URL (human players only; ignored for bots) */
+  customAvatarUrl?: string | null;
   playerId?: string;
   size?: AvatarSize;
   expression?: AvatarExpression;
@@ -1599,6 +1602,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
   avatarColor,
   avatarId,
   botAvatarId,
+  customAvatarUrl,
   playerId,
   size = 'md',
   expression = 'normal',
@@ -1630,6 +1634,10 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
         ? 'right-0 [--badge-shift-x:0%]'
         : 'left-1/2 -translate-x-1/2 [--badge-shift-x:-50%]';
   const effectiveAvatarId = avatarId ?? botAvatarId;
+  const resolvedCustomAvatarUrl =
+    type === 'human' && isSafeAvatarImageSrc(customAvatarUrl)
+      ? customAvatarUrl
+      : null;
   const botProfile: BotAvatarProfile | null = resolveCharacterAvatar({
     type,
     avatarId: effectiveAvatarId,
@@ -1855,7 +1863,16 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
         }}
         title={botProfile ? `${botProfile.name} — ${botProfile.personality}` : name}
       >
-        {botProfile ? (
+        {resolvedCustomAvatarUrl ? (
+          <img
+            src={resolvedCustomAvatarUrl}
+            alt={`${name} custom avatar`}
+            data-testid="custom-avatar-image"
+            draggable={false}
+            className="pointer-events-none w-full h-full object-cover object-center"
+            style={portraitMoodFilter ? { filter: portraitMoodFilter } : undefined}
+          />
+        ) : botProfile ? (
           isStandalonePortrait ? (
             <>
               <img

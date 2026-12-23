@@ -17,6 +17,7 @@ import {
   type RankedPlayerCount,
   type RankingPolicyConfig,
 } from '../lib/rankingConfig.ts';
+import { buildCustomAvatarUrl } from '../lib/customAvatar.ts';
 import type { LastDonkeyDb } from './db.ts';
 import type { RoomVisibility } from './roomTypes.ts';
 
@@ -33,6 +34,7 @@ export interface LeaderboardEntry {
   playerId: string;
   displayName: string;
   avatarId: string;
+  customAvatarUrl?: string;
   gamesPlayed: number;
   safeFinishes: number;
   donkeyFinishes: number;
@@ -179,6 +181,8 @@ export class LeaderboardService {
          ls.player_id,
          p.nickname,
          p.avatar_id,
+         CASE WHEN p.custom_avatar_url IS NOT NULL AND length(p.custom_avatar_url) > 0 THEN 1 ELSE 0 END AS has_custom_avatar,
+         p.custom_avatar_updated_at,
          ls.points,
          ls.games_played,
          ls.safe_finishes,
@@ -197,10 +201,16 @@ export class LeaderboardService {
 
     const rows = res.rows.map((r) => {
       const row = r as Record<string, unknown>;
+      const playerId = String(row.player_id);
+      const hasCustom = Number(row.has_custom_avatar) === 1;
+      const customUpdatedAt = row.custom_avatar_updated_at
+        ? Number(row.custom_avatar_updated_at)
+        : null;
       return {
-        playerId: String(row.player_id),
+        playerId,
         displayName: String(row.nickname),
         avatarId: String(row.avatar_id),
+        customAvatarUrl: hasCustom ? buildCustomAvatarUrl(playerId, customUpdatedAt) : undefined,
         points: Number(row.points ?? 0),
         gamesPlayed: Number(row.games_played ?? 0),
         safeFinishes: Number(row.safe_finishes ?? 0),
@@ -216,6 +226,7 @@ export class LeaderboardService {
       playerId: row.playerId,
       displayName: row.displayName,
       avatarId: row.avatarId,
+      ...(row.customAvatarUrl ? { customAvatarUrl: row.customAvatarUrl } : {}),
       gamesPlayed: row.gamesPlayed,
       safeFinishes: row.safeFinishes,
       donkeyFinishes: row.donkeyFinishes,

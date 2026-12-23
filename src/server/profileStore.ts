@@ -3,6 +3,12 @@ import os from 'node:os';
 import type { InStatement } from '@libsql/client';
 import type { DifficultyMode, GameState } from '../engine/index.ts';
 import { getBotAvatarById, pickUniqueBotAvatar } from '../lib/botAvatars.ts';
+import {
+  buildCustomAvatarUrl,
+  sanitizeAvatarRouteUrl,
+  sanitizeCustomAvatarDataUrl,
+} from '../lib/customAvatar.ts';
+import { processAvatarImageServerSide } from './avatarProcessor.ts';
 import type { LastDonkeyDb } from './db.ts';
 
 export type MatchMode = 'online' | 'practice_bots';
@@ -21,10 +27,33 @@ export interface PlayerProfileSummary {
   playerId: string;
   nickname: string;
   avatarId: string;
+  customAvatarUrl?: string | null;
+  customAvatarUpdatedAt?: number | null;
   isGuest: boolean;
   authProvider: string | null;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface AvatarBinaryRecord {
+  buffer: Buffer;
+  mimeType: string;
+  updatedAt: number;
+}
+
+export interface AvatarReportSummary {
+  id: string;
+  reportedPlayerId: string;
+  reportedNickname: string;
+  reportedAvatarId: string;
+  reportedCustomAvatarUrl: string | null;
+  reporterPlayerId: string;
+  reporterNickname: string;
+  reason: string;
+  status: 'open' | 'removed' | 'dismissed';
+  createdAt: number;
+  resolvedAt: number | null;
+  resolvedByPlayerId: string | null;
 }
 
 export interface PlayerModeStats {
@@ -40,6 +69,7 @@ export interface MatchStandingEntry {
   type: 'human' | 'bot';
   avatarId?: string;
   avatarColor?: string;
+  customAvatarUrl?: string;
   finishOrder: number | null;
   isDonkey: boolean;
   removed: boolean;
@@ -307,6 +337,9 @@ export function buildStandingsFromGameState(
     type: p.type,
     avatarId: p.avatarId ?? p.botAvatarId,
     avatarColor: p.avatarColor,
+    ...(p.type === 'human' && sanitizeAvatarRouteUrl(p.customAvatarUrl)
+      ? { customAvatarUrl: sanitizeAvatarRouteUrl(p.customAvatarUrl)! }
+      : {}),
     finishOrder: p.finishOrder,
     isDonkey: gameState.donkeyPlayerId === p.id,
     removed: p.removed,
@@ -648,7 +681,9 @@ export class ProfileStore {
     }
 
     const res = await this.db.execute(
-      `SELECT id, secret_hash, nickname, avatar_id, is_guest, auth_provider, created_at, updated_at
+      `SELECT id, secret_hash, nickname, avatar_id,
+              CASE WHEN custom_avatar_url IS NOT NULL AND length(custom_avatar_url) > 0 THEN 1 ELSE 0 END AS has_custom_avatar,
+              custom_avatar_updated_at, is_guest, auth_provider, created_at, updated_at
        FROM players WHERE id = ? AND deleted_at IS NULL`,
       [playerId]
     );
@@ -661,10 +696,17 @@ export class ProfileStore {
       return null;
     }
 
+    const hasCustom = Number(row.has_custom_avatar) === 1;
+    const avatarUpdatedAt = hasCustom
+      ? Number(row.custom_avatar_updated_at ?? row.updated_at ?? 0)
+      : null;
+
     return {
       playerId: String(row.id),
       nickname: String(row.nickname),
       avatarId: String(row.avatar_id),
+      customAvatarUrl: hasCustom ? buildCustomAvatarUrl(String(row.id), avatarUpdatedAt) : undefined,
+      customAvatarUpdatedAt: avatarUpdatedAt,
       isGuest: Number(row.is_guest) !== 0,
       authProvider: row.auth_provider ? String(row.auth_provider) : null,
       createdAt: Number(row.created_at),
@@ -674,17 +716,26 @@ export class ProfileStore {
 
   public async getProfileById(playerId: string): Promise<PlayerProfileSummary | null> {
     const res = await this.db.execute(
-      `SELECT id, nickname, avatar_id, is_guest, auth_provider, created_at, updated_at
+      `SELECT id, nickname, avatar_id,
+              CASE WHEN custom_avatar_url IS NOT NULL AND length(custom_avatar_url) > 0 THEN 1 ELSE 0 END AS has_custom_avatar,
+              custom_avatar_updated_at, is_guest, auth_provider, created_at, updated_at
        FROM players WHERE id = ? AND deleted_at IS NULL`,
       [playerId]
     );
     const row = res.rows[0];
     if (!row) return null;
 
+    const hasCustom = Number(row.has_custom_avatar) === 1;
+    const avatarUpdatedAt = hasCustom
+      ? Number(row.custom_avatar_updated_at ?? row.updated_at ?? 0)
+      : null;
+
     return {
       playerId: String(row.id),
       nickname: String(row.nickname),
       avatarId: String(row.avatar_id),
+      customAvatarUrl: hasCustom ? buildCustomAvatarUrl(String(row.id), avatarUpdatedAt) : undefined,
+      customAvatarUpdatedAt: avatarUpdatedAt,
       isGuest: Number(row.is_guest) !== 0,
       authProvider: row.auth_provider ? String(row.auth_provider) : null,
       createdAt: Number(row.created_at),
@@ -692,9 +743,42 @@ export class ProfileStore {
     };
   }
 
+  public async getCustomAvatarBinary(playerId: string): Promise<AvatarBinaryRecord | null> {
+    if (!UUID_OR_ID_REGEX.test(playerId)) return null;
+    const res = await this.db.execute(
+      `SELECT custom_avatar_url, custom_avatar_mime, custom_avatar_updated_at, updated_at
+       FROM players
+       WHERE id = ? AND deleted_at IS NULL`,
+      [playerId]
+    );
+    const row = res.rows[0];
+    if (!row || typeof row.custom_avatar_url !== 'string' || !row.custom_avatar_url) {
+      return null;
+    }
+    const sanitized = sanitizeCustomAvatarDataUrl(row.custom_avatar_url);
+    if (!sanitized) return null;
+    const commaIdx = sanitized.indexOf(',');
+    if (commaIdx <= 0) return null;
+    const header = sanitized.slice(0, commaIdx);
+    const base64 = sanitized.slice(commaIdx + 1);
+    const mimeMatch = /^data:(image\/(?:webp|png|jpeg));base64$/.exec(header);
+    const mimeType = mimeMatch ? mimeMatch[1] : String(row.custom_avatar_mime || 'image/webp');
+    try {
+      const buffer = Buffer.from(base64, 'base64');
+      if (buffer.length === 0) return null;
+      return {
+        buffer,
+        mimeType,
+        updatedAt: Number(row.custom_avatar_updated_at ?? row.updated_at ?? 0),
+      };
+    } catch {
+      return null;
+    }
+  }
+
   public async updateProfile(
     playerId: string,
-    updates: { nickname?: string; avatarId?: string }
+    updates: { nickname?: string; avatarId?: string; customAvatarUrl?: string | null }
   ): Promise<{ ok: true; profile: PlayerProfileSummary } | { ok: false; error: string }> {
     const current = await this.getProfileById(playerId);
     if (!current) {
@@ -716,6 +800,69 @@ export class ProfileStore {
     }
 
     const now = Date.now();
+    let avatarAction: 'keep' | 'clear' | 'replace' = 'keep';
+    let processedDataUrl: string | null = null;
+    let processedMime: string | null = null;
+
+    if (updates.customAvatarUrl !== undefined) {
+      if (updates.customAvatarUrl === null || updates.customAvatarUrl === '') {
+        avatarAction = 'clear';
+      } else if (
+        current.customAvatarUrl &&
+        updates.customAvatarUrl.trim() === current.customAvatarUrl
+      ) {
+        avatarAction = 'keep';
+      } else {
+        const processed = await processAvatarImageServerSide(updates.customAvatarUrl);
+        if (!processed.ok) {
+          return { ok: false, error: processed.error };
+        }
+        avatarAction = 'replace';
+        processedDataUrl = processed.dataUrl;
+        processedMime = processed.mimeType;
+      }
+    }
+
+    if (avatarAction === 'clear') {
+      await this.db.execute(
+        `UPDATE players
+         SET nickname = ?, avatar_id = ?, custom_avatar_url = NULL, custom_avatar_mime = NULL, custom_avatar_updated_at = NULL, updated_at = ?
+         WHERE id = ?`,
+        [nextNickname, nextAvatarId, now, playerId]
+      );
+      return {
+        ok: true,
+        profile: {
+          ...current,
+          nickname: nextNickname,
+          avatarId: nextAvatarId,
+          customAvatarUrl: null,
+          customAvatarUpdatedAt: null,
+          updatedAt: now,
+        },
+      };
+    }
+
+    if (avatarAction === 'replace' && processedDataUrl && processedMime) {
+      await this.db.execute(
+        `UPDATE players
+         SET nickname = ?, avatar_id = ?, custom_avatar_url = ?, custom_avatar_mime = ?, custom_avatar_updated_at = ?, updated_at = ?
+         WHERE id = ?`,
+        [nextNickname, nextAvatarId, processedDataUrl, processedMime, now, now, playerId]
+      );
+      return {
+        ok: true,
+        profile: {
+          ...current,
+          nickname: nextNickname,
+          avatarId: nextAvatarId,
+          customAvatarUrl: buildCustomAvatarUrl(playerId, now),
+          customAvatarUpdatedAt: now,
+          updatedAt: now,
+        },
+      };
+    }
+
     await this.db.execute(
       `UPDATE players SET nickname = ?, avatar_id = ?, updated_at = ? WHERE id = ?`,
       [nextNickname, nextAvatarId, now, playerId]
@@ -730,6 +877,163 @@ export class ProfileStore {
         updatedAt: now,
       },
     };
+  }
+
+  public async clearCustomAvatar(
+    playerId: string
+  ): Promise<{ ok: true; profile: PlayerProfileSummary } | { ok: false; error: string }> {
+    return this.updateProfile(playerId, { customAvatarUrl: null });
+  }
+
+  public async createAvatarReport(input: {
+    reportedPlayerId: string;
+    reporterPlayerId: string;
+    reason: string;
+  }): Promise<{ ok: true; reportId: string } | { ok: false; status: number; error: string }> {
+    if (!UUID_OR_ID_REGEX.test(input.reportedPlayerId)) {
+      return { ok: false, status: 400, error: 'Invalid player ID.' };
+    }
+    if (input.reportedPlayerId === input.reporterPlayerId) {
+      return { ok: false, status: 400, error: 'You cannot report your own profile photo.' };
+    }
+
+    const cleanReason = String(input.reason ?? '')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 300);
+    if (cleanReason.length < 3) {
+      return { ok: false, status: 400, error: 'Please briefly describe the issue with this photo.' };
+    }
+
+    const targetRes = await this.db.execute(
+      `SELECT id, CASE WHEN custom_avatar_url IS NOT NULL AND length(custom_avatar_url) > 0 THEN 1 ELSE 0 END AS has_custom_avatar
+       FROM players WHERE id = ? AND deleted_at IS NULL`,
+      [input.reportedPlayerId]
+    );
+    const targetRow = targetRes.rows[0];
+    if (!targetRow) {
+      return { ok: false, status: 404, error: 'Player not found.' };
+    }
+    if (Number(targetRow.has_custom_avatar) !== 1) {
+      return { ok: false, status: 400, error: 'This player is not currently using a custom photo.' };
+    }
+
+    const existing = await this.db.execute(
+      `SELECT id FROM avatar_reports
+       WHERE reported_player_id = ? AND reporter_player_id = ? AND status = 'open'
+       LIMIT 1`,
+      [input.reportedPlayerId, input.reporterPlayerId]
+    );
+    if (existing.rows[0]) {
+      return { ok: true, reportId: String(existing.rows[0].id) };
+    }
+
+    const reportId = `avr_${crypto.randomBytes(8).toString('hex')}`;
+    const now = Date.now();
+    await this.db.execute(
+      `INSERT INTO avatar_reports (id, reported_player_id, reporter_player_id, reason, status, created_at)
+       VALUES (?, ?, ?, ?, 'open', ?)`,
+      [reportId, input.reportedPlayerId, input.reporterPlayerId, cleanReason, now]
+    );
+
+    return { ok: true, reportId };
+  }
+
+  public async listAvatarReports(options: {
+    status?: 'open' | 'removed' | 'dismissed' | 'all';
+    limit?: number;
+  } = {}): Promise<AvatarReportSummary[]> {
+    const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
+    const status = options.status ?? 'open';
+    const hasFilter = status !== 'all';
+
+    const res = await this.db.execute(
+      `SELECT
+         r.id,
+         r.reported_player_id,
+         r.reporter_player_id,
+         r.reason,
+         r.status,
+         r.created_at,
+         r.resolved_at,
+         r.resolved_by_player_id,
+         tp.nickname AS reported_nickname,
+         tp.avatar_id AS reported_avatar_id,
+         CASE WHEN tp.custom_avatar_url IS NOT NULL AND length(tp.custom_avatar_url) > 0 THEN 1 ELSE 0 END AS reported_has_custom_avatar,
+         tp.custom_avatar_updated_at AS reported_avatar_updated_at,
+         rp.nickname AS reporter_nickname
+       FROM avatar_reports r
+       LEFT JOIN players tp ON tp.id = r.reported_player_id
+       LEFT JOIN players rp ON rp.id = r.reporter_player_id
+       ${hasFilter ? 'WHERE r.status = ?' : ''}
+       ORDER BY r.created_at DESC
+       LIMIT ?`,
+      hasFilter ? [status, limit] : [limit]
+    );
+
+    return res.rows.map((raw) => {
+      const row = raw as Record<string, unknown>;
+      const reportedId = String(row.reported_player_id);
+      const hasCustom = Number(row.reported_has_custom_avatar) === 1;
+      const updatedAt = row.reported_avatar_updated_at ? Number(row.reported_avatar_updated_at) : null;
+      return {
+        id: String(row.id),
+        reportedPlayerId: reportedId,
+        reportedNickname: String(row.reported_nickname ?? 'Deleted player'),
+        reportedAvatarId: String(row.reported_avatar_id ?? 'chotu-chaiwala'),
+        reportedCustomAvatarUrl: hasCustom ? buildCustomAvatarUrl(reportedId, updatedAt) : null,
+        reporterPlayerId: String(row.reporter_player_id),
+        reporterNickname: String(row.reporter_nickname ?? 'Player'),
+        reason: String(row.reason ?? ''),
+        status: (String(row.status) as AvatarReportSummary['status']) || 'open',
+        createdAt: Number(row.created_at ?? 0),
+        resolvedAt: row.resolved_at ? Number(row.resolved_at) : null,
+        resolvedByPlayerId: row.resolved_by_player_id ? String(row.resolved_by_player_id) : null,
+      };
+    });
+  }
+
+  public async adminRemoveCustomAvatar(
+    targetPlayerId: string,
+    adminPlayerId: string
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!UUID_OR_ID_REGEX.test(targetPlayerId)) {
+      return { ok: false, error: 'Invalid player ID.' };
+    }
+    const now = Date.now();
+    await this.db.batchWrite([
+      {
+        sql: `UPDATE players
+              SET custom_avatar_url = NULL, custom_avatar_mime = NULL, custom_avatar_updated_at = NULL, updated_at = ?
+              WHERE id = ?`,
+        args: [now, targetPlayerId],
+      },
+      {
+        sql: `UPDATE avatar_reports
+              SET status = 'removed', resolved_at = ?, resolved_by_player_id = ?
+              WHERE reported_player_id = ? AND status = 'open'`,
+        args: [now, adminPlayerId, targetPlayerId],
+      },
+    ]);
+    return { ok: true };
+  }
+
+  public async adminDismissAvatarReport(
+    reportId: string,
+    adminPlayerId: string
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!UUID_OR_ID_REGEX.test(reportId)) {
+      return { ok: false, error: 'Invalid report ID.' };
+    }
+    const now = Date.now();
+    await this.db.execute(
+      `UPDATE avatar_reports
+       SET status = 'dismissed', resolved_at = ?, resolved_by_player_id = ?
+       WHERE id = ? AND status = 'open'`,
+      [now, adminPlayerId, reportId]
+    );
+    return { ok: true };
   }
 
   public async rotateRecoveryCode(
@@ -757,7 +1061,9 @@ export class ProfileStore {
 
     const hash = sha256Hex(normalized);
     const res = await this.db.execute(
-      `SELECT id, nickname, avatar_id, is_guest, auth_provider, created_at, updated_at
+      `SELECT id, nickname, avatar_id,
+              CASE WHEN custom_avatar_url IS NOT NULL AND length(custom_avatar_url) > 0 THEN 1 ELSE 0 END AS has_custom_avatar,
+              custom_avatar_updated_at, is_guest, auth_provider, created_at, updated_at
        FROM players WHERE recovery_code_hash = ? AND deleted_at IS NULL`,
       [hash]
     );
@@ -773,6 +1079,11 @@ export class ProfileStore {
       [sha256Hex(newSecret), now, String(row.id)]
     );
 
+    const hasCustom = Number(row.has_custom_avatar) === 1;
+    const avatarUpdatedAt = hasCustom
+      ? Number(row.custom_avatar_updated_at ?? row.updated_at ?? 0)
+      : null;
+
     return {
       ok: true,
       result: {
@@ -780,6 +1091,8 @@ export class ProfileStore {
           playerId: String(row.id),
           nickname: String(row.nickname),
           avatarId: String(row.avatar_id),
+          customAvatarUrl: hasCustom ? buildCustomAvatarUrl(String(row.id), avatarUpdatedAt) : undefined,
+          customAvatarUpdatedAt: avatarUpdatedAt,
           isGuest: Number(row.is_guest) !== 0,
           authProvider: row.auth_provider ? String(row.auth_provider) : null,
           createdAt: Number(row.created_at),
@@ -1126,6 +1439,9 @@ export class ProfileStore {
       type: s.type === 'bot' ? 'bot' : 'human',
       avatarId: getBotAvatarById(s.avatarId)?.id,
       avatarColor: typeof s.avatarColor === 'string' ? s.avatarColor.slice(0, 20) : undefined,
+      ...(s.type !== 'bot' && sanitizeAvatarRouteUrl(s.customAvatarUrl)
+        ? { customAvatarUrl: sanitizeAvatarRouteUrl(s.customAvatarUrl)! }
+        : {}),
       finishOrder:
         typeof s.finishOrder === 'number' && Number.isInteger(s.finishOrder) && s.finishOrder > 0
           ? s.finishOrder

@@ -40,11 +40,14 @@ import androidx.credentials.GetCredentialRequest;
 import androidx.credentials.GetCredentialResponse;
 import androidx.credentials.exceptions.GetCredentialCancellationException;
 import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.GetCredentialInterruptedException;
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException;
+import androidx.credentials.exceptions.GetCredentialUnsupportedException;
 import androidx.credentials.exceptions.NoCredentialException;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption;
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException;
 import com.google.android.play.core.appupdate.AppUpdateInfo;
@@ -1120,15 +1123,13 @@ public class MainActivity extends BridgeActivity {
                 final CancellationSignal cancellationSignal = new CancellationSignal();
                 activeGoogleAuthCancellation = cancellationSignal;
 
-                final GetGoogleIdOption googleIdOption = new GetGoogleIdOption.Builder()
-                    .setFilterByAuthorizedAccounts(false)
-                    .setAutoSelectEnabled(false)
-                    .setServerClientId(cleanClientId)
-                    .setNonce(cleanNonce)
-                    .build();
+                final GetSignInWithGoogleOption signInWithGoogleOption =
+                    new GetSignInWithGoogleOption.Builder(cleanClientId)
+                        .setNonce(cleanNonce)
+                        .build();
 
                 final GetCredentialRequest request = new GetCredentialRequest.Builder()
-                    .addCredentialOption(googleIdOption)
+                    .addCredentialOption(signInWithGoogleOption)
                     .build();
 
                 credentialManager.getCredentialAsync(
@@ -1288,23 +1289,75 @@ public class MainActivity extends BridgeActivity {
                                 );
                                 return;
                             }
+                            if (e instanceof GetCredentialProviderConfigurationException) {
+                                emitNativeGoogleAuthEvent(
+                                    safeRequestId,
+                                    false,
+                                    null,
+                                    false,
+                                    "CREDENTIAL_PROVIDER_UNAVAILABLE",
+                                    "Google Sign-In service is unavailable on this device. Please update Google Play services and try again."
+                                );
+                                return;
+                            }
+                            if (e instanceof GetCredentialUnsupportedException) {
+                                emitNativeGoogleAuthEvent(
+                                    safeRequestId,
+                                    false,
+                                    null,
+                                    false,
+                                    "UNAVAILABLE",
+                                    "Google Sign-In is not supported on this Android version or device."
+                                );
+                                return;
+                            }
+                            if (e instanceof GetCredentialInterruptedException) {
+                                emitNativeGoogleAuthEvent(
+                                    safeRequestId,
+                                    false,
+                                    null,
+                                    false,
+                                    "INTERRUPTED",
+                                    "Google sign-in was interrupted. Please try again."
+                                );
+                                return;
+                            }
                             final String rawMsg = e.getMessage() == null
                                 ? ""
                                 : e.getMessage().toLowerCase(Locale.US);
+                            final String rawType = e.getType() == null
+                                ? ""
+                                : e.getType().toLowerCase(Locale.US);
                             final boolean looksLikeConfig =
                                 rawMsg.contains("developer") ||
                                 rawMsg.contains("misconfig") ||
                                 rawMsg.contains("configuration") ||
-                                rawMsg.contains("reauth");
+                                rawMsg.contains("28444") ||
+                                rawMsg.contains("reauth") ||
+                                rawMsg.contains("10:");
+                            final boolean looksLikeNetwork =
+                                rawMsg.contains("network") ||
+                                rawMsg.contains("timeout") ||
+                                rawMsg.contains("offline") ||
+                                rawMsg.contains("unreachable") ||
+                                rawType.contains("network");
+                            final String errorCode = looksLikeConfig
+                                ? "CONFIGURATION_ERROR"
+                                : looksLikeNetwork
+                                    ? "NETWORK_ERROR"
+                                    : "GOOGLE_SIGN_IN_FAILED";
+                            final String safeMessage = looksLikeConfig
+                                ? "Google Sign-In is not configured properly for this Android build (CONFIGURATION_ERROR). Please verify OAuth client SHA-1 and package settings."
+                                : looksLikeNetwork
+                                    ? "Network error during Google Sign-In. Please check your internet connection and try again."
+                                    : "Google sign-in could not be completed. Please check your connection and try again.";
                             emitNativeGoogleAuthEvent(
                                 safeRequestId,
                                 false,
                                 null,
                                 false,
-                                looksLikeConfig ? "CONFIGURATION_ERROR" : "GOOGLE_SIGN_IN_FAILED",
-                                looksLikeConfig
-                                    ? "Google Sign-In is not configured properly for this Android build yet. Please check OAuth client settings."
-                                    : "Google sign-in could not be completed. Please check your connection and try again."
+                                errorCode,
+                                safeMessage
                             );
                         }
                     }

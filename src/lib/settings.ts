@@ -7,6 +7,7 @@ import {
   pickUniqueBotAvatar,
   pickUniqueCharacterAvatar,
 } from './botAvatars.ts';
+import { sanitizeAvatarImageSrc } from './customAvatar.ts';
 import {
   DEFAULT_GAME_SPEED,
   GAME_SPEED_TIMINGS,
@@ -25,6 +26,10 @@ export const DEFAULT_TURN_TIMER_SECONDS: TurnTimerSeconds = 20;
 
 export interface AppSettings {
   soundEnabled: boolean;
+  /** Independent background music toggle (default: true at low volume after user interaction). */
+  musicEnabled: boolean;
+  /** Independent background music volume (0..1, default: 0.25). */
+  musicVolume: number;
   vibrationEnabled: boolean;
   animationsEnabled: boolean;
   playTapMode: PlayTapMode;
@@ -36,6 +41,8 @@ export interface AppSettings {
   playerName: string;
   /** Guest-selected character avatar ID persisted in localStorage (empty string = auto-assign unused) */
   selectedAvatarId: string;
+  /** Optional validated custom photo avatar data URL (overrides built-in avatar only for the human owner) */
+  customAvatarUrl: string;
   defaultDifficulty: DifficultyMode;
   /** Optional Firebase Analytics & Performance collection preference (default: true). */
   analyticsEnabled: boolean;
@@ -47,6 +54,8 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   soundEnabled: true,
+  musicEnabled: true,
+  musicVolume: 0.25,
   vibrationEnabled: true,
   animationsEnabled: true,
   playTapMode: 'confirm',
@@ -57,6 +66,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   turnTimerSeconds: DEFAULT_TURN_TIMER_SECONDS,
   playerName: '',
   selectedAvatarId: '',
+  customAvatarUrl: '',
   defaultDifficulty: 'easy',
   analyticsEnabled: true,
   crashReportsEnabled: true,
@@ -87,11 +97,19 @@ export function loadSettings(): AppSettings {
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     const validAvatarId = getBotAvatarById(parsed.selectedAvatarId)?.id ?? '';
+    const validCustomAvatarUrl = sanitizeAvatarImageSrc(parsed.customAvatarUrl) ?? '';
+    const parsedVolume = typeof parsed.musicVolume === 'number' ? parsed.musicVolume : DEFAULT_SETTINGS.musicVolume;
+    const clampedVolume = Number.isFinite(parsedVolume)
+      ? Math.max(0, Math.min(1, Math.round(parsedVolume * 100) / 100))
+      : DEFAULT_SETTINGS.musicVolume;
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      musicEnabled: parsed.musicEnabled === undefined ? DEFAULT_SETTINGS.musicEnabled : parsed.musicEnabled === true,
+      musicVolume: clampedVolume,
       gameSpeed: normalizeGameSpeed(parsed.gameSpeed),
       selectedAvatarId: validAvatarId,
+      customAvatarUrl: validCustomAvatarUrl,
     };
   } catch {
     return DEFAULT_SETTINGS;

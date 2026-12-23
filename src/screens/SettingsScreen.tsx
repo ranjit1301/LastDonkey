@@ -86,6 +86,67 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </button>
           </div>
 
+          {/* Background Music */}
+          <div className="p-5 space-y-3" data-testid="settings-music-section">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-[#282119] dark:text-[#F2F5FA]">
+                  Background Music
+                </h2>
+                <p className="mt-0.5 text-xs sm:text-sm text-[#635648] dark:text-[#9AA7BD]">
+                  Gentle instrumental lounge music during gameplay. Automatically softens during voice chat and pauses in the background.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                data-testid="settings-music-toggle"
+                aria-checked={settings.musicEnabled}
+                aria-label="Background Music"
+                onClick={() => patch({ musicEnabled: !settings.musicEnabled })}
+                className={`min-h-[40px] min-w-[78px] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 ${
+                  settings.musicEnabled
+                    ? 'skeuo-option-selected'
+                    : 'skeuo-recessed text-[#5C4E41] dark:text-[#9CA8BE]'
+                }`}
+              >
+                {settings.musicEnabled && (
+                  <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" aria-hidden="true" />
+                )}
+                <span>{settings.musicEnabled ? 'On' : 'Off'}</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-3">
+              <label
+                htmlFor="settings-music-volume"
+                className="text-xs font-bold text-[#5C4E41] dark:text-[#9CA8BE] shrink-0"
+              >
+                Volume
+              </label>
+              <input
+                id="settings-music-volume"
+                data-testid="settings-music-volume"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(settings.musicVolume * 100)}
+                disabled={!settings.musicEnabled}
+                aria-label="Background music volume"
+                onChange={(e) =>
+                  patch({ musicVolume: Math.max(0, Math.min(1, Number(e.target.value) / 100)) })
+                }
+                className="flex-1 accent-[#1E6B42] dark:accent-[#FB923C] cursor-pointer disabled:opacity-45"
+              />
+              <span
+                data-testid="settings-music-volume-label"
+                className="w-10 text-right font-mono text-xs font-bold text-[#282119] dark:text-[#F2F5FA] tabular-nums shrink-0"
+              >
+                {Math.round(settings.musicVolume * 100)}%
+              </span>
+            </div>
+          </div>
+
           {/* Vibration / Haptic Feedback */}
           <div className="p-5 flex items-center justify-between gap-4">
             <div>

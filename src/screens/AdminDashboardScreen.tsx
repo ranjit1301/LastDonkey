@@ -2,20 +2,26 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Bell,
+  Flag,
   Gamepad2,
   RefreshCw,
   Search,
   Send,
   ShieldCheck,
+  Trash2,
   Trophy,
   UserCheck,
   Users,
 } from 'lucide-react';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import {
+  adminDismissAvatarReport,
+  adminRemovePlayerAvatar,
+  fetchAdminAvatarReports,
   fetchAdminOverview,
   fetchAdminPlayers,
   sendAdminNotification,
+  type AvatarReportItem,
 } from '../lib/profileClient';
 import type { AdminOverviewStats, AdminPlayerRow } from '../server/adminService';
 
@@ -40,12 +46,17 @@ export const AdminDashboardScreen: React.FC<AdminDashboardScreenProps> = ({ onBa
   const [sending, setSending] = useState(false);
   const [sendFeedback, setSendFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
+  const [avatarReports, setAvatarReports] = useState<AvatarReportItem[]>([]);
+  const [modFeedback, setModFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [moderatingId, setModeratingId] = useState<string | null>(null);
+
   const loadData = useCallback(async (queryText: string) => {
     setLoading(true);
     setError(null);
-    const [ovRes, plRes] = await Promise.all([
+    const [ovRes, plRes, arRes] = await Promise.all([
       fetchAdminOverview(),
       fetchAdminPlayers({ search: queryText, limit: 50, offset: 0 }),
+      fetchAdminAvatarReports('open'),
     ]);
     if (!ovRes.ok) {
       setError(ovRes.error);
@@ -57,8 +68,37 @@ export const AdminDashboardScreen: React.FC<AdminDashboardScreenProps> = ({ onBa
       setPlayers(plRes.players);
       setTotalPlayers(plRes.total);
     }
+    if (arRes.ok) {
+      setAvatarReports(arRes.reports);
+    }
     setLoading(false);
   }, []);
+
+  const handleRemoveReportedAvatar = async (report: AvatarReportItem) => {
+    setModeratingId(report.id);
+    setModFeedback(null);
+    const res = await adminRemovePlayerAvatar(report.reportedPlayerId);
+    setModeratingId(null);
+    if (!res.ok) {
+      setModFeedback({ kind: 'err', text: res.error });
+      return;
+    }
+    setModFeedback({ kind: 'ok', text: `Removed custom photo for ${report.reportedNickname}.` });
+    void loadData(search);
+  };
+
+  const handleDismissAvatarReport = async (report: AvatarReportItem) => {
+    setModeratingId(report.id);
+    setModFeedback(null);
+    const res = await adminDismissAvatarReport(report.id);
+    setModeratingId(null);
+    if (!res.ok) {
+      setModFeedback({ kind: 'err', text: res.error });
+      return;
+    }
+    setModFeedback({ kind: 'ok', text: `Dismissed report for ${report.reportedNickname}.` });
+    void loadData(search);
+  };
 
   useEffect(() => {
     void loadData('');
@@ -338,6 +378,92 @@ export const AdminDashboardScreen: React.FC<AdminDashboardScreenProps> = ({ onBa
               </div>
             )}
           </form>
+        </SkeuoPanel>
+
+        {/* Photo Moderation Queue */}
+        <SkeuoPanel data-testid="admin-avatar-moderation" className="p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold text-[#145A38] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Flag className="w-4 h-4 text-[#B42318] dark:text-[#FCA5A5]" aria-hidden="true" />
+              Reported Profile Photos ({avatarReports.length})
+            </h2>
+          </div>
+
+          {modFeedback && (
+            <div
+              role="status"
+              className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                modFeedback.kind === 'ok'
+                  ? 'bg-[#ECF8F0] dark:bg-[#143323] text-[#154A2C] dark:text-[#86EFAC] border border-[#8AC4A0] dark:border-[#2C8454]'
+                  : 'bg-[#FFF0EC] dark:bg-[#3A1916] text-[#8E2014] dark:text-[#FCA5A5] border border-[#DC8F80] dark:border-[#993B32]'
+              }`}
+            >
+              {modFeedback.text}
+            </div>
+          )}
+
+          {avatarReports.length === 0 ? (
+            <p className="text-xs text-[#635648] dark:text-[#94A3B8]">
+              No open profile photo reports right now.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {avatarReports.map((report) => (
+                <div
+                  key={report.id}
+                  data-testid={`admin-avatar-report-${report.id}`}
+                  className="rounded-2xl skeuo-recessed p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {report.reportedCustomAvatarUrl ? (
+                      <img
+                        src={report.reportedCustomAvatarUrl}
+                        alt={`${report.reportedNickname} reported avatar`}
+                        className="w-12 h-12 rounded-full object-cover ring-2 ring-[#B42318]/60 shrink-0"
+                      />
+                    ) : (
+                      <span className="w-12 h-12 rounded-full bg-[#DFD3BF] dark:bg-[#1E2636] flex items-center justify-center text-[10px] font-bold text-[#635648] shrink-0">
+                        None
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#2B2118] dark:text-[#F4F7FC] truncate">
+                        {report.reportedNickname}{' '}
+                        <span className="font-mono font-normal text-[10px] text-[#7A6B5A]">
+                          ({report.reportedPlayerId})
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#5C4D3E] dark:text-[#CBD5E1] break-words">
+                        Reason: {report.reason}
+                      </div>
+                      <div className="text-[10px] text-[#7A6B5A] dark:text-[#94A3B8]">
+                        Reported by {report.reporterNickname}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={moderatingId === report.id}
+                      onClick={() => void handleDismissAvatarReport(report)}
+                      className="min-h-[34px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold text-[#2B2118] dark:text-[#E6ECF7] cursor-pointer disabled:opacity-60"
+                    >
+                      Keep
+                    </button>
+                    <button
+                      type="button"
+                      disabled={moderatingId === report.id}
+                      onClick={() => void handleRemoveReportedAvatar(report)}
+                      className="min-h-[34px] px-3 py-1 rounded-xl bg-[#B42318] hover:bg-[#912018] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      Remove Photo
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </SkeuoPanel>
 
         {/* Player Activity Directory */}

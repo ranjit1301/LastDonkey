@@ -48,6 +48,7 @@ export interface PlayerConfig {
   avatarColor?: string;
   avatarId?: string;
   botAvatarId?: string;
+  customAvatarUrl?: string;
 }
 
 export interface Player {
@@ -64,6 +65,7 @@ export interface Player {
   avatarColor: string;
   avatarId?: string;
   botAvatarId?: string;
+  customAvatarUrl?: string;
 }
 
 export interface TrickPlay {

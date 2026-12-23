@@ -4,17 +4,19 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Flag,
   Info,
   Medal,
   RefreshCw,
   ShieldCheck,
   Trophy,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { PlayerAvatar } from '../components/BotAvatar';
 import { HowPointsWorkModal } from '../components/HowPointsWorkModal';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
-import { fetchLeaderboard } from '../lib/profileClient';
+import { fetchLeaderboard, reportPlayerAvatar } from '../lib/profileClient';
 import {
   DOUBLE_DECK_PLAYER_COUNTS,
   SINGLE_DECK_PLAYER_COUNTS,
@@ -100,7 +102,8 @@ const RankBadge: React.FC<{ rank: number }> = ({ rank }) => {
 const LeaderboardRow: React.FC<{
   entry: LeaderboardEntry;
   isCurrentUser: boolean;
-}> = ({ entry, isCurrentUser }) => {
+  onReportAvatar?: (entry: LeaderboardEntry) => void;
+}> = ({ entry, isCurrentUser, onReportAvatar }) => {
   const top3Border =
     entry.rank === 1
       ? 'border-[#D4A63E] dark:border-[#EAB308]/60 bg-[#FFFDF5] dark:bg-[#231D11]'
@@ -127,6 +130,7 @@ const LeaderboardRow: React.FC<{
         type="human"
         avatarColor="#1F5C3B"
         avatarId={entry.avatarId}
+        customAvatarUrl={entry.customAvatarUrl}
         playerId={entry.playerId}
         size="sm"
         animated={false}
@@ -141,6 +145,17 @@ const LeaderboardRow: React.FC<{
             <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-[#1B683E] text-white dark:bg-[#F97316] shrink-0">
               You
             </span>
+          )}
+          {!isCurrentUser && entry.customAvatarUrl && onReportAvatar && (
+            <button
+              type="button"
+              onClick={() => onReportAvatar(entry)}
+              title="Report inappropriate photo"
+              aria-label={`Report ${entry.displayName}'s profile photo`}
+              className="p-1 rounded-full text-[#8B7A66] hover:text-[#B42318] dark:text-[#8A98B0] dark:hover:text-[#FCA5A5] cursor-pointer shrink-0"
+            >
+              <Flag className="w-3 h-3" aria-hidden="true" />
+            </button>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[#645748] dark:text-[#9AA7BD] tabular-nums">
@@ -189,6 +204,27 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<LeaderboardPageResponse | null>(null);
   const [showHowPointsWork, setShowHowPointsWork] = useState(false);
+  const [reportingEntry, setReportingEntry] = useState<LeaderboardEntry | null>(null);
+  const [reportReason, setReportReason] = useState('');
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportFeedback, setReportFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+
+  const handleSubmitAvatarReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportingEntry) return;
+    setReportSubmitting(true);
+    setReportFeedback(null);
+    const res = await reportPlayerAvatar(reportingEntry.playerId, reportReason);
+    setReportSubmitting(false);
+    if (!res.ok) {
+      setReportFeedback({ kind: 'err', text: res.error });
+      return;
+    }
+    setReportFeedback({ kind: 'ok', text: 'Report submitted for review. Thank you.' });
+    setReportReason('');
+  };
 
   const loadLeaderboard = useCallback(
     async (targetCount: RankedPlayerCount, targetPeriod: LeaderboardPeriod, targetPage: number) => {
@@ -468,6 +504,11 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                     key={entry.playerId}
                     entry={entry}
                     isCurrentUser={Boolean(account && entry.playerId === account.playerId)}
+                    onReportAvatar={(target) => {
+                      setReportingEntry(target);
+                      setReportReason('');
+                      setReportFeedback(null);
+                    }}
                   />
                 ))}
               </div>
@@ -501,6 +542,74 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           )}
         </SkeuoPanel>
       </main>
+
+      {reportingEntry && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Report ${reportingEntry.displayName}'s photo`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4"
+        >
+          <SkeuoPanel className="w-full max-w-sm p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-bold text-[#231D17] dark:text-[#F4F7FC]">
+                Report Profile Photo
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReportingEntry(null)}
+                aria-label="Close report dialog"
+                className="w-8 h-8 rounded-full skeuo-btn-silver inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-xs text-[#645748] dark:text-[#9AA7BD]">
+              Let our moderators know why <strong>{reportingEntry.displayName}</strong>’s custom photo should be reviewed.
+            </p>
+            <form onSubmit={(e) => void handleSubmitAvatarReport(e)} className="space-y-3">
+              <textarea
+                rows={3}
+                maxLength={300}
+                required
+                minLength={3}
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                placeholder="Briefly describe the issue..."
+                className="w-full rounded-xl skeuo-input px-3 py-2 text-xs text-[#231D17] dark:text-[#F4F7FC]"
+              />
+              {reportFeedback && (
+                <p
+                  role="status"
+                  className={`text-xs font-semibold ${
+                    reportFeedback.kind === 'ok'
+                      ? 'text-[#15623A] dark:text-[#86EFAC]'
+                      : 'text-[#B42318] dark:text-[#FCA5A5]'
+                  }`}
+                >
+                  {reportFeedback.text}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportingEntry(null)}
+                  className="min-h-[36px] px-3 py-1 rounded-xl skeuo-btn-silver text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportSubmitting || reportFeedback?.kind === 'ok'}
+                  className="min-h-[36px] px-4 py-1 rounded-xl bg-[#B42318] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {reportSubmitting ? 'Sending…' : 'Submit Report'}
+                </button>
+              </div>
+            </form>
+          </SkeuoPanel>
+        </div>
+      )}
 
       <HowPointsWorkModal open={showHowPointsWork} onClose={() => setShowHowPointsWork(false)} />
     </div>

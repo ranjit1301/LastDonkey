@@ -207,6 +207,7 @@ async function startServer() {
     next();
   });
 
+  app.patch('/api/profile/me', express.json({ limit: '2mb' }));
   app.use(express.json({ limit: '64kb' }));
 
   // Liveness & readiness health check (never exposes credentials, room codes, tokens, or player data)
@@ -467,6 +468,7 @@ async function startServer() {
   const allowLeaderboardRead = createIpRateLimiter({ windowMs: 60_000, maxRequests: 90 });
   const allowNotificationsMutation = createIpRateLimiter({ windowMs: 60_000, maxRequests: 60 });
   const allowAdminMutation = createIpRateLimiter({ windowMs: 60_000, maxRequests: 30 });
+  const allowAvatarReport = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 15 });
   const allowPublicAccountDeletion = createIpRateLimiter({
     windowMs: 15 * 60_000,
     maxRequests: 10,
@@ -1433,12 +1435,91 @@ async function startServer() {
       const updated = await profileStore.updateProfile(playerId, {
         nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
         avatarId: typeof body.avatarId === 'string' ? body.avatarId : undefined,
+        customAvatarUrl:
+          body.customAvatarUrl === null
+            ? null
+            : typeof body.customAvatarUrl === 'string'
+              ? body.customAvatarUrl
+              : undefined,
       });
       if (!updated.ok) {
         res.status(400).json(updated);
         return;
       }
       res.json({ ok: true, profile: updated.profile });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/profile/me/avatar', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const playerId = await requireAuthenticatedProfile(req, res);
+      if (!playerId) return;
+      const cleared = await profileStore.clearCustomAvatar(playerId);
+      if (!cleared.ok) {
+        res.status(400).json(cleared);
+        return;
+      }
+      res.json({ ok: true, profile: cleared.profile });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Public read-only avatar image endpoint (binary WebP/PNG/JPEG, metadata already stripped).
+  // Uses safe same-origin URLs so raw base64 image data is never sent over WebSockets.
+  app.get('/api/avatars/:playerId', async (req, res, next) => {
+    try {
+      const playerId = String(req.params.playerId ?? '').trim();
+      const record = await profileStore.getCustomAvatarBinary(playerId);
+      if (!record) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(404).end();
+        return;
+      }
+      const requestedVersion = typeof req.query.v === 'string' ? Number(req.query.v) : 0;
+      const isVersioned =
+        Number.isFinite(requestedVersion) &&
+        requestedVersion > 0 &&
+        Math.floor(requestedVersion) === Math.floor(record.updatedAt);
+
+      res.setHeader('Content-Type', record.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Disposition', 'inline');
+      res.setHeader(
+        'Cache-Control',
+        isVersioned ? 'public, max-age=86400, immutable' : 'public, max-age=300'
+      );
+      res.status(200).send(record.buffer);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/avatars/:playerId/report', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAvatarReport(req)) {
+        res.status(429).json({ ok: false, error: 'Too many report requests. Please wait a moment.' });
+        return;
+      }
+      const reporterPlayerId = await requireAuthenticatedProfile(req, res);
+      if (!reporterPlayerId) return;
+      const reportedPlayerId = String(req.params.playerId ?? '').trim();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const reason = typeof body.reason === 'string' ? body.reason : '';
+      const result = await profileStore.createAvatarReport({
+        reportedPlayerId,
+        reporterPlayerId,
+        reason,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+      res.status(201).json({ ok: true, reportId: result.reportId });
     } catch (err) {
       next(err);
     }
@@ -1710,6 +1791,65 @@ async function startServer() {
         return;
       }
       res.status(201).json(sent);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/admin/avatar-reports', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const statusRaw = typeof req.query.status === 'string' ? req.query.status : 'open';
+      const status: 'open' | 'removed' | 'dismissed' | 'all' =
+        statusRaw === 'removed' || statusRaw === 'dismissed' || statusRaw === 'all'
+          ? statusRaw
+          : 'open';
+      const reports = await profileStore.listAvatarReports({ status, limit: 100 });
+      res.json({ ok: true, reports });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/admin/avatars/:playerId/remove', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAdminMutation(req)) {
+        res.status(429).json({ ok: false, error: 'Too many admin moderation requests.' });
+        return;
+      }
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const targetPlayerId = String(req.params.playerId ?? '').trim();
+      const result = await profileStore.adminRemoveCustomAvatar(targetPlayerId, admin.playerId);
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/admin/avatar-reports/:reportId/dismiss', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!allowAdminMutation(req)) {
+        res.status(429).json({ ok: false, error: 'Too many admin moderation requests.' });
+        return;
+      }
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const reportId = String(req.params.reportId ?? '').trim();
+      const result = await profileStore.adminDismissAvatarReport(reportId, admin.playerId);
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json({ ok: true });
     } catch (err) {
       next(err);
     }

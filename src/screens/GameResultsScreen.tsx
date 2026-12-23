@@ -682,6 +682,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                       avatarColor={entry.avatarColor ?? '#1F5C3B'}
                       avatarId={entry.avatarId}
                       botAvatarId={entry.avatarId}
+                      customAvatarUrl={entry.type === 'human' ? entry.customAvatarUrl : undefined}
                       playerId={entry.seatPlayerId}
                       size="xs"
                       animated={false}
@@ -875,6 +876,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   avatarColor={donkeyPlayer.avatarColor}
                   avatarId={donkeyPlayer.avatarId ?? donkeyPlayer.botAvatarId}
                   botAvatarId={donkeyPlayer.botAvatarId}
+                  customAvatarUrl={donkeyPlayer.type === 'human' ? donkeyPlayer.customAvatarUrl : undefined}
                   playerId={donkeyPlayer.id}
                   size="xl"
                   expression="sad"
@@ -895,6 +897,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                   avatarColor={donkeyPlayer.avatarColor}
                   avatarId={donkeyPlayer.avatarId ?? donkeyPlayer.botAvatarId}
                   botAvatarId={donkeyPlayer.botAvatarId}
+                  customAvatarUrl={donkeyPlayer.type === 'human' ? donkeyPlayer.customAvatarUrl : undefined}
                   playerId={donkeyPlayer.id}
                   size="xl"
                   expression="donkey"
@@ -1046,6 +1049,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                           avatarColor={seat.avatarColor}
                           avatarId={seat.avatarId ?? seat.botAvatarId}
                           botAvatarId={seat.botAvatarId}
+                          customAvatarUrl={seat.type === 'human' ? seat.customAvatarUrl : undefined}
                           playerId={seat.playerId}
                           size="xs"
                           disconnected={isWaitingRejoin}
@@ -1324,6 +1328,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                             avatarColor={p.avatarColor}
                             avatarId={p.avatarId ?? p.botAvatarId}
                             botAvatarId={p.botAvatarId}
+                            customAvatarUrl={p.type === 'human' ? p.customAvatarUrl : undefined}
                             playerId={p.id}
                             size="xs"
                             animated={false}
@@ -1374,6 +1379,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                       avatarColor={donkeyPlayer.avatarColor}
                       avatarId={donkeyPlayer.avatarId ?? donkeyPlayer.botAvatarId}
                       botAvatarId={donkeyPlayer.botAvatarId}
+                      customAvatarUrl={donkeyPlayer.type === 'human' ? donkeyPlayer.customAvatarUrl : undefined}
                       playerId={donkeyPlayer.id}
                       size="xs"
                       disconnected={isRemovedLoser}
@@ -1429,6 +1435,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                         avatarColor={p.avatarColor}
                         avatarId={p.avatarId ?? p.botAvatarId}
                         botAvatarId={p.botAvatarId}
+                        customAvatarUrl={p.type === 'human' ? p.customAvatarUrl : undefined}
                         playerId={p.id}
                         size="xs"
                         animated={false}
@@ -1456,6 +1463,7 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                         avatarColor={p.avatarColor}
                         avatarId={p.avatarId ?? p.botAvatarId}
                         botAvatarId={p.botAvatarId}
+                        customAvatarUrl={p.type === 'human' ? p.customAvatarUrl : undefined}
                         playerId={p.id}
                         size="xs"
                         disconnected

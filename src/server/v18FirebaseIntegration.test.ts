@@ -424,10 +424,10 @@ describe('Last Donkey v1.8 — Firebase Auth, Notifications, Admin RBAC & Teleme
     db.close();
   });
 
-  it('defaults update policy to v1.8 (code 9), settings diagnostics safely, and wires Android Firebase bridge + Remote Config', () => {
+  it('defaults update policy to v1.9 (code 10), settings diagnostics safely, and wires Android Firebase bridge + Remote Config', () => {
     const policy = resolveAndroidUpdatePolicy({});
-    assert.equal(policy.latestVersionName, '1.8');
-    assert.equal(policy.latestVersionCode, 9);
+    assert.equal(policy.latestVersionName, '1.9');
+    assert.equal(policy.latestVersionCode, 10);
 
     assert.equal(DEFAULT_SETTINGS.pushNotificationsEnabled, false);
     assert.equal(DEFAULT_SETTINGS.analyticsEnabled, true);
@@ -486,8 +486,8 @@ describe('Last Donkey v1.8 — Firebase Auth, Notifications, Admin RBAC & Teleme
     assert.ok(appGradle.includes('firebase-perf'));
     assert.ok(appGradle.includes('firebase-messaging'));
     assert.ok(appGradle.includes('firebase-auth'));
-    assert.ok(appGradle.includes('versionCode 9'));
-    assert.ok(appGradle.includes('versionName "1.8"'));
+    assert.ok(appGradle.includes('versionCode 10'));
+    assert.ok(appGradle.includes('versionName "1.9"'));
     assert.ok(mainJava.includes('handleOpenNotificationsIntent'));
     assert.ok(serverSrc.includes("app.get('/api/admin/overview'"));
     assert.ok(serverSrc.includes("app.get('/api/admin/players'"));
