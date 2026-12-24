@@ -9,6 +9,7 @@ import {
 } from './profileStore.ts';
 import {
   createEnvVerificationTransport,
+  getPlayerFriendlyEmailFailureMessage,
   type VerificationProviderStatus,
   type VerificationTransport,
 } from './verificationProviders.ts';
@@ -844,15 +845,21 @@ export class AuthService {
           });
 
     if (!delivery.ok) {
+      const isAccountRecoveryEmail =
+        params.channel === 'email' && params.purpose === 'account_recovery';
+      const isRateLimited = delivery.reason === 'rate_limited';
       return {
         ok: false,
-        status:
-          delivery.code === 'EMAIL_PROVIDER_NOT_CONFIGURED' ||
-          delivery.code === 'SMS_PROVIDER_NOT_CONFIGURED'
+        status: isRateLimited
+          ? 429
+          : delivery.code === 'EMAIL_PROVIDER_NOT_CONFIGURED' ||
+              delivery.code === 'SMS_PROVIDER_NOT_CONFIGURED'
             ? 503
             : 502,
         code: delivery.code,
-        message: delivery.message,
+        message: isAccountRecoveryEmail
+          ? getPlayerFriendlyEmailFailureMessage(delivery.reason)
+          : delivery.message,
       };
     }
 

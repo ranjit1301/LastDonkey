@@ -16,6 +16,9 @@ import { isAuthorizedAdminAccount } from './adminAuth.ts';
 import { LeaderboardService } from './leaderboardService.ts';
 import { RoomManager } from './roomManager.ts';
 import {
+  PLAYER_FRIENDLY_RECOVERY_RATE_LIMIT_MESSAGE,
+  PLAYER_FRIENDLY_RECOVERY_UNAVAILABLE_MESSAGE,
+  buildGmailRawMessage,
   createEnvVerificationTransport,
   type EmailDeliveryPayload,
   type SmsDeliveryPayload,
@@ -2188,5 +2191,345 @@ test('Legacy account linking migration: password & recovery linking, data preser
   assert.equal(validCodeLink.account.playerId, recPlayerId);
   assert.equal(validCodeLink.account.nickname, 'ForgotLegacy');
   assert.equal(validCodeLink.account.authProvider, 'google');
+  await db.close();
+});
+
+test('Gmail HTTPS REST API provider: OAuth refresh caching, 401 retry, revocation safety, CRLF protection, friendly errors, and paused email auth', async () => {
+  const GMAIL_ENV = {
+    EMAIL_PROVIDER: 'gmail',
+    ENABLE_EMAIL_AUTH: 'false',
+    GMAIL_CLIENT_ID: 'test-gmail-client-id.apps.googleusercontent.com',
+    GMAIL_CLIENT_SECRET: 'test-gmail-client-secret-XYZ',
+    GMAIL_REFRESH_TOKEN: 'test-gmail-refresh-token-SECRET',
+    GMAIL_SENDER_EMAIL: 'lastdonkeygame@gmail.com',
+    RESEND_API_KEY: 're_should_not_be_used',
+    EMAIL_FROM: 'ignored@example.com',
+  };
+
+  // 1. MIME builder blocks header injection and encodes non-ASCII subjects safely
+  assert.equal(
+    buildGmailRawMessage({
+      fromEmail: 'lastdonkeygame@gmail.com\r\nBcc: evil@example.com',
+      toEmail: 'player@example.com',
+      subject: 'Hello',
+      text: 'Body',
+    }),
+    null
+  );
+  assert.equal(
+    buildGmailRawMessage({
+      fromEmail: 'lastdonkeygame@gmail.com',
+      toEmail: 'player@example.com\nCc: evil@example.com',
+      subject: 'Hello',
+      text: 'Body',
+    }),
+    null
+  );
+  const rawUtf8 = buildGmailRawMessage({
+    fromEmail: 'lastdonkeygame@gmail.com',
+    toEmail: 'player@example.com',
+    subject: 'Last Donkey — Recovery',
+    text: 'Code: 123456',
+  });
+  assert.ok(rawUtf8);
+  assert.equal(/[+/=]/.test(rawUtf8), false);
+  const decodedMime = Buffer.from(rawUtf8.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString(
+    'utf8'
+  );
+  assert.match(decodedMime, /^From: Last Donkey <lastdonkeygame@gmail\.com>\r\n/m);
+  assert.match(decodedMime, /^To: player@example\.com\r\n/m);
+  assert.match(decodedMime, /^Subject: =\?UTF-8\?B\?/m);
+
+  // 2. Strict EMAIL_PROVIDER=gmail fails closed when incomplete (never falls back to Resend)
+  const incompleteGmailLogs: string[] = [];
+  let unexpectedFetchCalled = false;
+  const incompleteGmail = createEnvVerificationTransport(
+    { ...GMAIL_ENV, GMAIL_REFRESH_TOKEN: '' },
+    {
+      fetchImpl: async () => {
+        unexpectedFetchCalled = true;
+        return new Response('{}', { status: 200 });
+      },
+      logError: (msg) => incompleteGmailLogs.push(msg),
+    }
+  );
+  assert.equal(incompleteGmail.getStatus().emailAuthEnabled, false);
+  assert.equal(incompleteGmail.getStatus().emailConfigured, false);
+  const incompleteRes = await incompleteGmail.sendEmailCode({
+    toEmail: 'player@example.com',
+    code: '654321',
+    purpose: 'account_recovery',
+    displayName: 'Player',
+  });
+  assert.equal(incompleteRes.ok, false);
+  assert.equal(unexpectedFetchCalled, false);
+  if (!incompleteRes.ok) {
+    assert.equal(incompleteRes.code, 'EMAIL_PROVIDER_NOT_CONFIGURED');
+    assert.equal(incompleteRes.message, PLAYER_FRIENDLY_RECOVERY_UNAVAILABLE_MESSAGE);
+  }
+
+  // 3. Explicit EMAIL_PROVIDER=sendgrid selects SendGrid even when RESEND_API_KEY is present
+  const sgCalls: string[] = [];
+  const sgTransport = createEnvVerificationTransport(
+    {
+      EMAIL_PROVIDER: 'sendgrid',
+      ENABLE_EMAIL_AUTH: 'true',
+      RESEND_API_KEY: 're_ignored',
+      SENDGRID_API_KEY: 'sg_test_key',
+      EMAIL_FROM: 'noreply@lastdonkey.example',
+    },
+    {
+      fetchImpl: async (url) => {
+        sgCalls.push(String(url));
+        return new Response('', { status: 202 });
+      },
+    }
+  );
+  assert.equal(sgTransport.getStatus().emailProviderName, 'SendGrid');
+  const sgRes = await sgTransport.sendEmailCode({
+    toEmail: 'player@example.com',
+    code: '111222',
+    purpose: 'account_recovery',
+    displayName: 'Player',
+  });
+  assert.equal(sgRes.ok, true);
+  assert.deepEqual(sgCalls, ['https://api.sendgrid.com/v3/mail/send']);
+
+  // 4. Token caching, 401 single-retry refresh, and full RFC 2822 delivery from lastdonkeygame@gmail.com
+  let clockMs = 1_700_000_000_000;
+  let tokenFetches = 0;
+  let sendFetches = 0;
+  const capturedSendBodies: Array<{ raw: string }> = [];
+  const sanitizedLogs: string[] = [];
+
+  const cachedGmail = createEnvVerificationTransport(GMAIL_ENV, {
+    now: () => clockMs,
+    logError: (msg) => sanitizedLogs.push(msg),
+    fetchImpl: async (url, init) => {
+      const target = String(url);
+      if (target === 'https://oauth2.googleapis.com/token') {
+        tokenFetches += 1;
+        const bodyStr = String(init?.body ?? '');
+        assert.match(bodyStr, /grant_type=refresh_token/);
+        assert.match(bodyStr, /client_id=test-gmail-client-id/);
+        assert.match(bodyStr, /client_secret=test-gmail-client-secret-XYZ/);
+        assert.match(bodyStr, /refresh_token=test-gmail-refresh-token-SECRET/);
+        return new Response(
+          JSON.stringify({ access_token: `access_tok_${tokenFetches}`, expires_in: 3600 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (target === 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send') {
+        sendFetches += 1;
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        if (sendFetches === 3) {
+          // Simulate early server-side token invalidation -> triggers exactly 1 refresh retry
+          return new Response(JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }), {
+            status: 401,
+          });
+        }
+        assert.equal(headers.Authorization, `Bearer access_tok_${tokenFetches}`);
+        capturedSendBodies.push(JSON.parse(String(init?.body ?? '{}')) as { raw: string });
+        return new Response(JSON.stringify({ id: 'gmail_msg_123' }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${target}`);
+    },
+  });
+
+  // ENABLE_EMAIL_AUTH=false stays false in public status
+  assert.equal(cachedGmail.getStatus().emailAuthEnabled, false);
+  assert.equal(cachedGmail.getStatus().emailConfigured, false);
+  assert.equal(cachedGmail.getStatus().emailProviderName, null);
+
+  const firstSend = await cachedGmail.sendEmailCode({
+    toEmail: 'legacy.user@example.com',
+    code: '987654',
+    purpose: 'account_recovery',
+    displayName: 'Legacy\r\nPlayer',
+  });
+  assert.equal(firstSend.ok, true);
+  if (firstSend.ok) assert.equal(firstSend.provider, 'Gmail');
+  assert.equal(tokenFetches, 1);
+
+  // Second send within expiry reuses cached access token
+  clockMs += 60_000;
+  const secondSend = await cachedGmail.sendEmailCode({
+    toEmail: 'legacy.user@example.com',
+    code: '123987',
+    purpose: 'account_recovery',
+    displayName: 'Legacy Player',
+  });
+  assert.equal(secondSend.ok, true);
+  assert.equal(tokenFetches, 1);
+
+  // Verify raw RFC 2822 message contents (sender, recipient, sanitized name, OTP code)
+  const sentRaw = capturedSendBodies[0]!.raw;
+  const sentMime = Buffer.from(sentRaw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  assert.match(sentMime, /From: Last Donkey <lastdonkeygame@gmail\.com>/);
+  assert.match(sentMime, /To: legacy\.user@example\.com/);
+  const mimeBodyBase64 = sentMime.split('\r\n\r\n')[1]!;
+  const mimeBodyText = Buffer.from(mimeBodyBase64, 'base64').toString('utf8');
+  assert.match(mimeBodyText, /987654/);
+  assert.match(mimeBodyText, /10 minutes/i);
+  assert.equal(mimeBodyText.includes('Legacy\r\nPlayer'), false);
+
+  // Third send hits 401 -> refreshes token once and succeeds on retry
+  const retrySend = await cachedGmail.sendEmailCode({
+    toEmail: 'legacy.user@example.com',
+    code: '445566',
+    purpose: 'account_recovery',
+    displayName: 'Legacy Player',
+  });
+  assert.equal(retrySend.ok, true);
+  assert.equal(tokenFetches, 2);
+  assert.equal(sendFetches, 4);
+
+  // 5. Revoked/expired refresh token (invalid_grant) fails cleanly with zero leaked secrets/codes
+  const revokedLogs: string[] = [];
+  const revokedGmail = createEnvVerificationTransport(GMAIL_ENV, {
+    logError: (msg) => revokedLogs.push(msg),
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          error: 'invalid_grant',
+          error_description: 'Token has been expired or revoked.',
+        }),
+        { status: 400 }
+      ),
+  });
+  const revokedRes = await revokedGmail.sendEmailCode({
+    toEmail: 'legacy.user@example.com',
+    code: '334455',
+    purpose: 'account_recovery',
+    displayName: 'Legacy Player',
+  });
+  assert.equal(revokedRes.ok, false);
+  if (!revokedRes.ok) {
+    assert.equal(revokedRes.reason, 'oauth_credentials_invalid');
+    assert.equal(revokedRes.message, PLAYER_FRIENDLY_RECOVERY_UNAVAILABLE_MESSAGE);
+    for (const secret of [
+      GMAIL_ENV.GMAIL_CLIENT_SECRET,
+      GMAIL_ENV.GMAIL_REFRESH_TOKEN,
+      'invalid_grant',
+      '334455',
+    ]) {
+      assert.equal(revokedRes.message.includes(secret), false);
+      assert.equal(revokedLogs.join(' ').includes(secret), false);
+    }
+    assert.equal(revokedLogs.join(' ').includes('legacy.user@example.com'), false);
+  }
+
+  // 6. Rate-limit (429) & AuthService end-to-end recovery code flow keep ENABLE_EMAIL_AUTH=false
+  const db = await createLastDonkeyDb({ url: ':memory:' });
+  await db.init();
+  try {
+    const profileStore = new ProfileStore(db);
+    const seedTransport = createMemoryVerificationTransport({ emailAuthEnabled: true });
+    const seedAuth = new AuthService(db, profileStore, seedTransport);
+    const reg = await seedAuth.registerAccount({
+      displayName: 'GmailLegacyUser',
+      email: 'gmail.legacy@example.com',
+      password: 'LegacyPassword!10',
+      avatarId: 'wifi-baba',
+      ageConfirmed18Plus: true,
+      acceptedTermsAndPrivacy: true,
+    });
+    assert.equal(reg.ok, true);
+    if (!reg.ok) return;
+
+    let gmailMode: 'ok' | 'rate_limited' | 'revoked' = 'ok';
+    let lastDeliveredCode = '';
+    const prodGmailTransport = createEnvVerificationTransport(GMAIL_ENV, {
+      logError: () => {},
+      fetchImpl: async (url, init) => {
+        if (String(url) === 'https://oauth2.googleapis.com/token') {
+          if (gmailMode === 'revoked') {
+            return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+          }
+          return new Response(JSON.stringify({ access_token: 'e2e_tok', expires_in: 3600 }), {
+            status: 200,
+          });
+        }
+        if (gmailMode === 'rate_limited') {
+          return new Response(JSON.stringify({ error: { code: 429, message: 'Quota exceeded' } }), {
+            status: 429,
+          });
+        }
+        if (gmailMode === 'revoked') {
+          return new Response(JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }), {
+            status: 401,
+          });
+        }
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { raw: string };
+        const mime = Buffer.from(parsed.raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString(
+          'utf8'
+        );
+        const bodyText = Buffer.from(mime.split('\r\n\r\n')[1]!, 'base64').toString('utf8');
+        const match = bodyText.match(/\b(\d{6})\b/);
+        assert.ok(match);
+        lastDeliveredCode = match[1];
+        return new Response(JSON.stringify({ id: 'msg_e2e' }), { status: 200 });
+      },
+    });
+
+    const prodAuth = new AuthService(db, profileStore, prodGmailTransport);
+
+    // Normal email login remains strictly disabled
+    const blockedSignIn = await prodAuth.signIn({
+      identifier: 'gmail.legacy@example.com',
+      password: 'LegacyPassword!10',
+    });
+    assert.equal(blockedSignIn.ok, false);
+    if (!blockedSignIn.ok) assert.equal(blockedSignIn.code, 'EMAIL_AUTH_DISABLED');
+
+    const challenge = await prodAuth.issueAccountLinkChallenge({
+      googleSubject: 'google-sub-gmail-e2e',
+      email: 'gmail.legacy@example.com',
+      displayName: 'Gmail Legacy',
+    });
+    assert.ok(challenge);
+
+    // Rate-limit failure surfaces friendly 429 message and creates NO verification challenge row
+    gmailMode = 'rate_limited';
+    const rlRes = await prodAuth.requestAccountLinkRecoveryCode(challenge.linkToken);
+    assert.equal(rlRes.ok, false);
+    if (!rlRes.ok) {
+      assert.equal(rlRes.status, 429);
+      assert.equal(rlRes.message, PLAYER_FRIENDLY_RECOVERY_RATE_LIMIT_MESSAGE);
+    }
+
+    // Revoked credentials failure surfaces friendly 502 message
+    gmailMode = 'revoked';
+    const revRes = await prodAuth.requestAccountLinkRecoveryCode(challenge.linkToken);
+    assert.equal(revRes.ok, false);
+    if (!revRes.ok) {
+      assert.equal(revRes.status, 502);
+      assert.equal(revRes.message, PLAYER_FRIENDLY_RECOVERY_UNAVAILABLE_MESSAGE);
+    }
+
+    // Zero pending verification challenges were persisted during failures
+    const failedChallenges = await db.execute(
+      `SELECT COUNT(*) AS cnt FROM verification_challenges WHERE purpose = 'account_recovery'`
+    );
+    assert.equal(Number(failedChallenges.rows[0]?.cnt), 0);
+
+    // Successful Gmail delivery allows completing the account link cleanly
+    gmailMode = 'ok';
+    const sendOk = await prodAuth.requestAccountLinkRecoveryCode(challenge.linkToken);
+    assert.equal(sendOk.ok, true);
+    assert.match(lastDeliveredCode, /^\d{6}$/);
+
+    const linked = await prodAuth.completeAccountLinkWithRecoveryCode({
+      linkToken: challenge.linkToken,
+      code: lastDeliveredCode,
+    });
+    assert.equal(linked.ok, true);
+    if (linked.ok) {
+      assert.equal(linked.account.playerId, reg.account.playerId);
+      assert.equal(linked.account.authProvider, 'google');
+    }
+  } finally {
+    await db.close();
+  }
 });
 
