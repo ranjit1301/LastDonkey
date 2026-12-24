@@ -2,6 +2,13 @@
 
 All notable releases for **Last Donkey — Rang Vapas** (`com.lastdonkey.game`).
 
+## v1.10 (`versionCode 11`) — 2026-12-24
+- **Android release version bump**
+  - Updated `android/app/build.gradle` to `versionName "1.10"` and `versionCode 11` (keeping `com.lastdonkey.game`, signing configuration, Firebase, Google Sign-In, gameplay, and player data untouched).
+  - Updated default server update policy (`src/server/appUpdatePolicy.ts`), `.env.example`, `PLAY_STORE_DRAFT.md`, and regression test assertions to `1.10` / `11`.
+- **Android startup & recovery reliability** (carried into this build)
+  - Retains the allowlisted `shouldInterceptRequest()` local recovery asset serving in `MainActivity.java`, inline `152×152` WebP logo in `android-shell/offline.html`, 3-minute / 12-attempt exponential backoff with ±10% jitter, single-flight mutex, JSON `{"ok":true}` health check, `lastdonkey:app-resume` / `visibilitychange` / `online` recovery handlers, safe `LastDonkeyStartup` diagnostic logging, `OPTIONS`/`HEAD /healthz` support in `server.ts`, and hardened `.github/workflows/server-health-check.yml`.
+
 ## v1.9 (`versionCode 10`) — 2026-12-23
 - **Google Sign-In reliability & legacy account linking migration**
   - Excluded `/auth/` routes from service worker navigation fallback and added `NetworkOnly` runtime caching for `/auth/` and `/api/avatars/` in `vite.config.ts`.

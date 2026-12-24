@@ -362,8 +362,8 @@ describe('Native Android Credential Manager — Google ID token verification & b
     assert.ok(gradle.includes('androidx.credentials:credentials:1.5.0'));
     assert.ok(gradle.includes('androidx.credentials:credentials-play-services-auth:1.5.0'));
     assert.ok(gradle.includes('com.google.android.libraries.identity.googleid:googleid:1.1.1'));
-    assert.ok(gradle.includes('versionCode 10'));
-    assert.ok(gradle.includes('versionName "1.9"'));
+    assert.ok(gradle.includes('versionCode 11'));
+    assert.ok(gradle.includes('versionName "1.10"'));
     assert.ok(gradle.includes('firebase-bom:33.10.0'));
     assert.ok(gradle.includes("def servicesJSON = file('google-services.json')"));
     assert.ok(gradle.includes("apply plugin: 'com.google.gms.google-services'"));

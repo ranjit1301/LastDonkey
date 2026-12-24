@@ -391,14 +391,14 @@ describe('Last Donkey v1.9 — Google Sign-In, Background Music & Custom Avatars
     assert.ok(serverSrc.includes("app.post('/api/admin/avatars/:playerId/remove'"));
   });
 
-  it('retains v1.9 / versionCode 10 and package com.lastdonkey.game', () => {
+  it('retains v1.10 / versionCode 11 and package com.lastdonkey.game', () => {
     const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
     assert.ok(gradle.includes('applicationId "com.lastdonkey.game"'));
-    assert.ok(gradle.includes('versionCode 10'));
-    assert.ok(gradle.includes('versionName "1.9"'));
+    assert.ok(gradle.includes('versionCode 11'));
+    assert.ok(gradle.includes('versionName "1.10"'));
 
     const policy = resolveAndroidUpdatePolicy({});
-    assert.equal(policy.latestVersionName, '1.9');
-    assert.equal(policy.latestVersionCode, 10);
+    assert.equal(policy.latestVersionName, '1.10');
+    assert.equal(policy.latestVersionCode, 11);
   });
 });

@@ -49,16 +49,16 @@ describe('Android APK project readiness', () => {
     assert.ok(versionCodeMatch, 'versionCode must be defined in android/app/build.gradle');
     assert.equal(
       Number(versionCodeMatch[1]),
-      10,
-      `Expected versionCode 10 for Play closed testing release v1.9, got ${versionCodeMatch[1]}`,
+      11,
+      `Expected versionCode 11 for Play closed testing release v1.10, got ${versionCodeMatch[1]}`,
     );
 
     const versionNameMatch = appGradle.match(/versionName\s+"([^"]+)"/);
     assert.ok(versionNameMatch, 'versionName must be defined in android/app/build.gradle');
     assert.equal(
       versionNameMatch[1],
-      '1.9',
-      `Expected versionName "1.9" for Play closed testing release, got ${versionNameMatch[1]}`,
+      '1.10',
+      `Expected versionName "1.10" for Play closed testing release, got ${versionNameMatch[1]}`,
     );
 
     const capJson = JSON.parse(
