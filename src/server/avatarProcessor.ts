@@ -5,6 +5,7 @@ import {
   MAX_CUSTOM_AVATAR_UPLOAD_BYTES,
   type AllowedCustomAvatarMimeType,
 } from '../lib/customAvatar.ts';
+import { validateAvatarBufferHasSingleFace } from './avatarFaceValidator.ts';
 
 const UPLOAD_DATA_URL_REGEX = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 const MAX_INPUT_PIXELS = 8192 * 8192;
@@ -22,6 +23,7 @@ export type ProcessedServerAvatarResult =
   | {
       ok: false;
       error: string;
+      code?: 'NO_FACE' | 'MULTIPLE_FACES' | 'VALIDATION_UNAVAILABLE' | 'VALIDATION_BUSY';
     };
 
 function matchesMagicBytes(buf: Buffer, mimeType: AllowedCustomAvatarMimeType): boolean {
@@ -177,6 +179,15 @@ export async function processAvatarImageServerSide(
         .toBuffer();
 
       if (outputBuffer.length > 0 && outputBuffer.length <= MAX_CUSTOM_AVATAR_DATA_BYTES) {
+        // Authoritative server-side face check runs on the final cropped WebP image.
+        const faceCheck = await validateAvatarBufferHasSingleFace(outputBuffer);
+        if (!faceCheck.ok) {
+          return {
+            ok: false,
+            error: faceCheck.error,
+            code: faceCheck.code,
+          };
+        }
         return {
           ok: true,
           buffer: outputBuffer,

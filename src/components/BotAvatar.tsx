@@ -38,6 +38,7 @@ import {
   type ResolvedComicExpressionRender,
 } from '../lib/comicAvatarExpressions';
 import { ComicAvatarExpressionOverlay } from './ComicAvatarExpressionOverlay';
+import { CustomPhotoAnimationOverlay } from './CustomPhotoAnimationOverlay';
 
 export type AvatarExpression = FacialExpression | 'dizzy';
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
@@ -1587,6 +1588,8 @@ export interface PlayerAvatarProps {
   badgePlacement?: 'bottom' | 'top';
   /** Suppress floating CUT!/taunt/+N CARDS badges on the avatar circle when the parent seat card renders them bounded inside the seat box. */
   hideStatusBadges?: boolean;
+  /** Optional match victory celebration accent (used on results podiums for custom photos). */
+  victory?: boolean;
   animated?: boolean;
   className?: string;
 }
@@ -1622,6 +1625,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
   badgeAlign = 'center',
   badgePlacement = 'bottom',
   hideStatusBadges = false,
+  victory = false,
   animated = true,
   className = '',
 }) => {
@@ -1789,12 +1793,16 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
         ? 'avatar-shock-bounce'
         : isReliefActive
           ? RELIEF_MOTION_CLASS[reliefMotionStyle]
-          : effectivePenaltyExpr === 'shocked' ||
-              (effectivePenaltyExpr === 'annoyed' && expressionIntensity >= 2)
-            ? 'avatar-shock-bounce'
-            : effectivePenaltyExpr === 'crying' && expressionIntensity >= 2
+          : resolvedCustomAvatarUrl && expression === 'donkey'
+            ? 'custom-avatar-donkey-wobble'
+            : resolvedCustomAvatarUrl && expression === 'dizzy'
               ? 'avatar-dizzy-wobble'
-              : '';
+              : effectivePenaltyExpr === 'shocked' ||
+                  (effectivePenaltyExpr === 'annoyed' && expressionIntensity >= 2)
+                ? 'avatar-shock-bounce'
+                : effectivePenaltyExpr === 'crying' && expressionIntensity >= 2
+                  ? 'avatar-dizzy-wobble'
+                  : '';
 
   const renderHumanFace =
     !botProfile && (showHumanFace || expression !== 'normal' || isReliefActive || isTauntActive);
@@ -1870,7 +1878,6 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
             data-testid="custom-avatar-image"
             draggable={false}
             className="pointer-events-none w-full h-full object-cover object-center"
-            style={portraitMoodFilter ? { filter: portraitMoodFilter } : undefined}
           />
         ) : botProfile ? (
           isStandalonePortrait ? (
@@ -1953,6 +1960,18 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = React.memo(({
         >
           <Mic className="w-2.5 h-2.5 stroke-[2.75]" aria-hidden="true" />
         </span>
+      )}
+
+      {/* Perimeter-only custom photo game-event animations (never distorts or covers the player's face) */}
+      {resolvedCustomAvatarUrl && (
+        <CustomPhotoAnimationOverlay
+          expression={expression}
+          expressionIntensity={expressionIntensity}
+          reliefFrame={isReliefActive ? reliefFrame : 'idle'}
+          isTauntActive={isTauntActive}
+          victory={victory}
+          animated={animated}
+        />
       )}
 
       {/* Happy Sparkle Accent */}

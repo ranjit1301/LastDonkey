@@ -370,9 +370,30 @@ export class NotificationService {
       createdAt,
     };
 
-    const push = input.sendPush
+    const pushRequested = input.sendPush === true;
+    const push = pushRequested
       ? await this.dispatchFcmPush({ recipientPlayerId, notification })
       : { attempted: 0, sent: 0, failed: 0, disabledTokens: 0, skippedReason: 'PUSH_NOT_REQUESTED' };
+
+    await this.db.execute(
+      `UPDATE notifications
+          SET push_requested = ?,
+              push_attempted = ?,
+              push_sent = ?,
+              push_failed = ?,
+              push_disabled_tokens = ?,
+              push_skipped_reason = ?
+        WHERE id = ?`,
+      [
+        pushRequested ? 1 : 0,
+        push.attempted,
+        push.sent,
+        push.failed,
+        push.disabledTokens,
+        push.skippedReason ?? null,
+        id,
+      ]
+    );
 
     return { ok: true, notification, push };
   }

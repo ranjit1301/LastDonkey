@@ -1331,7 +1331,8 @@ export const GameResultsScreen: React.FC<GameResultsScreenProps> = ({
                             customAvatarUrl={p.type === 'human' ? p.customAvatarUrl : undefined}
                             playerId={p.id}
                             size="xs"
-                            animated={false}
+                            victory={rankNumber === 1}
+                            animated={animationsActive && rankNumber === 1}
                           />
                         ))}
                       </div>

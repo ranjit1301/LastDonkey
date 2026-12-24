@@ -779,7 +779,10 @@ export class ProfileStore {
   public async updateProfile(
     playerId: string,
     updates: { nickname?: string; avatarId?: string; customAvatarUrl?: string | null }
-  ): Promise<{ ok: true; profile: PlayerProfileSummary } | { ok: false; error: string }> {
+  ): Promise<
+    | { ok: true; profile: PlayerProfileSummary }
+    | { ok: false; error: string; code?: string }
+  > {
     const current = await this.getProfileById(playerId);
     if (!current) {
       return { ok: false, error: 'Profile not found.' };
@@ -815,7 +818,11 @@ export class ProfileStore {
       } else {
         const processed = await processAvatarImageServerSide(updates.customAvatarUrl);
         if (!processed.ok) {
-          return { ok: false, error: processed.error };
+          return {
+            ok: false,
+            error: processed.error,
+            ...(processed.code ? { code: processed.code } : {}),
+          };
         }
         avatarAction = 'replace';
         processedDataUrl = processed.dataUrl;

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Bell,
+  ChevronRight,
   Flag,
   Gamepad2,
   RefreshCw,
@@ -13,6 +14,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { AdminMetricDetailPanel, type AdminMetricKey } from '../components/AdminMetricDetailPanel';
 import { SkeuoPanel, SkeuoTopBar } from '../components/SkeuoUI';
 import {
   adminDismissAvatarReport,
@@ -36,6 +38,7 @@ export const AdminDashboardScreen: React.FC<AdminDashboardScreenProps> = ({ onBa
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activeMetric, setActiveMetric] = useState<AdminMetricKey | null>(null);
 
   // Notification composer state
   const [targetPlayerId, setTargetPlayerId] = useState('');
@@ -126,11 +129,13 @@ export const AdminDashboardScreen: React.FC<AdminDashboardScreenProps> = ({ onBa
       return;
     }
     const pushNote =
-      res.push.skippedReason === 'FCM_NOT_CONFIGURED'
-        ? ' (In-app delivered; FCM server credentials not configured yet.)'
-        : res.push.attempted > 0
-          ? ` (Push sent to ${res.push.sent}/${res.push.attempted} device(s).)`
-          : ' (In-app delivered.)';
+      res.push.skippedReason === 'PUSH_NOT_REQUESTED'
+        ? ' (In-app saved only.)'
+        : res.push.skippedReason === 'FCM_NOT_CONFIGURED'
+          ? ' (In-app saved; FCM server credentials not configured yet.)'
+          : res.push.attempted > 0
+            ? ` (FCM accepted ${res.push.sent}/${res.push.attempted} request(s); device delivery receipt unavailable via FCM HTTP v1.)`
+            : ' (In-app saved.)';
     setSendFeedback({
       kind: 'ok',
       text: `${targetPlayerId.trim() ? 'Targeted notification sent' : 'Broadcast sent'}${pushNote}`,
@@ -182,31 +187,62 @@ export const AdminDashboardScreen: React.FC<AdminDashboardScreenProps> = ({ onBa
           </div>
         )}
 
-        {/* Overview KPI Grid */}
+        {/* Overview KPI Grid (All 6 cards clickable — detail loads strictly on demand) */}
         {overview && (
           <section
             aria-label="Overview metrics"
             className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"
           >
-            {[
-              { label: 'Registered', value: overview.registeredUsers, icon: UserCheck },
-              { label: 'Guests', value: overview.guestUsers, icon: Users },
-              { label: 'Games Played', value: overview.gamesPlayed, icon: Gamepad2 },
-              { label: 'Active (24h)', value: overview.activeTodayUsers, icon: Activity },
-              { label: 'Push Devices', value: overview.enabledPushDevices, icon: Bell },
-              { label: 'Alerts Sent', value: overview.totalNotificationsSent, icon: Send },
-            ].map(({ label, value, icon: Icon }) => (
-              <SkeuoPanel key={label} className="p-3.5 text-center space-y-1">
-                <Icon className="w-4 h-4 mx-auto text-[#17613D] dark:text-[#4ADE80]" aria-hidden="true" />
-                <div className="font-display text-xl font-bold text-[#2B2118] dark:text-[#FFFFFF] tabular-nums">
-                  {value.toLocaleString()}
-                </div>
-                <div className="text-[11px] font-semibold text-[#635648] dark:text-[#94A3B8]">
-                  {label}
-                </div>
-              </SkeuoPanel>
-            ))}
+            {(
+              [
+                { key: 'registered', label: 'Registered', value: overview.registeredUsers, icon: UserCheck },
+                { key: 'guests', label: 'Guests', value: overview.guestUsers, icon: Users },
+                { key: 'games', label: 'Games Played', value: overview.gamesPlayed, icon: Gamepad2 },
+                { key: 'active24h', label: 'Active (24h)', value: overview.activeTodayUsers, icon: Activity },
+                { key: 'pushDevices', label: 'Push Devices', value: overview.enabledPushDevices, icon: Bell },
+                { key: 'alertsSent', label: 'Alerts Sent', value: overview.totalNotificationsSent, icon: Send },
+              ] as const
+            ).map(({ key, label, value, icon: Icon }) => {
+              const isSelected = activeMetric === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`admin-kpi-card-${key}`}
+                  aria-expanded={isSelected}
+                  onClick={() => setActiveMetric((prev) => (prev === key ? null : key))}
+                  className={`skeuo-panel p-3.5 text-center space-y-1 cursor-pointer transition-transform active:scale-[0.98] hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17613D] dark:focus-visible:outline-[#4ADE80] ${
+                    isSelected
+                      ? 'ring-2 ring-[#17613D] dark:ring-[#4ADE80]'
+                      : ''
+                  }`}
+                >
+                  <Icon className="w-4 h-4 mx-auto text-[#17613D] dark:text-[#4ADE80]" aria-hidden="true" />
+                  <div className="font-display text-xl font-bold text-[#2B2118] dark:text-[#FFFFFF] tabular-nums">
+                    {value.toLocaleString()}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[#635648] dark:text-[#94A3B8] inline-flex items-center justify-center gap-0.5">
+                    <span>{label}</span>
+                    <ChevronRight
+                      className={`w-3 h-3 transition-transform ${isSelected ? 'rotate-90 text-[#17613D] dark:text-[#4ADE80]' : 'opacity-60'}`}
+                      aria-hidden="true"
+                    />
+                  </div>
+                </button>
+              );
+            })}
           </section>
+        )}
+
+        {/* On-Demand Dedicated Metric Detail View */}
+        {overview && activeMetric && (
+          <AdminMetricDetailPanel
+            key={activeMetric}
+            metric={activeMetric}
+            overview={overview}
+            onClose={() => setActiveMetric(null)}
+            onDataChanged={() => void loadData(search)}
+          />
         )}
 
         {/* Difficulty Preferences Breakdown */}

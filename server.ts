@@ -47,6 +47,7 @@ import {
   resolveServerOwnershipIdentity,
   type MatchStandingEntry,
 } from './src/server/profileStore.ts';
+import { getFaceModelBuffer } from './src/server/avatarFaceValidator.ts';
 import { createMultiplayerRuntime } from './src/server/wsHandler.ts';
 import { buildAndroidAssetLinks } from './src/server/assetLinks.ts';
 import {
@@ -470,6 +471,7 @@ async function startServer() {
   const allowNotificationsMutation = createIpRateLimiter({ windowMs: 60_000, maxRequests: 60 });
   const allowAdminMutation = createIpRateLimiter({ windowMs: 60_000, maxRequests: 30 });
   const allowAvatarReport = createIpRateLimiter({ windowMs: 15 * 60_000, maxRequests: 15 });
+  const allowAvatarUpload = createIpRateLimiter({ windowMs: 60_000, maxRequests: 12 });
   const allowPublicAccountDeletion = createIpRateLimiter({
     windowMs: 15 * 60_000,
     maxRequests: 10,
@@ -1638,6 +1640,18 @@ async function startServer() {
       const playerId = await requireAuthenticatedProfile(req, res);
       if (!playerId) return;
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const incomingAvatarUpload =
+        typeof body.customAvatarUrl === 'string' && body.customAvatarUrl.trim().startsWith('data:')
+          ? body.customAvatarUrl
+          : null;
+      if (incomingAvatarUpload && !allowAvatarUpload(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'VALIDATION_BUSY',
+          error: 'Too many photo uploads. Please wait a moment and try again.',
+        });
+        return;
+      }
       const updated = await profileStore.updateProfile(playerId, {
         nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
         avatarId: typeof body.avatarId === 'string' ? body.avatarId : undefined,
@@ -1649,7 +1663,13 @@ async function startServer() {
               : undefined,
       });
       if (!updated.ok) {
-        res.status(400).json(updated);
+        const status =
+          updated.code === 'VALIDATION_BUSY'
+            ? 429
+            : updated.code === 'VALIDATION_UNAVAILABLE'
+              ? 503
+              : 400;
+        res.status(status).json(updated);
         return;
       }
       res.json({ ok: true, profile: updated.profile });
@@ -1672,6 +1692,21 @@ async function startServer() {
     } catch (err) {
       next(err);
     }
+  });
+
+  // Serve the compact MIT-licensed local face-detection cascade (235 KB) on demand
+  // so the client bundle stays slim and face checks never contact external AI services.
+  app.get('/api/avatars/face-model', (_req, res) => {
+    const modelBuffer = getFaceModelBuffer();
+    if (!modelBuffer) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({ ok: false, error: 'Face validation model unavailable.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.status(200).send(modelBuffer);
   });
 
   // Public read-only avatar image endpoint (binary WebP/PNG/JPEG, metadata already stripped).
@@ -1957,11 +1992,145 @@ async function startServer() {
       const admin = await requireAdminAccount(req, res);
       if (!admin) return;
       const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const accountTypeRaw = typeof req.query.accountType === 'string' ? req.query.accountType : 'all';
+      const accountType =
+        accountTypeRaw === 'registered' || accountTypeRaw === 'guest' ? accountTypeRaw : 'all';
+      const activeWindowRaw = typeof req.query.activeWindow === 'string' ? req.query.activeWindow : 'all';
+      const activeWindow =
+        activeWindowRaw === '24h' || activeWindowRaw === '7d' ? activeWindowRaw : 'all';
+      const sortByRaw = typeof req.query.sortBy === 'string' ? req.query.sortBy : 'lastActive';
+      const sortBy =
+        sortByRaw === 'createdAt' ||
+        sortByRaw === 'gamesPlayed' ||
+        sortByRaw === 'rankingPoints' ||
+        sortByRaw === 'wins' ||
+        sortByRaw === 'nickname' ||
+        sortByRaw === 'level'
+          ? sortByRaw
+          : 'lastActive';
+      const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
       const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
       const offsetRaw = typeof req.query.offset === 'string' ? Number(req.query.offset) : 0;
       const result = await adminService.listPlayers({
         search,
+        accountType,
+        activeWindow,
+        sortBy,
+        sortDir,
         limit: Number.isFinite(limitRaw) ? limitRaw : 50,
+        offset: Number.isFinite(offsetRaw) ? offsetRaw : 0,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/admin/matches', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const mode = typeof req.query.mode === 'string' ? req.query.mode : 'all';
+      const status = typeof req.query.status === 'string' ? req.query.status : 'all';
+      const difficulty = typeof req.query.difficulty === 'string' ? req.query.difficulty : 'all';
+      const sortByRaw = typeof req.query.sortBy === 'string' ? req.query.sortBy : 'updatedAt';
+      const sortBy =
+        sortByRaw === 'startedAt' || sortByRaw === 'tricksPlayed' || sortByRaw === 'playerCount'
+          ? sortByRaw
+          : 'updatedAt';
+      const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
+      const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 25;
+      const offsetRaw = typeof req.query.offset === 'string' ? Number(req.query.offset) : 0;
+      const result = await adminService.listMatches({
+        search,
+        mode,
+        status,
+        difficulty,
+        sortBy,
+        sortDir,
+        limit: Number.isFinite(limitRaw) ? limitRaw : 25,
+        offset: Number.isFinite(offsetRaw) ? offsetRaw : 0,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/admin/push-devices', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const statusRaw = typeof req.query.status === 'string' ? req.query.status : 'enabled';
+      const status =
+        statusRaw === 'disabled' || statusRaw === 'all' ? statusRaw : 'enabled';
+      const platformRaw = typeof req.query.platform === 'string' ? req.query.platform : 'all';
+      const platform =
+        platformRaw === 'android' || platformRaw === 'web' || platformRaw === 'ios'
+          ? platformRaw
+          : 'all';
+      const sortByRaw = typeof req.query.sortBy === 'string' ? req.query.sortBy : 'updatedAt';
+      const sortBy =
+        sortByRaw === 'platform' || sortByRaw === 'nickname' || sortByRaw === 'enabled'
+          ? sortByRaw
+          : 'updatedAt';
+      const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
+      const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 25;
+      const offsetRaw = typeof req.query.offset === 'string' ? Number(req.query.offset) : 0;
+      const result = await adminService.listPushDevices({
+        search,
+        status,
+        platform,
+        sortBy,
+        sortDir,
+        limit: Number.isFinite(limitRaw) ? limitRaw : 25,
+        offset: Number.isFinite(offsetRaw) ? offsetRaw : 0,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/admin/notifications', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const admin = await requireAdminAccount(req, res);
+      if (!admin) return;
+      const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const scopeRaw = typeof req.query.scope === 'string' ? req.query.scope : 'all';
+      const scope =
+        scopeRaw === 'broadcast' || scopeRaw === 'targeted' ? scopeRaw : 'all';
+      const category = typeof req.query.category === 'string' ? req.query.category : 'all';
+      const pushStatusRaw = typeof req.query.pushStatus === 'string' ? req.query.pushStatus : 'all';
+      const pushStatus =
+        pushStatusRaw === 'accepted' ||
+        pushStatusRaw === 'failed' ||
+        pushStatusRaw === 'skipped' ||
+        pushStatusRaw === 'not_requested' ||
+        pushStatusRaw === 'untracked'
+          ? pushStatusRaw
+          : 'all';
+      const sortByRaw = typeof req.query.sortBy === 'string' ? req.query.sortBy : 'createdAt';
+      const sortBy =
+        sortByRaw === 'readCount' || sortByRaw === 'category' || sortByRaw === 'title'
+          ? sortByRaw
+          : 'createdAt';
+      const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
+      const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 25;
+      const offsetRaw = typeof req.query.offset === 'string' ? Number(req.query.offset) : 0;
+      const result = await adminService.listNotificationsHistory({
+        search,
+        scope,
+        category,
+        pushStatus,
+        sortBy,
+        sortDir,
+        limit: Number.isFinite(limitRaw) ? limitRaw : 25,
         offset: Number.isFinite(offsetRaw) ? offsetRaw : 0,
       });
       res.json({ ok: true, ...result });

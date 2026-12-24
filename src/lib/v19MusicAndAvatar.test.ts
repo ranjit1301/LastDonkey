@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { ALL_CHARACTER_AVATARS, getAvatarsByCategory } from './botAvatars.ts';
 import {
@@ -14,6 +14,7 @@ import {
   validateCustomAvatarDataUrl,
 } from './customAvatar.ts';
 import { DEFAULT_SETTINGS, loadSettings } from './settings.ts';
+import { disposeFaceValidatorPool } from '../server/avatarFaceValidator.ts';
 import { processAvatarImageServerSide } from '../server/avatarProcessor.ts';
 import { createLastDonkeyDb } from '../server/db.ts';
 import { ProfileStore } from '../server/profileStore.ts';
@@ -23,15 +24,15 @@ import { RoomManager } from '../server/roomManager.ts';
 
 const ROOT = process.cwd();
 
+const SINGLE_FACE_FIXTURE_PATH = path.join(
+  ROOT,
+  'src/server/__fixtures__/face-validation/single-face.jpg'
+);
+
 async function makeRealPngDataUrl(width = 400, height = 260, withExif = false): Promise<string> {
-  let pipeline = sharp({
-    create: {
-      width,
-      height,
-      channels: 4,
-      background: { r: 32, g: 120, b: 84, alpha: 1 },
-    },
-  }).png();
+  let pipeline = sharp(SINGLE_FACE_FIXTURE_PATH)
+    .resize(width, height, { fit: 'cover', position: 'centre' })
+    .png();
   if (withExif) {
     pipeline = pipeline.withMetadata({
       exif: { IFD0: { Artist: 'PrivateCameraOwner', Software: 'SecretPhoneOS' } },
@@ -42,14 +43,8 @@ async function makeRealPngDataUrl(width = 400, height = 260, withExif = false): 
 }
 
 async function makeRealJpegDataUrlWithExif(): Promise<string> {
-  const buf = await sharp({
-    create: {
-      width: 512,
-      height: 384,
-      channels: 3,
-      background: { r: 200, g: 90, b: 40 },
-    },
-  })
+  const buf = await sharp(SINGLE_FACE_FIXTURE_PATH)
+    .resize(512, 384, { fit: 'cover', position: 'centre' })
     .withMetadata({
       exif: { IFD0: { Artist: 'ShouldBeStripped', Copyright: 'GPS-12345' } },
     })
@@ -69,6 +64,10 @@ function makeValidMinimalPngDataUrl(): string {
 }
 
 describe('Last Donkey v1.9 — Google Sign-In, Background Music & Custom Avatars', () => {
+  after(() => {
+    disposeFaceValidatorPool();
+  });
+
   it('excludes /auth/ and /api/avatars/ from service worker navigation fallback and caching', () => {
     const viteCfg = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
     assert.ok(viteCfg.includes('/^\\/auth(?:\\/|$)/i'), 'Expected /auth/ in navigateFallbackDenylist');

@@ -91,6 +91,15 @@ const PLAYERS_MIGRATION_COLUMNS: ReadonlyArray<{ name: string; definition: strin
   { name: 'custom_avatar_updated_at', definition: 'INTEGER' },
 ];
 
+const NOTIFICATIONS_MIGRATION_COLUMNS: ReadonlyArray<{ name: string; definition: string }> = [
+  { name: 'push_requested', definition: 'INTEGER' },
+  { name: 'push_attempted', definition: 'INTEGER' },
+  { name: 'push_sent', definition: 'INTEGER' },
+  { name: 'push_failed', definition: 'INTEGER' },
+  { name: 'push_disabled_tokens', definition: 'INTEGER' },
+  { name: 'push_skipped_reason', definition: 'TEXT' },
+];
+
 export async function withDbRetry<T>(
   operation: () => Promise<T>,
   options: { maxAttempts?: number; baseDelayMs?: number } = {}
@@ -162,7 +171,7 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
   };
 
   const migrateTableColumns = async (
-    tableName: 'matches' | 'players',
+    tableName: 'matches' | 'players' | 'notifications',
     columns: ReadonlyArray<{ name: string; definition: string }>
   ): Promise<void> => {
     const tableInfo = await execute(`PRAGMA table_info(${tableName})`);
@@ -336,7 +345,13 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
         category TEXT NOT NULL DEFAULT 'announcement',
         action_url TEXT,
         created_by_player_id TEXT,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        push_requested INTEGER,
+        push_attempted INTEGER,
+        push_sent INTEGER,
+        push_failed INTEGER,
+        push_disabled_tokens INTEGER,
+        push_skipped_reason TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS notification_reads (
         notification_id TEXT NOT NULL,
@@ -400,6 +415,7 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     // Idempotent, concurrency-safe column migrations for existing databases.
     await migrateTableColumns('matches', MATCHES_MIGRATION_COLUMNS);
     await migrateTableColumns('players', PLAYERS_MIGRATION_COLUMNS);
+    await migrateTableColumns('notifications', NOTIFICATIONS_MIGRATION_COLUMNS);
 
     await batchWrite([
       `CREATE INDEX IF NOT EXISTS idx_matches_owner_lease ON matches(mode, status, owner_deployment_id, lease_expires_at)`,
@@ -450,11 +466,12 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
   const verifySchemaHealth = async (): Promise<DbSchemaHealth> => {
     try {
       await execute('SELECT 1 AS ok');
-      const [tablesRes, indexesRes, matchesInfo, playersInfo] = await Promise.all([
+      const [tablesRes, indexesRes, matchesInfo, playersInfo, notificationsInfo] = await Promise.all([
         execute(`SELECT name FROM sqlite_master WHERE type = 'table'`),
         execute(`SELECT name FROM sqlite_master WHERE type = 'index'`),
         execute(`PRAGMA table_info(matches)`),
         execute(`PRAGMA table_info(players)`),
+        execute(`PRAGMA table_info(notifications)`),
       ]);
 
       const tableNames = new Set(
@@ -469,12 +486,16 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
       const playerCols = new Set(
         playersInfo.rows.map((r) => String((r as Record<string, unknown>).name ?? ''))
       );
+      const notificationCols = new Set(
+        notificationsInfo.rows.map((r) => String((r as Record<string, unknown>).name ?? ''))
+      );
 
       const missingTables = EXPECTED_TABLES.filter((t) => !tableNames.has(t));
       const missingIndexes = EXPECTED_INDEXES.filter((idx) => !indexNames.has(idx));
       const migrationsComplete =
         MATCHES_MIGRATION_COLUMNS.every((c) => matchCols.has(c.name)) &&
-        PLAYERS_MIGRATION_COLUMNS.every((c) => playerCols.has(c.name));
+        PLAYERS_MIGRATION_COLUMNS.every((c) => playerCols.has(c.name)) &&
+        NOTIFICATIONS_MIGRATION_COLUMNS.every((c) => notificationCols.has(c.name));
 
       const tablesCount = EXPECTED_TABLES.length - missingTables.length;
       const indexesCount = EXPECTED_INDEXES.length - missingIndexes.length;

@@ -18,9 +18,16 @@ All notable releases for **Last Donkey — Rang Vapas** (`com.lastdonkey.game`).
   - Added a `NetworkOnly` service worker rule for `/assets/aistudio/*.mp3` in `vite.config.ts` to prevent HTTP 206 range-request cache conflicts.
 - **Custom profile pictures**
   - Added inline **Upload Photo** inside the existing `AvatarPicker` with interactive square crop, zoom, pan, preview, Save/Cancel, and revert to any of the 36 built-in avatars.
+  - Added local-only single-human-face validation (zero external AI calls, zero biometric/landmark storage, MIT `pico.js` 235 KB cascade) with lazy-loaded client auto-centered crop suggestion (`Center Face` reset) and final-crop verification, plus authoritative server-side validation inside a bounded `worker_threads` pool (`GET /api/avatars/face-model`, upload rate limit). Rejects no-face, multi-face, animals, scenery, cartoons, and heavily blurred images with `"Please upload a clear photograph containing a single human face."` while preserving existing stored photos untouched.
+  - Added lightweight, non-distorting perimeter animations for all 12 game events on custom uploaded photos (Active turn, CUT, Annoyed, Shocked, Sad, Crying, Sigh of relief, Happy, Victory, Dizzy, Last Donkey, Voice chat), respecting the animation ON/OFF toggle and `prefers-reduced-motion`.
   - Added server-side **`sharp`** processing (`src/server/avatarProcessor.ts`): rejects SVG/HTML/spoofed/animated/corrupted/>5 MB files, center-crops to square WebP (`<= 256×256`, `<= 48 KB`), and strips all EXIF/GPS/XMP metadata before storing in Turso.
   - Served avatars via same-origin `/api/avatars/:playerId?v=<updatedAt>` URLs so raw base64 image data is never sent over WebSockets; synced across Home, Profile, lobbies, gameplay, results, and leaderboards.
   - Added self-service removal (`DELETE /api/profile/me/avatar`), player abuse reporting (`POST /api/avatars/:playerId/report` + Leaderboard inline dialog), and Admin Dashboard moderation queue (`GET /api/admin/avatar-reports`, remove photo, dismiss report).
+- **Admin Dashboard**
+  - Made all six overview KPI cards (**Registered**, **Guests**, **Games Played**, **Active (24h)**, **Push Devices**, **Alerts Sent**) clickable to open dedicated on-demand detail views (`AdminMetricDetailPanel.tsx`) with search, filters, sorting, pagination, refresh, zero background polling, and consistent Classic/Midnight/Legacy responsive styling.
+  - Added RBAC-protected, `no-store` detail endpoints (`GET /api/admin/matches`, `GET /api/admin/push-devices`, `GET /api/admin/notifications`, and extended `GET /api/admin/players`) matching overview counts exactly while masking player emails and replacing raw FCM tokens with non-reversible SHA-256 `dev_<8hex>` fingerprints.
+  - Added inline targeted player notifications directly from player and push-device detail rows.
+  - Added additive nullable push-dispatch tracking columns on `notifications` to record actual FCM HTTP v1 server acceptance for future sends while honestly displaying pre-tracking rows as **Untracked (legacy)** and noting that confirmed per-device delivery receipts are not available via the FCM HTTP v1 server API.
 - **Privacy & compliance**
   - Updated `PrivacyPolicyScreen.tsx` and `PLAY_STORE_DRAFT.md` Data Safety disclosures for optional uploaded profile photos, metadata stripping, reporting, and moderation.
 

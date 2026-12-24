@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Crop, Shield, Shuffle, Skull, Sparkles, Trash2, Upload, X, ZoomIn } from 'lucide-react';
+import { Check, Crop, Focus, Shield, Shuffle, Skull, Sparkles, Trash2, Upload, X, ZoomIn } from 'lucide-react';
 import {
   AVATAR_PACK_CATEGORIES,
   getAvatarsByCategory,
@@ -11,6 +11,7 @@ import {
   renderCroppedCustomAvatar,
   validateCustomAvatarFileInput,
 } from '../lib/customAvatar';
+import { FACE_VALIDATION_ERROR_MESSAGE } from '../lib/faceCascade';
 import { PlayerAvatar } from './BotAvatar';
 
 interface AvatarPickerProps {
@@ -47,6 +48,8 @@ interface PendingCropState {
   offsetY: number;
   naturalWidth: number;
   naturalHeight: number;
+  suggestedCrop: { zoom: number; offsetX: number; offsetY: number } | null;
+  faceCheckStatus: 'verified' | 'deferred';
 }
 
 /**
@@ -72,6 +75,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
   );
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [checkingPhoto, setCheckingPhoto] = useState(false);
   const [pendingCrop, setPendingCrop] = useState<PendingCropState | null>(null);
   const [cropPreviewUrl, setCropPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -141,7 +145,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
 
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       const nw = img.naturalWidth || img.width;
       const nh = img.naturalHeight || img.height;
       if (nw <= 0 || nh <= 0) {
@@ -149,17 +153,50 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
         setUploadError('The selected image appears to be empty or corrupted.');
         return;
       }
-      if (pendingCrop?.objectUrl) {
-        URL.revokeObjectURL(pendingCrop.objectUrl);
+
+      setCheckingPhoto(true);
+      try {
+        // Lazy-load the local face detector only during photo upload/replacement.
+        const { detectSingleFaceInImage } = await import('../lib/faceDetection');
+        const check = await detectSingleFaceInImage(img);
+        if (!check.ok && !check.unavailable) {
+          URL.revokeObjectURL(objectUrl);
+          setUploadError(check.error ?? FACE_VALIDATION_ERROR_MESSAGE);
+          return;
+        }
+
+        if (pendingCrop?.objectUrl) {
+          URL.revokeObjectURL(pendingCrop.objectUrl);
+        }
+        const suggested = check.ok && check.suggestedCrop ? check.suggestedCrop : null;
+        setPendingCrop({
+          objectUrl,
+          zoom: suggested?.zoom ?? 1,
+          offsetX: suggested?.offsetX ?? 0,
+          offsetY: suggested?.offsetY ?? 0,
+          naturalWidth: nw,
+          naturalHeight: nh,
+          suggestedCrop: suggested,
+          faceCheckStatus: check.ok ? 'verified' : 'deferred',
+        });
+      } catch {
+        // Fail safely to server-authoritative check if client module fails to load.
+        if (pendingCrop?.objectUrl) {
+          URL.revokeObjectURL(pendingCrop.objectUrl);
+        }
+        setPendingCrop({
+          objectUrl,
+          zoom: 1,
+          offsetX: 0,
+          offsetY: 0,
+          naturalWidth: nw,
+          naturalHeight: nh,
+          suggestedCrop: null,
+          faceCheckStatus: 'deferred',
+        });
+      } finally {
+        setCheckingPhoto(false);
       }
-      setPendingCrop({
-        objectUrl,
-        zoom: 1,
-        offsetX: 0,
-        offsetY: 0,
-        naturalWidth: nw,
-        naturalHeight: nh,
-      });
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
@@ -182,6 +219,19 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
         setUploadError(result.error);
         return;
       }
+
+      // Validate the final cropped photo before submitting (guards against panning/zooming face out of frame).
+      try {
+        const { detectSingleFaceInDataUrl } = await import('../lib/faceDetection');
+        const finalCheck = await detectSingleFaceInDataUrl(result.dataUrl);
+        if (!finalCheck.ok && !finalCheck.unavailable) {
+          setUploadError(finalCheck.error ?? FACE_VALIDATION_ERROR_MESSAGE);
+          return;
+        }
+      } catch {
+        // Server still runs authoritative validation before saving.
+      }
+
       await onUploadPhoto(result.dataUrl);
       closePendingCrop();
     } finally {
@@ -235,7 +285,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
               <button
                 type="button"
                 data-testid="avatar-upload-photo-button"
-                disabled={uploadingPhoto}
+                disabled={uploadingPhoto || checkingPhoto}
                 onClick={() => {
                   setUploadError(null);
                   fileInputRef.current?.click();
@@ -243,7 +293,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
                 className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg skeuo-btn-emerald text-[11px] font-bold cursor-pointer shrink-0 disabled:opacity-60"
               >
                 <Upload className="w-3 h-3 shrink-0" aria-hidden="true" />
-                {uploadingPhoto ? 'Saving…' : 'Upload Photo'}
+                {checkingPhoto ? 'Checking…' : uploadingPhoto ? 'Saving…' : 'Upload Photo'}
               </button>
             </>
           )}
@@ -380,31 +430,60 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
                 </label>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={closePendingCrop}
-                  disabled={uploadingPhoto}
-                  className="min-h-[34px] px-3 py-1 rounded-lg skeuo-btn-silver text-xs font-bold text-[#2D251C] dark:text-[#E6EEF9] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  data-testid="avatar-crop-save"
-                  disabled={uploadingPhoto || !cropPreviewUrl}
-                  onClick={() => void handleConfirmCropSave()}
-                  className="min-h-[34px] px-3.5 py-1 rounded-lg skeuo-btn-emerald text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                >
-                  <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  {uploadingPhoto ? 'Saving…' : 'Save Photo'}
-                </button>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {pendingCrop.suggestedCrop ? (
+                  <button
+                    type="button"
+                    data-testid="avatar-crop-recenter"
+                    disabled={uploadingPhoto}
+                    onClick={() =>
+                      setPendingCrop((prev) =>
+                        prev && prev.suggestedCrop
+                          ? {
+                              ...prev,
+                              zoom: prev.suggestedCrop.zoom,
+                              offsetX: prev.suggestedCrop.offsetX,
+                              offsetY: prev.suggestedCrop.offsetY,
+                            }
+                          : prev
+                      )
+                    }
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg skeuo-btn-silver text-[11px] font-bold text-[#2D251C] dark:text-[#E6EEF9] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                  >
+                    <Focus className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    Center Face
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={closePendingCrop}
+                    disabled={uploadingPhoto}
+                    className="min-h-[34px] px-3 py-1 rounded-lg skeuo-btn-silver text-xs font-bold text-[#2D251C] dark:text-[#E6EEF9] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="avatar-crop-save"
+                    disabled={uploadingPhoto || !cropPreviewUrl}
+                    onClick={() => void handleConfirmCropSave()}
+                    className="min-h-[34px] px-3.5 py-1 rounded-lg skeuo-btn-emerald text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                  >
+                    <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    {uploadingPhoto ? 'Saving…' : 'Save Photo'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
           <p className="text-[10px] text-[#6E6051] dark:text-[#94A3B8] leading-snug">
-            Photos are resized to a compact square and image metadata (location/EXIF) is stripped automatically.
+            {pendingCrop.faceCheckStatus === 'verified'
+              ? 'Single face detected and auto-centered locally. Resized to a compact square with metadata stripped.'
+              : 'Your photo will be checked for a single clear face when saved. Resized to a compact square with metadata stripped.'}
           </p>
         </div>
       )}

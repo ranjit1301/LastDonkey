@@ -13,7 +13,24 @@ import type {
 } from '../server/profileStore';
 import type { VerificationProviderStatus } from '../server/verificationProviders';
 import type { NotificationItem, PushDispatchSummary } from '../server/notificationService';
-import type { AdminOverviewStats, AdminPlayerRow } from '../server/adminService';
+import type {
+  AdminActiveWindowFilter,
+  AdminMatchRow,
+  AdminMatchSortField,
+  AdminNotificationHistoryRow,
+  AdminNotificationPushFilter,
+  AdminNotificationScopeFilter,
+  AdminNotificationSortField,
+  AdminOverviewStats,
+  AdminPlayerAccountFilter,
+  AdminPlayerRow,
+  AdminPlayerSortField,
+  AdminPushDeviceRow,
+  AdminPushPlatformFilter,
+  AdminPushSortField,
+  AdminPushStatusFilter,
+  AdminSortDirection,
+} from '../server/adminService';
 import { isCapacitorAndroidRuntime } from './multiplayerClient';
 
 interface LastDonkeyNativeAuthBridge {
@@ -1834,29 +1851,216 @@ export async function fetchAdminOverview(): Promise<
 
 export async function fetchAdminPlayers(params: {
   search?: string;
+  accountType?: AdminPlayerAccountFilter;
+  activeWindow?: AdminActiveWindowFilter;
+  sortBy?: AdminPlayerSortField;
+  sortDir?: AdminSortDirection;
   limit?: number;
   offset?: number;
 } = {}): Promise<
-  { ok: true; players: AdminPlayerRow[]; total: number } | { ok: false; error: string }
+  { ok: true; players: AdminPlayerRow[]; total: number; limit: number; offset: number }
+  | { ok: false; error: string }
 > {
   const creds = readStoredProfileCredentials();
   if (!creds) return { ok: false, error: 'Authentication required.' };
   try {
     const qs = new URLSearchParams();
     if (params.search) qs.set('search', params.search);
-    if (params.limit) qs.set('limit', String(params.limit));
-    if (params.offset) qs.set('offset', String(params.offset));
+    if (params.accountType && params.accountType !== 'all') qs.set('accountType', params.accountType);
+    if (params.activeWindow && params.activeWindow !== 'all') qs.set('activeWindow', params.activeWindow);
+    if (params.sortBy) qs.set('sortBy', params.sortBy);
+    if (params.sortDir) qs.set('sortDir', params.sortDir);
+    if (typeof params.limit === 'number') qs.set('limit', String(params.limit));
+    if (typeof params.offset === 'number') qs.set('offset', String(params.offset));
     const res = await fetch(`/api/admin/players?${qs.toString()}`, {
       headers: buildAuthHeader(creds),
       cache: 'no-store',
     });
     const json = (await res.json()) as
-      | { ok: true; players: AdminPlayerRow[]; total: number }
+      | { ok: true; players: AdminPlayerRow[]; total: number; limit?: number; offset?: number }
       | { ok: false; error?: string };
     if (!res.ok || !json.ok) {
       return { ok: false, error: (!json.ok && json.error) || 'Admin access denied.' };
     }
-    return { ok: true, players: json.players, total: json.total };
+    return {
+      ok: true,
+      players: json.players,
+      total: json.total,
+      limit: json.limit ?? params.limit ?? 50,
+      offset: json.offset ?? params.offset ?? 0,
+    };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function fetchAdminMatches(params: {
+  search?: string;
+  mode?: string;
+  status?: string;
+  difficulty?: string;
+  sortBy?: AdminMatchSortField;
+  sortDir?: AdminSortDirection;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<
+  { ok: true; matches: AdminMatchRow[]; total: number; limit: number; offset: number }
+  | { ok: false; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.mode && params.mode !== 'all') qs.set('mode', params.mode);
+    if (params.status && params.status !== 'all') qs.set('status', params.status);
+    if (params.difficulty && params.difficulty !== 'all') qs.set('difficulty', params.difficulty);
+    if (params.sortBy) qs.set('sortBy', params.sortBy);
+    if (params.sortDir) qs.set('sortDir', params.sortDir);
+    if (typeof params.limit === 'number') qs.set('limit', String(params.limit));
+    if (typeof params.offset === 'number') qs.set('offset', String(params.offset));
+    const res = await fetch(`/api/admin/matches?${qs.toString()}`, {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | { ok: true; matches: AdminMatchRow[]; total: number; limit?: number; offset?: number }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Admin access denied.' };
+    }
+    return {
+      ok: true,
+      matches: json.matches,
+      total: json.total,
+      limit: json.limit ?? params.limit ?? 25,
+      offset: json.offset ?? params.offset ?? 0,
+    };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function fetchAdminPushDevices(params: {
+  search?: string;
+  status?: AdminPushStatusFilter;
+  platform?: AdminPushPlatformFilter;
+  sortBy?: AdminPushSortField;
+  sortDir?: AdminSortDirection;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<
+  {
+    ok: true;
+    devices: AdminPushDeviceRow[];
+    total: number;
+    enabledCount: number;
+    disabledCount: number;
+    limit: number;
+    offset: number;
+  }
+  | { ok: false; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.status) qs.set('status', params.status);
+    if (params.platform && params.platform !== 'all') qs.set('platform', params.platform);
+    if (params.sortBy) qs.set('sortBy', params.sortBy);
+    if (params.sortDir) qs.set('sortDir', params.sortDir);
+    if (typeof params.limit === 'number') qs.set('limit', String(params.limit));
+    if (typeof params.offset === 'number') qs.set('offset', String(params.offset));
+    const res = await fetch(`/api/admin/push-devices?${qs.toString()}`, {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | {
+          ok: true;
+          devices: AdminPushDeviceRow[];
+          total: number;
+          enabledCount: number;
+          disabledCount: number;
+          limit?: number;
+          offset?: number;
+        }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Admin access denied.' };
+    }
+    return {
+      ok: true,
+      devices: json.devices,
+      total: json.total,
+      enabledCount: json.enabledCount,
+      disabledCount: json.disabledCount,
+      limit: json.limit ?? params.limit ?? 25,
+      offset: json.offset ?? params.offset ?? 0,
+    };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function fetchAdminNotifications(params: {
+  search?: string;
+  scope?: AdminNotificationScopeFilter;
+  category?: string;
+  pushStatus?: AdminNotificationPushFilter;
+  sortBy?: AdminNotificationSortField;
+  sortDir?: AdminSortDirection;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<
+  {
+    ok: true;
+    notifications: AdminNotificationHistoryRow[];
+    total: number;
+    limit: number;
+    offset: number;
+    deliveryReceiptNotice: string;
+  }
+  | { ok: false; error: string }
+> {
+  const creds = readStoredProfileCredentials();
+  if (!creds) return { ok: false, error: 'Authentication required.' };
+  try {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.scope && params.scope !== 'all') qs.set('scope', params.scope);
+    if (params.category && params.category !== 'all') qs.set('category', params.category);
+    if (params.pushStatus && params.pushStatus !== 'all') qs.set('pushStatus', params.pushStatus);
+    if (params.sortBy) qs.set('sortBy', params.sortBy);
+    if (params.sortDir) qs.set('sortDir', params.sortDir);
+    if (typeof params.limit === 'number') qs.set('limit', String(params.limit));
+    if (typeof params.offset === 'number') qs.set('offset', String(params.offset));
+    const res = await fetch(`/api/admin/notifications?${qs.toString()}`, {
+      headers: buildAuthHeader(creds),
+      cache: 'no-store',
+    });
+    const json = (await res.json()) as
+      | {
+          ok: true;
+          notifications: AdminNotificationHistoryRow[];
+          total: number;
+          limit?: number;
+          offset?: number;
+          deliveryReceiptNotice?: string;
+        }
+      | { ok: false; error?: string };
+    if (!res.ok || !json.ok) {
+      return { ok: false, error: (!json.ok && json.error) || 'Admin access denied.' };
+    }
+    return {
+      ok: true,
+      notifications: json.notifications,
+      total: json.total,
+      limit: json.limit ?? params.limit ?? 25,
+      offset: json.offset ?? params.offset ?? 0,
+      deliveryReceiptNotice: json.deliveryReceiptNotice ?? '',
+    };
   } catch {
     return { ok: false, error: 'Unable to reach server.' };
   }
