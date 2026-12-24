@@ -83,6 +83,7 @@ const SHUTDOWN_PERSISTENCE_TIMEOUT_MS = 2_500;
 const SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS = 1_500;
 
 const serverOwnership = resolveServerOwnershipIdentity();
+const OAUTH_LINK_COOKIE = 'ld_google_link';
 const db = createLastDonkeyDb();
 const profileStore = new ProfileStore(db, serverOwnership);
 const authService = new AuthService(db, profileStore);
@@ -664,6 +665,26 @@ async function startServer() {
         userAgent: req.header('user-agent') ?? null,
       });
       if (!signInResult.ok) {
+        if (signInResult.code === 'EMAIL_ACCOUNT_EXISTS') {
+          const linkChallenge = await authService.issueAccountLinkChallenge({
+            googleSubject: profileResult.profile.sub,
+            email: profileResult.profile.email,
+            displayName: profileResult.profile.name,
+          });
+          if (linkChallenge) {
+            const setLinkCookie = buildOAuthCookieHeader({
+              name: OAUTH_LINK_COOKIE,
+              value: linkChallenge.linkToken,
+              path: '/',
+              maxAgeSeconds: 600,
+              secure: secureCookie,
+              sameSite,
+            });
+            res.setHeader('Set-Cookie', [...clearNonceCookies, setLinkCookie]);
+            res.status(200).send(renderOAuthCallbackHtml({ ok: true, linkRequired: true }));
+            return;
+          }
+        }
         res.setHeader('Set-Cookie', clearNonceCookies);
         res
           .status(signInResult.status)
@@ -735,11 +756,39 @@ async function startServer() {
         return;
       }
 
+      const clearLinkCookie = buildOAuthCookieHeader({
+        name: OAUTH_LINK_COOKIE,
+        value: '',
+        path: '/',
+        maxAgeSeconds: 0,
+        secure: secureCookie,
+        sameSite,
+      });
+
       const allCookies = parseAllCookies(req.header('cookie'));
       const ticket = consumeGoogleExchangeTicket(allCookies[OAUTH_EXCHANGE_COOKIE]);
-      res.setHeader('Set-Cookie', clearExchangeCookies);
-
       if (!ticket) {
+        const rawLinkTokens = allCookies[OAUTH_LINK_COOKIE];
+        const candidateLinkToken =
+          rawLinkTokens && rawLinkTokens.length > 0
+            ? rawLinkTokens[rawLinkTokens.length - 1]
+            : undefined;
+        res.setHeader('Set-Cookie', [...clearExchangeCookies, clearLinkCookie]);
+        if (candidateLinkToken) {
+          const preview = await authService.getAccountLinkChallengePreview(candidateLinkToken);
+          if (preview) {
+            res.status(409).json({
+              ok: false,
+              code: 'ACCOUNT_LINK_REQUIRED',
+              error: preview.message,
+              linkChallenge: candidateLinkToken,
+              emailMasked: preview.emailMasked,
+              hasPassword: preview.hasPassword,
+              expiresAt: preview.expiresAt,
+            });
+            return;
+          }
+        }
         res.status(401).json({
           ok: false,
           code: 'GOOGLE_EXCHANGE_EXPIRED',
@@ -747,6 +796,8 @@ async function startServer() {
         });
         return;
       }
+
+      res.setHeader('Set-Cookie', [...clearExchangeCookies, clearLinkCookie]);
 
       const account = await authService.getAccountDetails(ticket.playerId);
       if (!account) {
@@ -975,6 +1026,25 @@ async function startServer() {
         userAgent: req.header('user-agent') ?? null,
       });
       if (!signInResult.ok) {
+        if (signInResult.code === 'EMAIL_ACCOUNT_EXISTS') {
+          const linkChallenge = await authService.issueAccountLinkChallenge({
+            googleSubject: verifiedProfile.sub,
+            email: verifiedProfile.email,
+            displayName: verifiedProfile.name,
+          });
+          if (linkChallenge) {
+            res.status(409).json({
+              ok: false,
+              code: 'ACCOUNT_LINK_REQUIRED',
+              error: linkChallenge.message,
+              linkChallenge: linkChallenge.linkToken,
+              emailMasked: linkChallenge.emailMasked,
+              hasPassword: linkChallenge.hasPassword,
+              expiresAt: linkChallenge.expiresAt,
+            });
+            return;
+          }
+        }
         res.status(signInResult.status).json({
           ok: false,
           code: signInResult.code,
@@ -989,6 +1059,142 @@ async function startServer() {
         account: { ...signInResult.account, isAdmin },
         sessionToken: signInResult.sessionToken,
       });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // One-time secure migration endpoints for linking an existing legacy email-based account
+  // to a verified Google identity. Strictly requires an active, single-use link challenge
+  // bound to both the verified Google identity and the original permanent Player ID.
+  // Normal email registration and password-only login remain disabled when ENABLE_EMAIL_AUTH=false.
+  app.post('/api/auth/google/link/password', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const origin = req.header('origin');
+      if (origin && !isAllowedRequestOrigin(origin)) {
+        res.status(403).json({ ok: false, code: 'FORBIDDEN_ORIGIN', error: 'Invalid request origin.' });
+        return;
+      }
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many account linking attempts. Please wait a moment and try again.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.completeAccountLinkWithPassword({
+        linkToken: typeof body.linkToken === 'string' ? body.linkToken : '',
+        password: typeof body.password === 'string' ? body.password : '',
+        userAgent: req.header('user-agent') ?? null,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      const isAdmin = await isAuthorizedAdminAccount(db, result.account);
+      res.json({
+        ok: true,
+        account: { ...result.account, isAdmin },
+        sessionToken: result.sessionToken,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/google/link/recovery/request', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const origin = req.header('origin');
+      if (origin && !isAllowedRequestOrigin(origin)) {
+        res.status(403).json({ ok: false, code: 'FORBIDDEN_ORIGIN', error: 'Invalid request origin.' });
+        return;
+      }
+      if (!allowVerificationSend(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many recovery requests. Please wait a moment before trying again.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.requestAccountLinkRecoveryCode(
+        typeof body.linkToken === 'string' ? body.linkToken : ''
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/google/link/recovery/confirm', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const origin = req.header('origin');
+      if (origin && !isAllowedRequestOrigin(origin)) {
+        res.status(403).json({ ok: false, code: 'FORBIDDEN_ORIGIN', error: 'Invalid request origin.' });
+        return;
+      }
+      if (!allowAuthMutation(req)) {
+        res.status(429).json({
+          ok: false,
+          code: 'RATE_LIMITED',
+          error: 'Too many verification attempts. Please wait a moment and try again.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await authService.completeAccountLinkWithRecoveryCode({
+        linkToken: typeof body.linkToken === 'string' ? body.linkToken : '',
+        code: typeof body.code === 'string' ? body.code : '',
+        userAgent: req.header('user-agent') ?? null,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, code: result.code, error: result.message });
+        return;
+      }
+      const isAdmin = await isAuthorizedAdminAccount(db, result.account);
+      res.json({
+        ok: true,
+        account: { ...result.account, isAdmin },
+        sessionToken: result.sessionToken,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/google/link/cancel', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const secureCookie = req.secure || isHttpsAppUrl();
+      const sameSite = resolveOAuthCookieSameSite({
+        secure: secureCookie,
+        secFetchSite: req.header('sec-fetch-site'),
+        secFetchDest: req.header('sec-fetch-dest'),
+      });
+      res.setHeader(
+        'Set-Cookie',
+        buildOAuthCookieHeader({
+          name: OAUTH_LINK_COOKIE,
+          value: '',
+          path: '/',
+          maxAgeSeconds: 0,
+          secure: secureCookie,
+          sameSite,
+        })
+      );
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      await authService.cancelAccountLinkChallenge(body.linkToken);
+      res.json({ ok: true });
     } catch (err) {
       next(err);
     }

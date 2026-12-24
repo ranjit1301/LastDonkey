@@ -5,11 +5,14 @@ import { createLastDonkeyDb } from './db.ts';
 import { ProfileStore } from './profileStore.ts';
 import {
   AuthService,
+  LEGACY_LINK_CHALLENGE_TTL_MS,
+  MAX_LINK_CHALLENGE_ATTEMPTS,
   PLAY_REVIEWER_AUTH_PROVIDER,
   hashPassword,
   isValidScryptPasswordHash,
   type AuthenticatedAccountDetails,
 } from './authService.ts';
+import { isAuthorizedAdminAccount } from './adminAuth.ts';
 import { LeaderboardService } from './leaderboardService.ts';
 import { RoomManager } from './roomManager.ts';
 import {
@@ -24,6 +27,7 @@ import {
   createGoogleAuthorizationRequest,
   getGoogleRedirectUri,
   issueGoogleExchangeTicket,
+  renderOAuthCallbackHtml,
 } from './googleOAuth.ts';
 import {
   buildOpenGraphMetadata,
@@ -1763,3 +1767,426 @@ test('ENABLE_EMAIL_AUTH defaults to false: blocks all email endpoints, preserves
     await db.close();
   }
 });
+
+test('Legacy account linking migration: password & recovery linking, data preservation, security safeguards, multi-device sessions, and paused email auth', async () => {
+  const db = await createLastDonkeyDb({ url: ':memory:' });
+  await db.init();
+  const profileStore = new ProfileStore(db);
+  const leaderboard = new LeaderboardService(db);
+  const emailTransport = createMemoryVerificationTransport({ emailAuthEnabled: true });
+  const legacySeedAuth = new AuthService(db, profileStore, emailTransport);
+
+  // 1. Seed a legacy email-based account with match history, custom avatar, leaderboard ranking, and password
+  const legacyEmail = 'legacy.owner@example.com';
+  const legacyPassword = 'OldStrongPassword!42';
+  const legacyReg = await legacySeedAuth.registerAccount({
+    displayName: 'LegacyAce',
+    email: legacyEmail,
+    password: legacyPassword,
+    avatarId: 'wifi-baba',
+    ageConfirmed18Plus: true,
+    acceptedTermsAndPrivacy: true,
+  });
+  assert.equal(legacyReg.ok, true);
+  if (!legacyReg.ok) return;
+  const legacyPlayerId = legacyReg.account.playerId;
+
+  const regEmailCode = emailTransport.sentEmails[emailTransport.sentEmails.length - 1]?.code;
+  assert.ok(regEmailCode);
+  const verifyEmail = await legacySeedAuth.confirmEmailVerification(legacyPlayerId, regEmailCode);
+  assert.equal(verifyEmail.ok, true);
+
+  // Set custom avatar & record a ranked win so history + leaderboard position exist before migration
+  await db.execute(
+    `UPDATE players
+     SET custom_avatar_url = ?, custom_avatar_mime = 'image/webp', custom_avatar_updated_at = ?
+     WHERE id = ?`,
+    [`/api/avatars/${legacyPlayerId}?v=1700000000000`, 1700000000000, legacyPlayerId]
+  );
+  const oppSeed = await legacySeedAuth.completeGoogleSignIn({
+    googleSubject: 'google-sub-opp-seed-mig',
+    email: 'opp.seed.mig@example.com',
+    displayName: 'OpTwo',
+  });
+  assert.equal(oppSeed.ok, true);
+  if (!oppSeed.ok) return;
+
+  const baseState = createInitialGameState([
+    { id: 'seat_1', name: 'LegacyAce', type: 'human', avatarId: 'wifi-baba' },
+    { id: 'seat_2', name: 'OpTwo', type: 'human', avatarId: 'babloo-uncle' },
+  ]);
+  const finishedState: GameState = {
+    ...baseState,
+    phase: 'finished',
+    donkeyPlayerId: 'seat_2',
+    players: baseState.players.map((p) =>
+      p.id === 'seat_1'
+        ? { ...p, hand: [], finished: true, finishOrder: 1 }
+        : { ...p, finished: false, finishOrder: null }
+    ),
+  };
+  const participantsMap = new Map([
+    ['seat_1', legacyPlayerId],
+    ['seat_2', oppSeed.account.playerId],
+  ]);
+  await profileStore.recordMatchStarted({
+    matchId: 'match_legacy_migration_1',
+    mode: 'online',
+    roomCode: 'MIGR01',
+    tableName: 'Legacy Migration Table',
+    difficulty: 'medium',
+    visibility: 'public',
+    isRanked: true,
+    rankedPlayerCount: 2,
+    rankedReason: 'Ranked 2P public match',
+    participants: [
+      {
+        seatPlayerId: 'seat_1',
+        profilePlayerId: legacyPlayerId,
+        displayName: 'LegacyAce',
+        playerType: 'human',
+        seatIndex: 0,
+      },
+      {
+        seatPlayerId: 'seat_2',
+        profilePlayerId: oppSeed.account.playerId,
+        displayName: 'OpTwo',
+        playerType: 'human',
+        seatIndex: 1,
+      },
+    ],
+  });
+  await profileStore.recordMatchCompleted({
+    matchId: 'match_legacy_migration_1',
+    mode: 'online',
+    roomCode: 'MIGR01',
+    tableName: 'Legacy Migration Table',
+    difficulty: 'medium',
+    gameState: finishedState,
+    participantProfiles: participantsMap,
+  });
+  await leaderboard.processRankedMatchCompletion({
+    matchId: 'match_legacy_migration_1',
+    visibility: 'public',
+    isRankedMatch: true,
+    rankedPlayerCount: 2,
+    rankedReason: 'Ranked 2P public match',
+    gameState: finishedState,
+    participantProfiles: participantsMap,
+    verifiedRegisteredProfileIds: new Set([legacyPlayerId, oppSeed.account.playerId]),
+  });
+  const passwordHashBefore = String(
+    (
+      await db.execute(`SELECT password_hash FROM players WHERE id = ?`, [legacyPlayerId])
+    ).rows[0]?.password_hash ?? ''
+  );
+  assert.ok(isValidScryptPasswordHash(passwordHashBefore));
+
+  // Create a second legacy account for forgot-password recovery testing
+  const recEmail = 'legacy.forgot@example.com';
+  const recReg = await legacySeedAuth.registerAccount({
+    displayName: 'ForgotLegacy',
+    email: recEmail,
+    password: 'ForgotPassword!99',
+    avatarId: 'babloo-uncle',
+    ageConfirmed18Plus: true,
+    acceptedTermsAndPrivacy: true,
+  });
+  assert.equal(recReg.ok, true);
+  if (!recReg.ok) return;
+  const recPlayerId = recReg.account.playerId;
+
+  // Create a Play Reviewer account (must NEVER be linkable via Google)
+  await db.execute(
+    `INSERT INTO players (
+       id, secret_hash, recovery_code_hash, nickname, avatar_id, is_guest, auth_provider,
+       email_normalized, email_masked, email_verified_at, password_hash, account_status,
+       created_at, updated_at
+     ) VALUES (?, ?, ?, 'ReviewerBot', 'babloo-uncle', 0, ?, ?, 'r***@example.com', ?, ?, 'verified', ?, ?)`,
+    [
+      'plr_reviewer_guard',
+      'hash_guard_secret',
+      'hash_guard_recovery_code',
+      PLAY_REVIEWER_AUTH_PROVIDER,
+      'reviewer.guard@example.com',
+      Date.now(),
+      await hashPassword('ReviewerSecret!123'),
+      Date.now(),
+      Date.now(),
+    ]
+  );
+
+  // Switch to production mode: ENABLE_EMAIL_AUTH=false (email transport still available ONLY for recovery)
+  const prodTransport = createMemoryVerificationTransport({ emailAuthEnabled: false });
+  const recoveryCapableTransport: VerificationTransport = {
+    getStatus: () => ({
+      googleConfigured: true,
+      emailAuthEnabled: false,
+      emailConfigured: true,
+      emailProviderName: 'RecoveryEmailTest',
+      mobileOtpEnabled: false,
+      smsConfigured: false,
+      smsProviderName: null,
+    }),
+    sendEmailCode: prodTransport.sendEmailCode.bind(prodTransport),
+    sendSmsCode: prodTransport.sendSmsCode.bind(prodTransport),
+  };
+  const auth = new AuthService(db, profileStore, recoveryCapableTransport);
+
+  // Scenario 14: Normal email registration & password login remain strictly disabled
+  const blockedReg = await auth.registerAccount({
+    displayName: 'ShouldFail',
+    email: 'blocked@example.com',
+    password: 'StrongPassword!1',
+    ageConfirmed18Plus: true,
+    acceptedTermsAndPrivacy: true,
+  });
+  assert.equal(blockedReg.ok, false);
+  if (!blockedReg.ok) assert.equal(blockedReg.code, 'EMAIL_AUTH_DISABLED');
+
+  const blockedLogin = await auth.signIn({
+    identifier: legacyEmail,
+    password: legacyPassword,
+  });
+  assert.equal(blockedLogin.ok, false);
+  if (!blockedLogin.ok) assert.equal(blockedLogin.code, 'EMAIL_AUTH_DISABLED');
+
+  // Scenario 1 & 2: New Google registration & repeat Google login keep the same permanent ID
+  const newGoogle = await auth.completeGoogleSignIn({
+    googleSubject: 'google-sub-fresh-001',
+    email: 'fresh.google@example.com',
+    displayName: 'FreshGoogle',
+  });
+  assert.equal(newGoogle.ok, true);
+  if (!newGoogle.ok) return;
+  assert.equal(newGoogle.account.isVerifiedRegistered, true);
+
+  const repeatGoogle = await auth.completeGoogleSignIn({
+    googleSubject: 'google-sub-fresh-001',
+    email: 'fresh.google@example.com',
+    displayName: 'FreshGoogle Renamed',
+  });
+  assert.equal(repeatGoogle.ok, true);
+  if (!repeatGoogle.ok) return;
+  assert.equal(repeatGoogle.account.playerId, newGoogle.account.playerId);
+
+  // Scenario 7a: Reviewer accounts and tampered tokens cannot be linked
+  const reviewerChallenge = await auth.issueAccountLinkChallenge({
+    googleSubject: 'google-sub-evil-reviewer',
+    email: 'reviewer.guard@example.com',
+    displayName: 'Evil',
+  });
+  assert.equal(reviewerChallenge, null);
+
+  const tamperedAttempt = await auth.completeAccountLinkWithPassword({
+    linkToken: 'alc_tampered_invalid_token_value_123456',
+    password: legacyPassword,
+  });
+  assert.equal(tamperedAttempt.ok, false);
+
+  // Scenario 7b: Google subject already linked to another account cannot issue a link challenge
+  const stolenSubChallenge = await auth.issueAccountLinkChallenge({
+    googleSubject: 'google-sub-fresh-001',
+    email: legacyEmail,
+    displayName: 'AlreadyLinked',
+  });
+  assert.equal(stolenSubChallenge, null);
+
+  // Scenario 8: Cancelled migration leaves legacy account completely untouched
+  const unrelatedGuest = await profileStore.createGuestProfile({ nickname: 'StayGuest' });
+  const cancelledChallenge = await auth.issueAccountLinkChallenge({
+    googleSubject: 'google-sub-legacy-owner',
+    email: legacyEmail,
+    displayName: 'Legacy Google',
+  });
+  assert.ok(cancelledChallenge);
+  assert.equal(cancelledChallenge.hasPassword, true);
+  await auth.cancelAccountLinkChallenge(cancelledChallenge.linkToken);
+  const afterCancel = await auth.completeAccountLinkWithPassword({
+    linkToken: cancelledChallenge.linkToken,
+    password: legacyPassword,
+  });
+  assert.equal(afterCancel.ok, false);
+  const legacyAfterCancel = await db.execute(
+    `SELECT auth_provider, auth_subject FROM players WHERE id = ?`,
+    [legacyPlayerId]
+  );
+  assert.equal(String(legacyAfterCancel.rows[0]?.auth_provider), 'email');
+  assert.equal(legacyAfterCancel.rows[0]?.auth_subject, null);
+
+  // Scenario 4: Wrong password increments attempts and locks after MAX_LINK_CHALLENGE_ATTEMPTS (5)
+  const lockoutChallenge = await auth.issueAccountLinkChallenge({
+    googleSubject: 'google-sub-legacy-owner',
+    email: legacyEmail,
+    displayName: 'Legacy Google',
+  });
+  assert.ok(lockoutChallenge);
+  for (let i = 0; i < MAX_LINK_CHALLENGE_ATTEMPTS; i += 1) {
+    const wrong = await auth.completeAccountLinkWithPassword({
+      linkToken: lockoutChallenge.linkToken,
+      password: 'WrongPassword!' + i,
+    });
+    assert.equal(wrong.ok, false);
+  }
+  const lockedEvenIfRight = await auth.completeAccountLinkWithPassword({
+    linkToken: lockoutChallenge.linkToken,
+    password: legacyPassword,
+  });
+  assert.equal(lockedEvenIfRight.ok, false);
+
+  // Scenario 6a: Expired challenge is rejected
+  const expiredChallenge = await auth.issueAccountLinkChallenge({
+    googleSubject: 'google-sub-legacy-owner',
+    email: legacyEmail,
+    displayName: 'Legacy Google',
+  });
+  assert.ok(expiredChallenge);
+  await db.execute(
+    `UPDATE account_link_challenges SET expires_at = ? WHERE target_player_id = ? AND cancelled_at IS NULL`,
+    [Date.now() - LEGACY_LINK_CHALLENGE_TTL_MS, legacyPlayerId]
+  );
+  const expiredAttempt = await auth.completeAccountLinkWithPassword({
+    linkToken: expiredChallenge.linkToken,
+    password: legacyPassword,
+  });
+  assert.equal(expiredAttempt.ok, false);
+
+  // Scenario 15: Browser OAuth callback HTML emits OAUTH_AUTH_LINK_REQUIRED with NO token leaked
+  const linkCallbackHtml = renderOAuthCallbackHtml({ ok: true, linkRequired: true });
+  assert.match(linkCallbackHtml, /OAUTH_AUTH_LINK_REQUIRED/);
+  assert.match(linkCallbackHtml, /google_auth=link_required/);
+  assert.equal(linkCallbackHtml.includes(expiredChallenge.linkToken), false);
+  assert.equal(linkCallbackHtml.includes('alc_'), false);
+
+  // Scenario 3, 6b, 9, 10, 13: Concurrent password linking -> exactly 1 succeeds; preserves all data & admin auth
+  const liveChallenge = await auth.issueAccountLinkChallenge({
+    googleSubject: 'google-sub-legacy-owner',
+    email: legacyEmail,
+    displayName: 'Legacy Google',
+  });
+  assert.ok(liveChallenge);
+
+  // Google Sign-In still refuses auto-linking before proof of ownership
+  const preLinkGoogle = await auth.completeGoogleSignIn({
+    googleSubject: 'google-sub-legacy-owner',
+    email: legacyEmail,
+    displayName: 'Legacy Google',
+    existingGuestPlayerId: unrelatedGuest.profile.playerId,
+  });
+  assert.equal(preLinkGoogle.ok, false);
+  if (!preLinkGoogle.ok) assert.equal(preLinkGoogle.code, 'EMAIL_ACCOUNT_EXISTS');
+
+  const [attemptA, attemptB] = await Promise.all([
+    auth.completeAccountLinkWithPassword({
+      linkToken: liveChallenge.linkToken,
+      password: legacyPassword,
+      userAgent: 'Android-Device-A',
+    }),
+    auth.completeAccountLinkWithPassword({
+      linkToken: liveChallenge.linkToken,
+      password: legacyPassword,
+      userAgent: 'Desktop-Browser-B',
+    }),
+  ]);
+  const successes = [attemptA, attemptB].filter((r) => r.ok);
+  const failures = [attemptA, attemptB].filter((r) => !r.ok);
+  assert.equal(successes.length, 1);
+  assert.equal(failures.length, 1);
+  const linked = successes[0];
+  assert.equal(linked.ok, true);
+  if (!linked.ok) return;
+
+  // Reused challenge is rejected
+  const reused = await auth.completeAccountLinkWithPassword({
+    linkToken: liveChallenge.linkToken,
+    password: legacyPassword,
+  });
+  assert.equal(reused.ok, false);
+
+  // Permanent ID, nickname, avatar, custom avatar, password hash, history, leaderboard & admin preserved
+  assert.equal(linked.account.playerId, legacyPlayerId);
+  assert.equal(linked.account.nickname, 'LegacyAce');
+  assert.equal(linked.account.avatarId, 'wifi-baba');
+  assert.equal(linked.account.authProvider, 'google');
+  assert.equal(linked.account.isVerifiedRegistered, true);
+  const preservedPlayerRow = (
+    await db.execute(
+      `SELECT password_hash, custom_avatar_url FROM players WHERE id = ?`,
+      [legacyPlayerId]
+    )
+  ).rows[0] as Record<string, unknown>;
+  assert.equal(String(preservedPlayerRow.password_hash), passwordHashBefore);
+  assert.equal(
+    String(preservedPlayerRow.custom_avatar_url),
+    `/api/avatars/${legacyPlayerId}?v=1700000000000`
+  );
+  const preservedHistory = await profileStore.getProfileWithHistory(legacyPlayerId);
+  assert.equal(preservedHistory?.completedGames.length, 1);
+  const board = await leaderboard.getLeaderboard({
+    playerCount: 2,
+    period: 'all_time',
+    viewerPlayerId: legacyPlayerId,
+  });
+  assert.ok(board.entries.some((entry) => entry.playerId === legacyPlayerId));
+  assert.equal(
+    await isAuthorizedAdminAccount(db, linked.account, { ADMIN_EMAILS: legacyEmail }),
+    true
+  );
+
+  // Zero duplicate accounts & unrelated guest untouched
+  const emailRowCount = await db.execute(
+    `SELECT COUNT(*) AS cnt FROM players WHERE email_normalized = ? AND deleted_at IS NULL`,
+    [legacyEmail]
+  );
+  assert.equal(Number(emailRowCount.rows[0]?.cnt), 1);
+  const guestStillExists = await profileStore.getProfileWithHistory(unrelatedGuest.profile.playerId);
+  assert.equal(guestStillExists?.profile.isGuest, true);
+
+  // Scenario 3b & 11: Subsequent Google sign-in succeeds directly across multiple devices; signing out one keeps the other active
+  const device2SignIn = await auth.completeGoogleSignIn({
+    googleSubject: 'google-sub-legacy-owner',
+    email: legacyEmail,
+    displayName: 'Legacy Google',
+    userAgent: 'Desktop-Browser-B',
+  });
+  assert.equal(device2SignIn.ok, true);
+  if (!device2SignIn.ok) return;
+  assert.equal(device2SignIn.account.playerId, legacyPlayerId);
+
+  await auth.signOut(`Bearer ${linked.sessionToken}`);
+  const session1Check = await auth.authenticateRequest(`Bearer ${linked.sessionToken}`);
+  const session2Check = await auth.authenticateRequest(`Bearer ${device2SignIn.sessionToken}`);
+  assert.equal(session1Check, null);
+  assert.equal(session2Check?.playerId, legacyPlayerId);
+
+  // Scenario 5: Forgot-password recovery code sent strictly to bound email, rejects wrong code, links valid code
+  const recChallenge = await auth.issueAccountLinkChallenge({
+    googleSubject: 'google-sub-forgot-owner',
+    email: recEmail,
+    displayName: 'Forgot Google',
+  });
+  assert.ok(recChallenge);
+  const recSend = await auth.requestAccountLinkRecoveryCode(recChallenge.linkToken);
+  assert.equal(recSend.ok, true);
+  const sentTo = prodTransport.sentEmails[prodTransport.sentEmails.length - 1];
+  assert.equal(sentTo?.toEmail, recEmail);
+  assert.ok(sentTo?.code);
+
+  const wrongCodeAttempt = await auth.completeAccountLinkWithRecoveryCode({
+    linkToken: recChallenge.linkToken,
+    code: sentTo.code === '000000' ? '111111' : '000000',
+  });
+  assert.equal(wrongCodeAttempt.ok, false);
+
+  const validCodeLink = await auth.completeAccountLinkWithRecoveryCode({
+    linkToken: recChallenge.linkToken,
+    code: sentTo.code,
+    userAgent: 'Mobile-Recovery',
+  });
+  assert.equal(validCodeLink.ok, true);
+  if (!validCodeLink.ok) return;
+  assert.equal(validCodeLink.account.playerId, recPlayerId);
+  assert.equal(validCodeLink.account.nickname, 'ForgotLegacy');
+  assert.equal(validCodeLink.account.authProvider, 'google');
+});
+

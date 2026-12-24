@@ -467,21 +467,35 @@ function escapeHtml(text: string): string {
 }
 
 export function renderOAuthCallbackHtml(
-  outcome: { ok: true } | { ok: false; error: string }
+  outcome:
+    | { ok: true; linkRequired?: false }
+    | { ok: true; linkRequired: true }
+    | { ok: false; error: string }
 ): string {
+  const isLinkRequired = outcome.ok && outcome.linkRequired === true;
   const payloadJson = JSON.stringify(
-    outcome.ok
-      ? { type: 'OAUTH_AUTH_SUCCESS' }
-      : { type: 'OAUTH_AUTH_ERROR', error: outcome.error }
+    !outcome.ok
+      ? { type: 'OAUTH_AUTH_ERROR', error: outcome.error }
+      : isLinkRequired
+        ? { type: 'OAUTH_AUTH_LINK_REQUIRED' }
+        : { type: 'OAUTH_AUTH_SUCCESS' }
   ).replace(/</g, '\\u003c');
 
-  const heading = outcome.ok ? 'Sign-In Complete' : 'Sign-In Unsuccessful';
-  const bodyText = outcome.ok
-    ? 'Returning you to Last Donkey…'
-    : outcome.error;
-  const fallbackReturnUrl = outcome.ok
-    ? '/?google_auth=complete'
-    : `/?google_auth=error&message=${encodeURIComponent(outcome.error)}`;
+  const heading = !outcome.ok
+    ? 'Sign-In Unsuccessful'
+    : isLinkRequired
+      ? 'Link Existing Account'
+      : 'Sign-In Complete';
+  const bodyText = !outcome.ok
+    ? outcome.error
+    : isLinkRequired
+      ? 'Existing account found. Returning you to Last Donkey to confirm ownership…'
+      : 'Returning you to Last Donkey…';
+  const fallbackReturnUrl = !outcome.ok
+    ? `/?google_auth=error&message=${encodeURIComponent(outcome.error)}`
+    : isLinkRequired
+      ? '/?google_auth=link_required'
+      : '/?google_auth=complete';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -514,10 +528,10 @@ export function renderOAuthCallbackHtml(
         }
       } catch (e) {}
       if (deliveredToOpener) {
-        if (payload.type === 'OAUTH_AUTH_SUCCESS') {
+        if (payload.type === 'OAUTH_AUTH_SUCCESS' || payload.type === 'OAUTH_AUTH_LINK_REQUIRED') {
           window.close();
         }
-      } else if (payload.type === 'OAUTH_AUTH_SUCCESS') {
+      } else if (payload.type === 'OAUTH_AUTH_SUCCESS' || payload.type === 'OAUTH_AUTH_LINK_REQUIRED') {
         window.location.replace(${JSON.stringify(fallbackReturnUrl)});
       }
     })();

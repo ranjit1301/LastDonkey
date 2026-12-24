@@ -369,6 +369,20 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
         resolved_at INTEGER,
         resolved_by_player_id TEXT
       )`,
+      `CREATE TABLE IF NOT EXISTS account_link_challenges (
+        token_hash TEXT PRIMARY KEY,
+        target_player_id TEXT NOT NULL,
+        google_subject TEXT NOT NULL,
+        email_normalized TEXT NOT NULL,
+        email_masked TEXT NOT NULL,
+        display_name TEXT,
+        expires_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 5,
+        consumed_at INTEGER,
+        cancelled_at INTEGER,
+        created_at INTEGER NOT NULL
+      )`,
       `CREATE INDEX IF NOT EXISTS idx_verification_lookup ON verification_challenges(player_id, purpose, channel, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_ranking_tx_player ON ranking_point_transactions(player_id, player_count_category, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_ranking_tx_match ON ranking_point_transactions(match_id)`,
@@ -378,6 +392,7 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
       `CREATE INDEX IF NOT EXISTS idx_notification_reads_player ON notification_reads(player_id, read_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_push_tokens_player ON push_tokens(player_id, enabled)`,
       `CREATE INDEX IF NOT EXISTS idx_avatar_reports_status_created ON avatar_reports(status, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_account_link_challenges_target ON account_link_challenges(target_player_id, created_at DESC)`,
     ];
 
     await batchWrite(ddl);
@@ -408,6 +423,7 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     'push_tokens',
     'player_progression',
     'avatar_reports',
+    'account_link_challenges',
   ] as const;
 
   const EXPECTED_INDEXES = [
@@ -424,6 +440,7 @@ export function createLastDonkeyDb(config: DatabaseConfig = {}): LastDonkeyDb {
     'idx_notification_reads_player',
     'idx_push_tokens_player',
     'idx_avatar_reports_status_created',
+    'idx_account_link_challenges_target',
     'idx_matches_owner_lease',
     'idx_players_verified_email',
     'idx_players_verified_phone',

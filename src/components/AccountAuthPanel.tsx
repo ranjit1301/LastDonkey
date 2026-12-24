@@ -27,6 +27,7 @@ import {
   signInPlayerAccount,
   signOutPlayerAccount,
   startGoogleSignInPopup,
+  type PendingAccountLinkChallenge,
   type ProfileWithAccount,
 } from '../lib/profileClient';
 import type { AuthenticatedAccountDetails } from '../server/authService';
@@ -61,6 +62,7 @@ interface AccountAuthPanelProps {
   currentAvatarId?: string;
   initialMode?: AccountPanelMode;
   onAccountUpdated: (data: ProfileWithAccount) => void;
+  onAccountLinkRequired?: (challenge: PendingAccountLinkChallenge) => void;
   onSignedOutOrDeleted: () => Promise<void>;
   onContinueAsGuest: () => void;
 }
@@ -86,6 +88,7 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
   currentAvatarId,
   initialMode = 'overview',
   onAccountUpdated,
+  onAccountLinkRequired,
   onSignedOutOrDeleted,
   onContinueAsGuest,
 }) => {
@@ -173,7 +176,14 @@ export const AccountAuthPanel: React.FC<AccountAuthPanelProps> = ({
     try {
       const res = await startGoogleSignInPopup();
       if (!res.ok) {
-        if (res.cancelled) {
+        if ('linkRequired' in res && res.linkRequired) {
+          onAccountLinkRequired?.(res.challenge);
+          setNotice(
+            'Existing account found. Please verify ownership to link your Google account.'
+          );
+          return;
+        }
+        if ('cancelled' in res && res.cancelled) {
           if (res.error && res.error.toLowerCase().includes('redirect')) {
             setNotice(res.error);
           } else {

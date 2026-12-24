@@ -843,6 +843,17 @@ export class RoomManager {
     if (!check.ok) return check;
 
     const room = this.rooms.get(params.roomCode.trim().toUpperCase())!;
+    if (params.profilePlayerId) {
+      const normalizedPid = params.profilePlayerId.trim();
+      for (const existingPid of room.seatProfileIds.values()) {
+        if (existingPid === normalizedPid) {
+          return {
+            ok: false,
+            error: 'This account is already in this room from another device or tab.',
+          };
+        }
+      }
+    }
     const existingNamesLower = new Set(room.seats.map((s) => s.name.trim().toLowerCase()));
     const requestedName = sanitizeDisplayText(params.playerName, 20);
 

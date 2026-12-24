@@ -50,6 +50,7 @@ import {
 } from './lib/multiplayerClient';
 import { MultiTabSessionCoordinator } from './lib/multiTabSession';
 import {
+  cancelAccountLink,
   completeGoogleRedirectSignIn,
   disablePushToken,
   ensureGuestProfile,
@@ -61,6 +62,7 @@ import {
   submitPracticeMatch,
   updateMyProfile,
   type AuthenticatedAccountWithAdmin,
+  type PendingAccountLinkChallenge,
   type ProfileWithAccount,
 } from './lib/profileClient';
 import type { NotificationItem } from './server/notificationService';
@@ -113,6 +115,7 @@ import {
   type VoiceInputMode,
 } from './lib/voiceChatClient';
 import type { AccountPanelMode } from './components/AccountAuthPanel';
+import { AccountLinkModal } from './components/AccountLinkModal';
 import { AdminDashboardScreen } from './screens/AdminDashboardScreen';
 import { CardTableScreen } from './screens/CardTableScreen';
 import { CreateGameScreen, type CreateRoomMode } from './screens/CreateGameScreen';
@@ -404,6 +407,8 @@ export default function App() {
   const [profileData, setProfileData] = useState<ProfileWithAccount | null>(null);
   const [profileRecoveryCode, setProfileRecoveryCode] = useState<string | undefined>(undefined);
   const [profileAuthMode, setProfileAuthMode] = useState<AccountPanelMode>('overview');
+  const [pendingAccountLink, setPendingAccountLink] =
+    useState<PendingAccountLinkChallenge | null>(null);
   const [departedSafeSnapshot, setDepartedSafeSnapshot] = useState<FinishedGameSnapshot | null>(
     null
   );
@@ -1491,7 +1496,7 @@ export default function App() {
       return;
     }
 
-    if (authStatus === 'complete') {
+    if (authStatus === 'complete' || authStatus === 'link_required') {
       let cancelled = false;
       void completeGoogleRedirectSignIn().then((res) => {
         if (cancelled) return;
@@ -1504,6 +1509,8 @@ export default function App() {
             customAvatarUrl: res.data.profile.customAvatarUrl ?? settingsRef.current.customAvatarUrl,
           });
           pushToast('success', `Signed in with Google as ${res.data.profile.nickname}.`);
+        } else if ('linkRequired' in res && res.linkRequired) {
+          setPendingAccountLink(res.challenge);
         } else {
           pushToast(
             'error',
@@ -2461,6 +2468,41 @@ export default function App() {
         onClose={() => setNotificationsOpen(false)}
       />
 
+      {pendingAccountLink && (
+        <AccountLinkModal
+          challenge={pendingAccountLink}
+          onLinked={({ account, data }) => {
+            setPendingAccountLink(null);
+            setProfileData(data);
+            updateSettings({
+              ...settingsRef.current,
+              playerName: data.profile.nickname,
+              selectedAvatarId: data.profile.avatarId,
+              customAvatarUrl: data.profile.customAvatarUrl ?? '',
+            });
+            void refreshNotifications();
+            pushToast(
+              'success',
+              `Linked your existing account! Signed in as ${account.nickname}.`
+            );
+          }}
+          onCancel={() => {
+            const token = pendingAccountLink.linkChallenge;
+            setPendingAccountLink(null);
+            void cancelAccountLink(token);
+          }}
+          onContinueAsGuest={() => {
+            const token = pendingAccountLink.linkChallenge;
+            setPendingAccountLink(null);
+            void cancelAccountLink(token);
+            if (screen === 'profile') {
+              setProfileAuthMode('overview');
+              setScreen('welcome');
+            }
+          }}
+        />
+      )}
+
       {updateEvaluation.shouldShowModal &&
         updateEvaluation.mode !== 'none' &&
         updateEvaluation.installedVersionLabel &&
@@ -2738,6 +2780,7 @@ export default function App() {
               customAvatarUrl: nextData.profile.customAvatarUrl ?? '',
             });
           }}
+          onAccountLinkRequired={(challenge) => setPendingAccountLink(challenge)}
           onBack={() => {
             setProfileAuthMode('overview');
             setScreen(returnScreen === 'leaderboard' || returnScreen === 'results' ? returnScreen : 'welcome');

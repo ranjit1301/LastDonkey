@@ -70,11 +70,49 @@ function createNativeAuthRequestId(): string {
   return id;
 }
 
+export interface PendingAccountLinkChallenge {
+  linkChallenge: string;
+  emailMasked: string;
+  hasPassword: boolean;
+  expiresAt: number;
+  message: string;
+}
+
+function parseAccountLinkChallenge(
+  json: Record<string, unknown>
+): PendingAccountLinkChallenge | null {
+  if (json.code !== 'ACCOUNT_LINK_REQUIRED') return null;
+  const linkChallenge =
+    typeof json.linkChallenge === 'string' ? json.linkChallenge.trim() : '';
+  if (!linkChallenge) return null;
+  const emailMasked =
+    typeof json.emailMasked === 'string' && json.emailMasked.trim()
+      ? json.emailMasked.trim()
+      : 'your existing email';
+  const hasPassword = Boolean(json.hasPassword);
+  const expiresAt =
+    typeof json.expiresAt === 'number' && Number.isFinite(json.expiresAt)
+      ? json.expiresAt
+      : Date.now() + 10 * 60_000;
+  const message =
+    typeof json.error === 'string' && json.error.trim()
+      ? json.error.trim()
+      : 'We found your existing Last Donkey account. Link your Google account to continue playing with your existing profile, statistics and match history.';
+  return { linkChallenge, emailMasked, hasPassword, expiresAt, message };
+}
+
 async function performNativeGoogleSignIn(
   purpose: 'signin' | 'delete_verify',
   existingCreds: StoredProfileCredentials | null
 ): Promise<
   | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
+  | {
+      ok: false;
+      linkRequired: true;
+      challenge: PendingAccountLinkChallenge;
+      code: 'ACCOUNT_LINK_REQUIRED';
+      error: string;
+    }
   | { ok: false; cancelled?: boolean; code?: string; error: string }
 > {
   const bridge = getNativeGoogleAuthBridge();
@@ -203,8 +241,20 @@ async function performNativeGoogleSignIn(
     });
     const verifyJson = (await verifyRes.json()) as
       | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
-      | { ok: false; code?: string; error?: string };
+      | ({ ok: false; code?: string; error?: string } & Record<string, unknown>);
     if (!verifyRes.ok || !verifyJson.ok) {
+      if (purpose === 'signin' && !verifyJson.ok) {
+        const challenge = parseAccountLinkChallenge(verifyJson);
+        if (challenge) {
+          return {
+            ok: false,
+            linkRequired: true,
+            challenge,
+            code: 'ACCOUNT_LINK_REQUIRED',
+            error: challenge.message,
+          };
+        }
+      }
       return {
         ok: false,
         code: !verifyJson.ok ? verifyJson.code : undefined,
@@ -812,8 +862,57 @@ export async function signInPlayerAccount(params: {
   }
 }
 
+async function finalizeAuthenticatedSession(
+  account: AuthenticatedAccountWithAdmin,
+  sessionToken: string,
+  existing: StoredProfileCredentials | null
+): Promise<{ ok: true; account: AuthenticatedAccountWithAdmin; data: ProfileWithAccount }> {
+  writeStoredProfileCredentials({
+    playerId: account.playerId,
+    sessionToken,
+    ...(existing?.playerId === account.playerId && existing.profileSecret
+      ? { profileSecret: existing.profileSecret }
+      : {}),
+    ...(existing?.playerId === account.playerId && existing.recoveryCode
+      ? { recoveryCode: existing.recoveryCode }
+      : {}),
+  });
+
+  const loaded = await fetchMyProfile();
+  if (!loaded.ok) {
+    return {
+      ok: true,
+      account,
+      data: {
+        profile: {
+          playerId: account.playerId,
+          nickname: account.nickname,
+          avatarId: account.avatarId,
+          isGuest: account.isGuest,
+          authProvider: account.authProvider,
+          createdAt: account.createdAt,
+          updatedAt: account.updatedAt,
+        },
+        onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+        practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
+        ongoingGames: [],
+        completedGames: [],
+        account,
+      },
+    };
+  }
+  return { ok: true, account, data: loaded.data };
+}
+
 export async function startGoogleSignInPopup(): Promise<
-  | { ok: true; account: AuthenticatedAccountDetails; data: ProfileWithAccount }
+  | { ok: true; account: AuthenticatedAccountWithAdmin; data: ProfileWithAccount }
+  | {
+      ok: false;
+      linkRequired: true;
+      challenge: PendingAccountLinkChallenge;
+      code: 'ACCOUNT_LINK_REQUIRED';
+      error: string;
+    }
   | { ok: false; cancelled?: boolean; code?: string; error: string }
 > {
   if (typeof window === 'undefined') {
@@ -829,44 +928,10 @@ export async function startGoogleSignInPopup(): Promise<
     if (!nativeRes.ok) {
       return nativeRes;
     }
-
-    writeStoredProfileCredentials({
-      playerId: nativeRes.account.playerId,
-      sessionToken: nativeRes.sessionToken,
-      ...(existing?.playerId === nativeRes.account.playerId && existing.profileSecret
-        ? { profileSecret: existing.profileSecret }
-        : {}),
-      ...(existing?.playerId === nativeRes.account.playerId && existing.recoveryCode
-        ? { recoveryCode: existing.recoveryCode }
-        : {}),
-    });
-
-    const loaded = await fetchMyProfile();
-    if (!loaded.ok) {
-      return {
-        ok: true,
-        account: nativeRes.account,
-        data: {
-          profile: {
-            playerId: nativeRes.account.playerId,
-            nickname: nativeRes.account.nickname,
-            avatarId: nativeRes.account.avatarId,
-            isGuest: nativeRes.account.isGuest,
-            authProvider: nativeRes.account.authProvider,
-            createdAt: nativeRes.account.createdAt,
-            updatedAt: nativeRes.account.updatedAt,
-          },
-          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
-          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
-          ongoingGames: [],
-          completedGames: [],
-          account: nativeRes.account,
-        },
-      };
-    }
-
-    return { ok: true, account: nativeRes.account, data: loaded.data };
+    return finalizeAuthenticatedSession(nativeRes.account, nativeRes.sessionToken, existing);
   }
+
+
 
   let launchUrl: string;
   try {
@@ -930,7 +995,7 @@ export async function startGoogleSignInPopup(): Promise<
       if (event.source && event.source !== popup) return;
       const data = event.data as { type?: unknown; error?: unknown } | null;
       if (!data || typeof data !== 'object') return;
-      if (data.type === 'OAUTH_AUTH_SUCCESS') {
+      if (data.type === 'OAUTH_AUTH_SUCCESS' || data.type === 'OAUTH_AUTH_LINK_REQUIRED') {
         finish({ ok: true });
       } else if (data.type === 'OAUTH_AUTH_ERROR') {
         finish({
@@ -972,9 +1037,21 @@ export async function startGoogleSignInPopup(): Promise<
       cache: 'no-store',
     });
     const json = (await exchangeRes.json()) as
-      | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
-      | { ok: false; code?: string; error?: string };
+      | { ok: true; account: AuthenticatedAccountWithAdmin; sessionToken: string }
+      | ({ ok: false; code?: string; error?: string } & Record<string, unknown>);
     if (!exchangeRes.ok || !json.ok) {
+      if (!json.ok) {
+        const challenge = parseAccountLinkChallenge(json);
+        if (challenge) {
+          return {
+            ok: false,
+            linkRequired: true,
+            challenge,
+            code: 'ACCOUNT_LINK_REQUIRED',
+            error: challenge.message,
+          };
+        }
+      }
       return {
         ok: false,
         code: !json.ok ? json.code : undefined,
@@ -982,54 +1059,26 @@ export async function startGoogleSignInPopup(): Promise<
       };
     }
 
-    writeStoredProfileCredentials({
-      playerId: json.account.playerId,
-      sessionToken: json.sessionToken,
-      ...(existing?.playerId === json.account.playerId && existing.profileSecret
-        ? { profileSecret: existing.profileSecret }
-        : {}),
-      ...(existing?.playerId === json.account.playerId && existing.recoveryCode
-        ? { recoveryCode: existing.recoveryCode }
-        : {}),
-    });
-
-    const loaded = await fetchMyProfile();
-    if (!loaded.ok) {
-      return {
-        ok: true,
-        account: json.account,
-        data: {
-          profile: {
-            playerId: json.account.playerId,
-            nickname: json.account.nickname,
-            avatarId: json.account.avatarId,
-            isGuest: json.account.isGuest,
-            authProvider: json.account.authProvider,
-            createdAt: json.account.createdAt,
-            updatedAt: json.account.updatedAt,
-          },
-          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
-          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
-          ongoingGames: [],
-          completedGames: [],
-          account: json.account,
-        },
-      };
-    }
-
-    return { ok: true, account: json.account, data: loaded.data };
+    return finalizeAuthenticatedSession(json.account, json.sessionToken, existing);
   } catch {
     return { ok: false, error: 'Unable to complete Google Sign-In with server.' };
   }
 }
 
 /**
- * Completes a same-tab Google OAuth redirect return (`/?google_auth=complete`)
- * by exchanging the short-lived HttpOnly exchange cookie for an authenticated session.
+ * Completes a same-tab Google OAuth redirect return (`/?google_auth=complete` or `link_required`)
+ * by exchanging the short-lived HttpOnly cookie for either a session or a legacy account link challenge.
  */
 export async function completeGoogleRedirectSignIn(): Promise<
-  | { ok: true; account: AuthenticatedAccountDetails; data: ProfileWithAccount }
-  | { ok: false; error: string }
+  | { ok: true; account: AuthenticatedAccountWithAdmin; data: ProfileWithAccount }
+  | {
+      ok: false;
+      linkRequired: true;
+      challenge: PendingAccountLinkChallenge;
+      code: 'ACCOUNT_LINK_REQUIRED';
+      error: string;
+    }
+  | { ok: false; code?: string; error: string }
 > {
   if (typeof window === 'undefined') {
     return { ok: false, error: 'Browser environment required.' };
@@ -1042,52 +1091,136 @@ export async function completeGoogleRedirectSignIn(): Promise<
       cache: 'no-store',
     });
     const json = (await exchangeRes.json()) as
-      | { ok: true; account: AuthenticatedAccountDetails; sessionToken: string }
-      | { ok: false; code?: string; error?: string };
+      | { ok: true; account: AuthenticatedAccountWithAdmin; sessionToken: string }
+      | ({ ok: false; code?: string; error?: string } & Record<string, unknown>);
     if (!exchangeRes.ok || !json.ok) {
+      if (!json.ok) {
+        const challenge = parseAccountLinkChallenge(json);
+        if (challenge) {
+          return {
+            ok: false,
+            linkRequired: true,
+            challenge,
+            code: 'ACCOUNT_LINK_REQUIRED',
+            error: challenge.message,
+          };
+        }
+      }
       return {
         ok: false,
+        code: !json.ok ? json.code : undefined,
         error: (!json.ok && json.error) || 'Google sign-in session expired. Please try again.',
       };
     }
 
-    writeStoredProfileCredentials({
-      playerId: json.account.playerId,
-      sessionToken: json.sessionToken,
-      ...(existing?.playerId === json.account.playerId && existing.profileSecret
-        ? { profileSecret: existing.profileSecret }
-        : {}),
-      ...(existing?.playerId === json.account.playerId && existing.recoveryCode
-        ? { recoveryCode: existing.recoveryCode }
-        : {}),
-    });
-
-    const loaded = await fetchMyProfile();
-    if (!loaded.ok) {
-      return {
-        ok: true,
-        account: json.account,
-        data: {
-          profile: {
-            playerId: json.account.playerId,
-            nickname: json.account.nickname,
-            avatarId: json.account.avatarId,
-            isGuest: json.account.isGuest,
-            authProvider: json.account.authProvider,
-            createdAt: json.account.createdAt,
-            updatedAt: json.account.updatedAt,
-          },
-          onlineStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
-          practiceStats: { gamesPlayed: 0, wins: 0, losses: 0, winPercentage: 0 },
-          ongoingGames: [],
-          completedGames: [],
-          account: json.account,
-        },
-      };
-    }
-    return { ok: true, account: json.account, data: loaded.data };
+    return finalizeAuthenticatedSession(json.account, json.sessionToken, existing);
   } catch {
     return { ok: false, error: 'Unable to complete Google Sign-In with server.' };
+  }
+}
+
+export async function submitAccountLinkPassword(
+  linkToken: string,
+  password: string
+): Promise<
+  | { ok: true; account: AuthenticatedAccountWithAdmin; data: ProfileWithAccount }
+  | { ok: false; code?: string; error: string }
+> {
+  const existing = readStoredProfileCredentials();
+  try {
+    const res = await fetch('/api/auth/google/link/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      cache: 'no-store',
+      body: JSON.stringify({ linkToken, password }),
+    });
+    const json = (await res.json()) as
+      | { ok: true; account: AuthenticatedAccountWithAdmin; sessionToken: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Could not verify your account password.',
+      };
+    }
+    return finalizeAuthenticatedSession(json.account, json.sessionToken, existing);
+  } catch {
+    return { ok: false, error: 'Unable to reach server to link your account.' };
+  }
+}
+
+export async function requestAccountLinkRecovery(
+  linkToken: string
+): Promise<{ ok: true; message: string } | { ok: false; code?: string; error: string }> {
+  try {
+    const res = await fetch('/api/auth/google/link/recovery/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      cache: 'no-store',
+      body: JSON.stringify({ linkToken }),
+    });
+    const json = (await res.json()) as
+      | { ok: true; message: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Could not send recovery code.',
+      };
+    }
+    return { ok: true, message: json.message };
+  } catch {
+    return { ok: false, error: 'Unable to reach server to send a recovery code.' };
+  }
+}
+
+export async function submitAccountLinkRecoveryCode(
+  linkToken: string,
+  code: string
+): Promise<
+  | { ok: true; account: AuthenticatedAccountWithAdmin; data: ProfileWithAccount }
+  | { ok: false; code?: string; error: string }
+> {
+  const existing = readStoredProfileCredentials();
+  try {
+    const res = await fetch('/api/auth/google/link/recovery/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      cache: 'no-store',
+      body: JSON.stringify({ linkToken, code }),
+    });
+    const json = (await res.json()) as
+      | { ok: true; account: AuthenticatedAccountWithAdmin; sessionToken: string }
+      | { ok: false; code?: string; error?: string };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        code: !json.ok ? json.code : undefined,
+        error: (!json.ok && json.error) || 'Could not verify the recovery code.',
+      };
+    }
+    return finalizeAuthenticatedSession(json.account, json.sessionToken, existing);
+  } catch {
+    return { ok: false, error: 'Unable to reach server to verify your recovery code.' };
+  }
+}
+
+export async function cancelAccountLink(linkToken?: string): Promise<void> {
+  try {
+    await fetch('/api/auth/google/link/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      cache: 'no-store',
+      body: JSON.stringify(linkToken ? { linkToken } : {}),
+    });
+  } catch {
+    // Best-effort cancellation; server challenges also auto-expire in 10 minutes
   }
 }
 

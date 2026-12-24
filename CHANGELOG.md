@@ -3,10 +3,12 @@
 All notable releases for **Last Donkey — Rang Vapas** (`com.lastdonkey.game`).
 
 ## v1.9 (`versionCode 10`) — 2026-12-23
-- **Google Sign-In reliability**
+- **Google Sign-In reliability & legacy account linking migration**
   - Excluded `/auth/` routes from service worker navigation fallback and added `NetworkOnly` runtime caching for `/auth/` and `/api/avatars/` in `vite.config.ts`.
   - Switched Android Credential Manager explicit sign-in button in `MainActivity.java` from `GetGoogleIdOption` to `GetSignInWithGoogleOption`.
   - Added sanitized diagnostic error codes (`CONFIGURATION_ERROR`, `NETWORK_ERROR`, `CREDENTIAL_PROVIDER_UNAVAILABLE`, `UNAVAILABLE`, `INTERRUPTED`, `NO_GOOGLE_ACCOUNT`, `CANCELLED`) without logging tokens, nonces, or emails.
+  - Added one-time **Link Existing Account** migration (`account_link_challenges` table, `AccountLinkModal.tsx`, `/api/auth/google/link/{password,recovery/request,recovery/confirm,cancel}`): verified Google accounts matching eligible legacy email-based accounts (`null`, `email`, `email_phone`; never `play_reviewer` or already-linked Google subjects) prove ownership via password or a bound 6-digit email recovery code before atomically linking to the original permanent Player ID. Normal email registration/login remain disabled (`ENABLE_EMAIL_AUTH=false`).
+  - Added duplicate-participation guard in `roomManager.joinRoom()` so the same permanent `profilePlayerId` cannot occupy two seats in the same multiplayer match from multiple devices or tabs.
 - **Background music**
   - Replaced the procedural loop in `src/lib/backgroundMusic.ts` with the owner-approved **Soft Jazz Lounge** MP3 (`/assets/aistudio/01-Soft-Jazz-Lounge_eb0bc49e.mp3`, 20.04s stereo, 441 KB) using an isolated Web Audio `AudioContext` with sample-accurate equal-power crossfade looping (1.5s fade + tiny edge-silence trim + resume offset) across all four game modes, three themes, and 2–12 players.
   - Enabled by default at low volume (`musicEnabled: true`, `musicVolume: 0.25`) after user interaction, persisted in `localStorage`.

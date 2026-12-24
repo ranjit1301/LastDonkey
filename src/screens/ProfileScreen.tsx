@@ -49,6 +49,7 @@ import {
   recoverProfileByCode,
   rotateMyRecoveryCode,
   updateMyProfile,
+  type PendingAccountLinkChallenge,
   type ProfileWithAccount,
 } from '../lib/profileClient';
 import { copyTextWithFallback } from '../lib/roomInvite';
@@ -64,6 +65,7 @@ interface ProfileScreenProps {
   initialAuthMode?: AccountPanelMode;
   defaultExpandedSection?: ProfileAccordionSectionId | null;
   onProfileSynced: (data: ProfileWithAccount, recoveryCode?: string) => void;
+  onAccountLinkRequired?: (challenge: PendingAccountLinkChallenge) => void;
   onBack: () => void;
 }
 
@@ -321,6 +323,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   initialAuthMode = 'overview',
   defaultExpandedSection = DEFAULT_EXPANDED_PROFILE_SECTION,
   onProfileSynced,
+  onAccountLinkRequired,
   onBack,
 }) => {
   const [data, setData] = useState<ProfileWithAccount | null>(initialData);
@@ -667,6 +670,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             syncNicknameFromServer(updated.profile.nickname, true);
             onProfileSynced(updated, recoveryCode || undefined);
           }}
+          onAccountLinkRequired={onAccountLinkRequired}
           onSignedOutOrDeleted={async () => {
             const loaded = await fetchMyProfile();
             if (loaded.ok) {

@@ -5923,6 +5923,50 @@ describe('Phase 3 — 12-Player Double-Deck Room Sync & Voice Signaling Isolatio
   });
 });
 
+describe('Multi-Device Duplicate Participation Prevention', () => {
+  it('prevents the same profilePlayerId from joining the same multiplayer room from a second device or tab', () => {
+    const { manager } = createTestManager();
+    try {
+      const host = manager.createRoom({
+        playerName: 'AccountOne',
+        capacity: 4,
+        visibility: 'private',
+        turnTimerSeconds: 30,
+        avatarId: 'babloo-uncle',
+        profilePlayerId: 'plr_same_account_123',
+        isVerifiedRegistered: true,
+      });
+      assert.equal(host.ok, true);
+      if (!host.ok) return;
+
+      const duplicateJoin = manager.joinRoom({
+        roomCode: host.room.roomCode,
+        playerName: 'AccountOne-SecondDevice',
+        avatarId: 'wifi-baba',
+        profilePlayerId: 'plr_same_account_123',
+        isVerifiedRegistered: true,
+      });
+      assert.equal(duplicateJoin.ok, false);
+      if (!duplicateJoin.ok) {
+        assert.match(duplicateJoin.error, /already in this room/i);
+      }
+      assert.equal(host.room.seats.length, 1);
+
+      const distinctJoin = manager.joinRoom({
+        roomCode: host.room.roomCode,
+        playerName: 'AccountTwo',
+        avatarId: 'wifi-baba',
+        profilePlayerId: 'plr_other_account_456',
+        isVerifiedRegistered: true,
+      });
+      assert.equal(distinctJoin.ok, true);
+      assert.equal(host.room.seats.length, 2);
+    } finally {
+      manager.disposeAll();
+    }
+  });
+});
+
 
 
 

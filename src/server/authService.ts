@@ -81,6 +81,32 @@ export interface SimpleAuthSuccess {
 
 export const PLAY_REVIEWER_AUTH_PROVIDER = 'play_reviewer' as const;
 export const MIN_REVIEWER_PASSWORD_LENGTH = 12;
+export const LEGACY_LINK_CHALLENGE_TTL_MS = 10 * 60_000;
+export const MAX_LINK_CHALLENGE_ATTEMPTS = 5;
+export const ACCOUNT_LINK_REQUIRED_MESSAGE =
+  'We found your existing Last Donkey account. Link your Google account to continue playing with your existing profile, statistics and match history.';
+
+export interface IssuedAccountLinkChallenge {
+  linkToken: string;
+  emailMasked: string;
+  hasPassword: boolean;
+  expiresAt: number;
+  message: string;
+}
+
+export interface AccountLinkChallengePreview {
+  emailMasked: string;
+  hasPassword: boolean;
+  expiresAt: number;
+  message: string;
+}
+
+const DUMMY_SCRYPT_HASH =
+  'scrypt:00000000000000000000000000000000:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000';
+
+function isEligibleLegacyProvider(provider: string | null): boolean {
+  return provider === null || provider === 'email' || provider === 'email_phone';
+}
 
 export interface PlayReviewerProvisionInput {
   email: string;
@@ -1952,5 +1978,516 @@ export class AuthService {
       passwordRotated: res.passwordRotated,
       account: res.account,
     };
+  }
+
+  // =========================================================================
+  // ONE-TIME SECURE LEGACY EMAIL ACCOUNT → GOOGLE SIGN-IN MIGRATION
+  // =========================================================================
+
+  /**
+   * Issues a short-lived (10m), single-use account linking challenge when a verified
+   * Google identity matches an existing unlinked legacy email-based account.
+   * Only eligible legacy accounts (email / email_phone / pending email) may be linked;
+   * dedicated `play_reviewer` and already-linked Google accounts are never eligible.
+   * Only the SHA-256 hash of the opaque challenge token is stored in the database.
+   */
+  async issueAccountLinkChallenge(input: {
+    googleSubject: string;
+    email: string;
+    displayName?: string | null;
+  }): Promise<IssuedAccountLinkChallenge | null> {
+    const subject = String(input.googleSubject ?? '').trim();
+    const emailNormalized = normalizeEmail(input.email);
+    if (!subject || !emailNormalized) return null;
+
+    const existingRes = await this.db.execute(
+      `SELECT id, auth_provider, auth_subject, email_masked, password_hash
+       FROM players
+       WHERE email_normalized = ? AND deleted_at IS NULL
+       ORDER BY email_verified_at DESC, updated_at DESC
+       LIMIT 1`,
+      [emailNormalized]
+    );
+    if (existingRes.rows.length === 0) return null;
+
+    const row = existingRes.rows[0] as Record<string, unknown>;
+    const provider = row.auth_provider ? String(row.auth_provider) : null;
+    const existingSubject = row.auth_subject ? String(row.auth_subject) : null;
+    if (!isEligibleLegacyProvider(provider) || existingSubject) {
+      return null;
+    }
+
+    const subjectInUse = await this.db.execute(
+      `SELECT id FROM players
+       WHERE auth_provider = 'google' AND auth_subject = ? AND deleted_at IS NULL
+       LIMIT 1`,
+      [subject]
+    );
+    if (subjectInUse.rows.length > 0) {
+      return null;
+    }
+
+    const now = Date.now();
+    const expiresAt = now + LEGACY_LINK_CHALLENGE_TTL_MS;
+    const linkToken = `alc_${crypto.randomBytes(32).toString('base64url')}`;
+    const tokenHash = sha256Hex(linkToken);
+    const emailMasked = row.email_masked ? String(row.email_masked) : maskEmail(emailNormalized);
+    const displayName = sanitizeNickname(input.displayName ?? '', emailNormalized.split('@')[0] || 'Player');
+
+    await this.db.execute(
+      `INSERT INTO account_link_challenges (
+         token_hash, target_player_id, google_subject, email_normalized,
+         email_masked, display_name, expires_at, attempts, max_attempts,
+         consumed_at, cancelled_at, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, ?)`,
+      [
+        tokenHash,
+        String(row.id),
+        subject,
+        emailNormalized,
+        emailMasked,
+        displayName,
+        expiresAt,
+        MAX_LINK_CHALLENGE_ATTEMPTS,
+        now,
+      ]
+    );
+
+    return {
+      linkToken,
+      emailMasked,
+      hasPassword: Boolean(row.password_hash),
+      expiresAt,
+      message: ACCOUNT_LINK_REQUIRED_MESSAGE,
+    };
+  }
+
+  /**
+   * Loads safe display metadata for an active link challenge without consuming it
+   * or exposing any internal identifiers, raw email addresses, or tokens.
+   */
+  async getAccountLinkChallengePreview(
+    rawLinkToken: unknown
+  ): Promise<AccountLinkChallengePreview | null> {
+    const token = typeof rawLinkToken === 'string' ? rawLinkToken.trim() : '';
+    if (!token.startsWith('alc_') || token.length < 24 || token.length > 128) {
+      return null;
+    }
+    const tokenHash = sha256Hex(token);
+    const res = await this.db.execute(
+      `SELECT c.email_masked, c.expires_at, c.attempts, c.max_attempts,
+              c.consumed_at, c.cancelled_at, p.password_hash, p.auth_provider, p.auth_subject
+       FROM account_link_challenges c
+       JOIN players p ON p.id = c.target_player_id
+       WHERE c.token_hash = ? AND p.deleted_at IS NULL
+       LIMIT 1`,
+      [tokenHash]
+    );
+    if (res.rows.length === 0) return null;
+    const row = res.rows[0] as Record<string, unknown>;
+    const now = Date.now();
+    const provider = row.auth_provider ? String(row.auth_provider) : null;
+    if (
+      row.consumed_at != null ||
+      row.cancelled_at != null ||
+      Number(row.expires_at) <= now ||
+      Number(row.attempts ?? 0) >= Number(row.max_attempts ?? MAX_LINK_CHALLENGE_ATTEMPTS) ||
+      !isEligibleLegacyProvider(provider) ||
+      row.auth_subject != null
+    ) {
+      return null;
+    }
+    return {
+      emailMasked: String(row.email_masked),
+      hasPassword: Boolean(row.password_hash),
+      expiresAt: Number(row.expires_at),
+      message: ACCOUNT_LINK_REQUIRED_MESSAGE,
+    };
+  }
+
+  private async loadActiveLinkChallenge(rawLinkToken: unknown): Promise<
+    | {
+        ok: true;
+        tokenHash: string;
+        targetPlayerId: string;
+        googleSubject: string;
+        emailNormalized: string;
+        emailMasked: string;
+        displayName: string;
+        expiresAt: number;
+        attempts: number;
+        maxAttempts: number;
+      }
+    | AuthServiceError
+  > {
+    const token = typeof rawLinkToken === 'string' ? rawLinkToken.trim() : '';
+    if (!token.startsWith('alc_') || token.length < 24 || token.length > 128) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_LINK_CHALLENGE',
+        message: 'This account linking session is invalid. Please start Google Sign-In again.',
+      };
+    }
+
+    const tokenHash = sha256Hex(token);
+    const res = await this.db.execute(
+      `SELECT * FROM account_link_challenges WHERE token_hash = ? LIMIT 1`,
+      [tokenHash]
+    );
+    if (res.rows.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_LINK_CHALLENGE',
+        message: 'This account linking session is invalid. Please start Google Sign-In again.',
+      };
+    }
+
+    const row = res.rows[0] as Record<string, unknown>;
+    if (row.consumed_at != null) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'LINK_CHALLENGE_ALREADY_USED',
+        message: 'This account linking request has already been used. Please sign in with Google.',
+      };
+    }
+    if (row.cancelled_at != null) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'LINK_CHALLENGE_CANCELLED',
+        message: 'This account linking request was cancelled. Please start Google Sign-In again.',
+      };
+    }
+    const expiresAt = Number(row.expires_at ?? 0);
+    if (Date.now() > expiresAt) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'LINK_CHALLENGE_EXPIRED',
+        message: 'This account linking session has expired. Please start Google Sign-In again.',
+      };
+    }
+    const attempts = Number(row.attempts ?? 0);
+    const maxAttempts = Number(row.max_attempts ?? MAX_LINK_CHALLENGE_ATTEMPTS);
+    if (attempts >= maxAttempts) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'TOO_MANY_ATTEMPTS',
+        message: 'Too many failed verification attempts. Please start Google Sign-In again.',
+      };
+    }
+
+    return {
+      ok: true,
+      tokenHash,
+      targetPlayerId: String(row.target_player_id),
+      googleSubject: String(row.google_subject),
+      emailNormalized: String(row.email_normalized),
+      emailMasked: String(row.email_masked),
+      displayName: row.display_name ? String(row.display_name) : 'Player',
+      expiresAt,
+      attempts,
+      maxAttempts,
+    };
+  }
+
+  private async finalizeLegacyAccountLink(params: {
+    tokenHash: string;
+    targetPlayerId: string;
+    googleSubject: string;
+    emailNormalized: string;
+    userAgent?: string | null;
+  }): Promise<AuthSuccessWithSession | AuthServiceError> {
+    const now = Date.now();
+
+    // 1. Atomic single-use claim on the challenge row (prevents replay and concurrent races)
+    const claimRes = await this.db.execute(
+      `UPDATE account_link_challenges
+       SET consumed_at = ?
+       WHERE token_hash = ?
+         AND consumed_at IS NULL
+         AND cancelled_at IS NULL
+         AND expires_at > ?
+         AND attempts < max_attempts`,
+      [now, params.tokenHash, now]
+    );
+    if (claimRes.rowsAffected !== 1) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'LINK_CHALLENGE_ALREADY_USED',
+        message: 'This account linking session has expired or was already used. Please try again.',
+      };
+    }
+
+    // 2. Ensure this Google identity isn't already bound to a different player account
+    const subjectConflict = await this.db.execute(
+      `SELECT id FROM players
+       WHERE auth_provider = 'google' AND auth_subject = ? AND deleted_at IS NULL
+       LIMIT 1`,
+      [params.googleSubject]
+    );
+    if (subjectConflict.rows.length > 0) {
+      const existingId = String((subjectConflict.rows[0] as Record<string, unknown>).id);
+      if (existingId !== params.targetPlayerId) {
+        return {
+          ok: false,
+          status: 409,
+          code: 'GOOGLE_ACCOUNT_ALREADY_LINKED',
+          message: 'This Google account is already linked to another Last Donkey profile.',
+        };
+      }
+    }
+
+    // 3. Atomic conditional update on the ORIGINAL permanent Player ID.
+    //    Preserves nickname, avatar, custom avatar, password hash, match history, stats,
+    //    rankings, progression, notifications, and admin permissions intact.
+    let linkRes;
+    try {
+      linkRes = await this.db.execute(
+        `UPDATE players
+         SET is_guest = 0,
+             account_status = 'verified',
+             auth_provider = 'google',
+             auth_subject = ?,
+             email_verified_at = COALESCE(email_verified_at, ?),
+             linked_at = COALESCE(linked_at, ?),
+             age_confirmed_18_at = COALESCE(age_confirmed_18_at, ?),
+             terms_accepted_at = COALESCE(terms_accepted_at, ?),
+             privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
+             updated_at = ?
+         WHERE id = ?
+           AND deleted_at IS NULL
+           AND email_normalized = ?
+           AND (auth_provider IS NULL OR auth_provider IN ('email', 'email_phone'))
+           AND auth_subject IS NULL`,
+        [
+          params.googleSubject,
+          now,
+          now,
+          now,
+          now,
+          now,
+          now,
+          params.targetPlayerId,
+          params.emailNormalized,
+        ]
+      );
+    } catch {
+      return {
+        ok: false,
+        status: 409,
+        code: 'ACCOUNT_ALREADY_LINKED',
+        message: 'This account could not be linked because it was already linked elsewhere.',
+      };
+    }
+
+    if (linkRes.rowsAffected !== 1) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'ACCOUNT_ALREADY_LINKED',
+        message: 'This account has already been linked or updated. Please sign in with Google.',
+      };
+    }
+
+    // 4. Cancel any other stale pending link challenges for this same player
+    await this.db.execute(
+      `UPDATE account_link_challenges
+       SET cancelled_at = ?
+       WHERE target_player_id = ?
+         AND token_hash <> ?
+         AND consumed_at IS NULL
+         AND cancelled_at IS NULL`,
+      [now, params.targetPlayerId, params.tokenHash]
+    );
+
+    const sessionToken = await this.createSession(params.targetPlayerId, params.userAgent);
+    const account = await this.getAccountDetails(params.targetPlayerId);
+    if (!account) {
+      return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' };
+    }
+    return { ok: true, account, sessionToken };
+  }
+
+  /**
+   * Verifies ownership of the legacy email-based account via its existing scrypt
+   * password and atomically links the verified Google identity to the original Player ID.
+   * Available strictly for authorized migration of a verified Google challenge even
+   * while normal email login/registration remains disabled.
+   */
+  async completeAccountLinkWithPassword(input: {
+    linkToken: string;
+    password: string;
+    userAgent?: string | null;
+  }): Promise<AuthSuccessWithSession | AuthServiceError> {
+    const active = await this.loadActiveLinkChallenge(input.linkToken);
+    if (!active.ok) return active;
+
+    const rawPassword = typeof input.password === 'string' ? input.password : '';
+    if (rawPassword.length < 1 || rawPassword.length > 128) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_PASSWORD',
+        message: 'Enter your existing account password to link your Google account.',
+      };
+    }
+
+    const playerRes = await this.db.execute(
+      `SELECT id, password_hash, auth_provider, auth_subject, email_normalized
+       FROM players
+       WHERE id = ? AND deleted_at IS NULL
+       LIMIT 1`,
+      [active.targetPlayerId]
+    );
+    if (playerRes.rows.length === 0) {
+      return { ok: false, status: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' };
+    }
+
+    const row = playerRes.rows[0] as Record<string, unknown>;
+    const provider = row.auth_provider ? String(row.auth_provider) : null;
+    if (!isEligibleLegacyProvider(provider) || row.auth_subject != null) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'ACCOUNT_ALREADY_LINKED',
+        message: 'This account has already been linked. Please sign in with Google.',
+      };
+    }
+    if (String(row.email_normalized ?? '') !== active.emailNormalized) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'EMAIL_MISMATCH',
+        message: 'Account details changed. Please start Google Sign-In again.',
+      };
+    }
+
+    const storedHash = row.password_hash ? String(row.password_hash) : null;
+    const passwordOk = storedHash
+      ? verifyPassword(rawPassword, storedHash)
+      : verifyPassword(rawPassword, DUMMY_SCRYPT_HASH) && false;
+
+    if (!passwordOk) {
+      await this.db.execute(
+        `UPDATE account_link_challenges
+         SET attempts = attempts + 1
+         WHERE token_hash = ? AND consumed_at IS NULL AND cancelled_at IS NULL`,
+        [active.tokenHash]
+      );
+      const remaining = Math.max(0, active.maxAttempts - (active.attempts + 1));
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+        message:
+          remaining > 0
+            ? `Incorrect password. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining, or use Forgot Password.`
+            : 'Incorrect password. Too many failed attempts — please start Google Sign-In again.',
+      };
+    }
+
+    return this.finalizeLegacyAccountLink({
+      tokenHash: active.tokenHash,
+      targetPlayerId: active.targetPlayerId,
+      googleSubject: active.googleSubject,
+      emailNormalized: active.emailNormalized,
+      userAgent: input.userAgent,
+    });
+  }
+
+  /**
+   * Sends a short-lived 6-digit recovery code to the verified email strictly bound
+   * to the active account linking challenge (never accepts an arbitrary email).
+   */
+  async requestAccountLinkRecoveryCode(
+    rawLinkToken: string
+  ): Promise<SimpleAuthSuccess | AuthServiceError> {
+    const active = await this.loadActiveLinkChallenge(rawLinkToken);
+    if (!active.ok) return active;
+
+    const sendRes = await this.sendVerificationCodeInternal({
+      playerId: active.targetPlayerId,
+      purpose: 'account_recovery',
+      channel: 'email',
+      targetValue: active.emailNormalized,
+      displayName: active.displayName,
+    });
+    if (!sendRes.ok) return sendRes;
+
+    return {
+      ok: true,
+      message: `A 6-digit recovery code has been sent to ${active.emailMasked}.`,
+    };
+  }
+
+  /**
+   * Verifies the 6-digit recovery code bound to the active account linking challenge
+   * and atomically links the verified Google identity to the original permanent Player ID.
+   */
+  async completeAccountLinkWithRecoveryCode(input: {
+    linkToken: string;
+    code: string;
+    userAgent?: string | null;
+  }): Promise<AuthSuccessWithSession | AuthServiceError> {
+    const active = await this.loadActiveLinkChallenge(input.linkToken);
+    if (!active.ok) return active;
+
+    const check = await this.consumeVerificationChallenge({
+      playerId: active.targetPlayerId,
+      targetValue: active.emailNormalized,
+      purpose: 'account_recovery',
+      channel: 'email',
+      code: input.code,
+    });
+    if (!check.ok) {
+      if (check.code === 'INCORRECT_CODE') {
+        await this.db.execute(
+          `UPDATE account_link_challenges
+           SET attempts = attempts + 1
+           WHERE token_hash = ? AND consumed_at IS NULL AND cancelled_at IS NULL`,
+          [active.tokenHash]
+        );
+      }
+      return check;
+    }
+
+    if (check.playerId && check.playerId !== active.targetPlayerId) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'CHALLENGE_MISMATCH',
+        message: 'Verification code does not match this account linking session.',
+      };
+    }
+
+    return this.finalizeLegacyAccountLink({
+      tokenHash: active.tokenHash,
+      targetPlayerId: active.targetPlayerId,
+      googleSubject: active.googleSubject,
+      emailNormalized: active.emailNormalized,
+      userAgent: input.userAgent,
+    });
+  }
+
+  /**
+   * Cancels a pending account linking challenge without modifying any player account.
+   */
+  async cancelAccountLinkChallenge(rawLinkToken: unknown): Promise<{ ok: true }> {
+    const token = typeof rawLinkToken === 'string' ? rawLinkToken.trim() : '';
+    if (token.startsWith('alc_') && token.length >= 24 && token.length <= 128) {
+      await this.db.execute(
+        `UPDATE account_link_challenges
+         SET cancelled_at = ?
+         WHERE token_hash = ? AND consumed_at IS NULL AND cancelled_at IS NULL`,
+        [Date.now(), sha256Hex(token)]
+      );
+    }
+    return { ok: true };
   }
 }
