@@ -245,12 +245,24 @@ async function startServer() {
       },
     });
   };
-  app.get('/healthz', (req, res) => {
+  const setHealthzCorsHeaders = (res: express.Response) => {
     // Public liveness check: allow cross-origin reads from the packaged Android shell recovery screen
     // with no credentials so it can detect 429/502/503/504 and honor Retry-After headers.
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
     res.setHeader('Cache-Control', 'no-store');
+  };
+  app.options('/healthz', (_req, res) => {
+    setHealthzCorsHeaders(res);
+    res.status(204).end();
+  });
+  app.head('/healthz', (_req, res) => {
+    setHealthzCorsHeaders(res);
+    res.status(isShuttingDown ? 503 : 200).end();
+  });
+  app.get('/healthz', (req, res) => {
+    setHealthzCorsHeaders(res);
     void handleHealth(req, res);
   });
   app.get('/api/health', (req, res) => {

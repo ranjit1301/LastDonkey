@@ -28,6 +28,9 @@ All notable releases for **Last Donkey — Rang Vapas** (`com.lastdonkey.game`).
   - Added RBAC-protected, `no-store` detail endpoints (`GET /api/admin/matches`, `GET /api/admin/push-devices`, `GET /api/admin/notifications`, and extended `GET /api/admin/players`) matching overview counts exactly while masking player emails and replacing raw FCM tokens with non-reversible SHA-256 `dev_<8hex>` fingerprints.
   - Added inline targeted player notifications directly from player and push-device detail rows.
   - Added additive nullable push-dispatch tracking columns on `notifications` to record actual FCM HTTP v1 server acceptance for future sends while honestly displaying pre-tracking rows as **Untracked (legacy)** and noting that confirmed per-device delivery receipts are not available via the FCM HTTP v1 server API.
+- **Android startup & recovery reliability**
+  - Fixed broken recovery logo and query-parameterized `/offline.html?...` loading caused by Capacitor 8 `WebViewLocalServer.isErrorUrl()` exact-string matching via allowlisted `shouldInterceptRequest()` serving in `MainActivity.java` and an inline `152×152` WebP logo embedded directly in `android-shell/offline.html` (synced via `npx cap sync android`).
+  - Replaced the 5-attempt startup recovery cap with controlled 3-minute (12-attempt) exponential backoff with ±10% jitter, single-flight mutex, JSON `{"ok":true}` health validation against captive portals, `lastdonkey:app-resume` / `visibilitychange` / `online` lifecycle recovery, safe `LastDonkeyStartup` diagnostic logging, `OPTIONS`/`HEAD /healthz` support in `server.ts`, and a hardened `.github/workflows/server-health-check.yml` keep-alive check. **Requires a new signed Android AAB build.**
 - **Privacy & compliance**
   - Updated `PrivacyPolicyScreen.tsx` and `PLAY_STORE_DRAFT.md` Data Safety disclosures for optional uploaded profile photos, metadata stripping, reporting, and moderation.
 

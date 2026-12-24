@@ -789,13 +789,21 @@ describe('Final UI Fixes & Regression Checks (Items 1–7)', () => {
     assert.ok(workflowSrc.includes("if [[ \"$status_code\" =~ ^2[0-9][0-9]$ ]]"));
     assert.ok(workflowSrc.includes('exit 1'));
 
-    // C. Android recovery shell uses /healthz CORS, bounded auto-retries, cold-start copy, and manual Retry
+    // C. Android recovery shell uses /healthz CORS, 3-minute bounded auto-retries, inline local logo, JSON validation, resume handlers, and safe diagnostics
     const serverSrc = fs.readFileSync(path.join(ROOT_DIR, 'server.ts'), 'utf8');
     const offlineHtml = fs.readFileSync(path.join(ROOT_DIR, 'android-shell/offline.html'), 'utf8');
     assert.ok(serverSrc.includes("res.setHeader('Access-Control-Expose-Headers', 'Retry-After');"));
+    assert.ok(serverSrc.includes("res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');"));
+    assert.ok(serverSrc.includes("app.options('/healthz'"));
+    assert.ok(serverSrc.includes("app.head('/healthz'"));
     assert.ok(offlineHtml.includes('Connecting to server…'));
     assert.ok(offlineHtml.includes('Server is starting. Please wait…'));
-    assert.ok(offlineHtml.includes('MAX_AUTO_ATTEMPTS = 5'));
+    assert.ok(offlineHtml.includes('MAX_AUTO_ATTEMPTS = 12'));
+    assert.ok(offlineHtml.includes('MAX_RECOVERY_WINDOW_MS = 180000'));
+    assert.ok(offlineHtml.includes('data:image/webp;base64,'));
+    assert.ok(offlineHtml.includes('isHealthyJsonResponse'));
+    assert.ok(offlineHtml.includes('lastdonkey:app-resume'));
+    assert.ok(offlineHtml.includes('visibilitychange'));
     assert.ok(offlineHtml.includes('navigator.onLine === false'));
     assert.ok(offlineHtml.includes('https://lastdonkey.onrender.com/healthz') || offlineHtml.includes("ALLOWED_ORIGIN + '/healthz'"));
 

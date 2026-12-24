@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
@@ -22,6 +23,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -70,6 +72,9 @@ import com.google.firebase.perf.FirebasePerformance;
 import com.google.firebase.perf.metrics.Trace;
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig;
 import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -98,6 +103,9 @@ public class MainActivity extends BridgeActivity {
     private static final String NATIVE_TELEMETRY_JS_BRIDGE_NAME = "LastDonkeyNativeTelemetry";
     private static final String SAFE_REQUEST_ID_REGEX = "^[A-Za-z0-9_-]{4,64}$";
     private static final String GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com";
+    private static final String STARTUP_LOG_TAG = "LastDonkeyStartup";
+    private static final String LOCAL_SHELL_HOST = "localhost";
+    private static final String LOCAL_RECOVERY_PATH = "/offline.html";
 
     private static volatile boolean activityInForeground = false;
     private static WeakReference<MainActivity> activeInstanceRef = new WeakReference<>(null);
@@ -339,16 +347,34 @@ public class MainActivity extends BridgeActivity {
         webView.setWebViewClient(
             new BridgeWebViewClient(this.bridge) {
                 @Override
+                public WebResourceResponse shouldInterceptRequest(
+                    WebView view,
+                    WebResourceRequest request
+                ) {
+                    final WebResourceResponse localShellResponse = serveLocalShellAssetIfAllowed(request);
+                    if (localShellResponse != null) {
+                        return localShellResponse;
+                    }
+                    return super.shouldInterceptRequest(view, request);
+                }
+
+                @Override
                 public void onReceivedHttpError(
                     WebView view,
                     WebResourceRequest request,
                     WebResourceResponse errorResponse
                 ) {
                     if (request != null && request.isForMainFrame() && errorResponse != null) {
+                        final Uri reqUri = request.getUrl();
                         final int status = errorResponse.getStatusCode();
-                        if (isRecoverableHttpStatus(status) && isAllowedRemoteUri(request.getUrl())) {
+                        if (isLocalShellUri(reqUri)) {
+                            Log.w(STARTUP_LOG_TAG, "LOCAL_SHELL_HTTP_ERROR status=" + status + " path=" + safePathLabel(reqUri));
+                            return;
+                        }
+                        if (isRecoverableHttpStatus(status) && isAllowedRemoteUri(reqUri)) {
                             final String retryAfter = extractRetryAfterSeconds(errorResponse.getResponseHeaders());
-                            routeToRecoveryScreen(view, request.getUrl(), status, "cold-start", retryAfter);
+                            Log.w(STARTUP_LOG_TAG, "HTTP_MAIN_ERROR status=" + status + " retryAfter=" + (retryAfter == null ? "none" : retryAfter));
+                            routeToRecoveryScreen(view, reqUri, status, "cold-start", "HTTP_" + status, retryAfter);
                             return;
                         }
                     }
@@ -361,9 +387,24 @@ public class MainActivity extends BridgeActivity {
                     WebResourceRequest request,
                     WebResourceError error
                 ) {
-                    if (request != null && request.isForMainFrame() && isAllowedRemoteUri(request.getUrl())) {
-                        routeToRecoveryScreen(view, request.getUrl(), 0, "network", null);
-                        return;
+                    if (request != null && request.isForMainFrame()) {
+                        final Uri reqUri = request.getUrl();
+                        if (isLocalShellUri(reqUri)) {
+                            final int localErrCode = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && error != null)
+                                ? error.getErrorCode()
+                                : 0;
+                            Log.w(STARTUP_LOG_TAG, "LOCAL_SHELL_ERROR errCode=" + localErrCode + " path=" + safePathLabel(reqUri));
+                            return;
+                        }
+                        if (isAllowedRemoteUri(reqUri)) {
+                            final int errCode = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && error != null)
+                                ? error.getErrorCode()
+                                : 0;
+                            final String diagCode = classifyWebViewErrorCode(errCode);
+                            Log.w(STARTUP_LOG_TAG, "WEBVIEW_MAIN_ERROR code=" + diagCode + " errCode=" + errCode);
+                            routeToRecoveryScreen(view, reqUri, 0, "network", diagCode, null);
+                            return;
+                        }
                     }
                     super.onReceivedError(view, request, error);
                 }
@@ -455,11 +496,120 @@ public class MainActivity extends BridgeActivity {
         return null;
     }
 
+    private boolean isLocalShellUri(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        final int port = uri.getPort();
+        return (
+            "https".equalsIgnoreCase(uri.getScheme()) &&
+            LOCAL_SHELL_HOST.equalsIgnoreCase(uri.getHost()) &&
+            (port == -1 || port == 443)
+        );
+    }
+
+    private String safePathLabel(Uri uri) {
+        if (uri == null) {
+            return "";
+        }
+        final String path = uri.getPath();
+        if (path == null) {
+            return "";
+        }
+        if ("/offline.html".equals(path) || "/index.html".equals(path) || "/logo.png".equals(path) || "/favicon.ico".equals(path)) {
+            return path;
+        }
+        return "other";
+    }
+
+    /**
+     * Capacitor 8's WebViewLocalServer.isErrorUrl() performs an exact string comparison against
+     * https://localhost/offline.html when server.url is set, so sub-resources like /logo.png and
+     * query-parameterized recovery URLs (/offline.html?reason=...) otherwise fall through to the
+     * network and fail with ERR_CONNECTION_REFUSED. Serving strictly allowlisted packaged shell
+     * assets from assets/public/ fixes both the broken logo and offline recovery URL handling
+     * without weakening origin checks or exposing any other asset paths.
+     */
+    private WebResourceResponse serveLocalShellAssetIfAllowed(WebResourceRequest request) {
+        if (request == null || !"GET".equalsIgnoreCase(request.getMethod())) {
+            return null;
+        }
+        final Uri uri = request.getUrl();
+        if (!isLocalShellUri(uri)) {
+            return null;
+        }
+        final String path = uri.getPath();
+        if (path == null) {
+            return null;
+        }
+        final String assetName;
+        final String mimeType;
+        final String encoding;
+        if ("/offline.html".equals(path)) {
+            assetName = "public/offline.html";
+            mimeType = "text/html";
+            encoding = "UTF-8";
+        } else if ("/index.html".equals(path)) {
+            assetName = "public/index.html";
+            mimeType = "text/html";
+            encoding = "UTF-8";
+        } else if ("/logo.png".equals(path)) {
+            assetName = "public/logo.png";
+            mimeType = "image/png";
+            encoding = null;
+        } else if ("/favicon.ico".equals(path)) {
+            final Map<String, String> emptyHeaders = new HashMap<>();
+            emptyHeaders.put("Cache-Control", "no-store");
+            return new WebResourceResponse(
+                "image/x-icon",
+                null,
+                204,
+                "No Content",
+                emptyHeaders,
+                new ByteArrayInputStream(new byte[0])
+            );
+        } else {
+            return null;
+        }
+
+        try {
+            final InputStream stream = getAssets().open(assetName);
+            final Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-store");
+            headers.put("X-Content-Type-Options", "nosniff");
+            Log.i(STARTUP_LOG_TAG, "LOCAL_ASSET_SERVED path=" + path);
+            return new WebResourceResponse(mimeType, encoding, 200, "OK", headers, stream);
+        } catch (IOException ex) {
+            Log.w(STARTUP_LOG_TAG, "LOCAL_ASSET_MISSING path=" + path);
+            return null;
+        }
+    }
+
+    private String classifyWebViewErrorCode(int errorCode) {
+        switch (errorCode) {
+            case WebViewClient.ERROR_TIMEOUT:
+                return "WEBVIEW_TIMEOUT";
+            case WebViewClient.ERROR_HOST_LOOKUP:
+                return "WEBVIEW_DNS";
+            case WebViewClient.ERROR_CONNECT:
+                return "WEBVIEW_CONNECT";
+            case WebViewClient.ERROR_FAILED_SSL_HANDSHAKE:
+                return "WEBVIEW_SSL";
+            case WebViewClient.ERROR_PROXY_AUTHENTICATION:
+                return "WEBVIEW_PROXY";
+            case WebViewClient.ERROR_IO:
+                return "WEBVIEW_IO";
+            default:
+                return "WEBVIEW_NETWORK";
+        }
+    }
+
     private void routeToRecoveryScreen(
         WebView view,
         Uri failedUri,
         int statusCode,
         String reason,
+        String diagnosticCode,
         String retryAfterSeconds
     ) {
         final long now = SystemClock.elapsedRealtime();
@@ -468,8 +618,11 @@ public class MainActivity extends BridgeActivity {
         }
         lastRecoveryRedirectAtMs = now;
         final String safeNext = isAllowedRemoteUri(failedUri) ? failedUri.toString() : BASE_ORIGIN + "/";
-        final Uri.Builder builder = Uri.parse("https://localhost/offline.html").buildUpon();
+        final Uri.Builder builder = Uri.parse("https://localhost" + LOCAL_RECOVERY_PATH).buildUpon();
         builder.appendQueryParameter("reason", reason == null ? "network" : reason);
+        if (diagnosticCode != null && diagnosticCode.matches("^[A-Z0-9_]{2,32}$")) {
+            builder.appendQueryParameter("code", diagnosticCode);
+        }
         if (statusCode > 0) {
             builder.appendQueryParameter("status", String.valueOf(statusCode));
         }
@@ -478,8 +631,15 @@ public class MainActivity extends BridgeActivity {
         }
         builder.appendQueryParameter("next", safeNext);
         final String recoveryUrl = builder.build().toString();
+        Log.i(STARTUP_LOG_TAG, "RECOVERY_REDIRECT reason=" + (reason == null ? "network" : reason) + " code=" + (diagnosticCode == null ? "UNKNOWN" : diagnosticCode));
         runOnUiThread(() -> {
             if (view != null && !isFinishing() && !isDestroyed()) {
+                final String currentUrl = view.getUrl();
+                if (currentUrl != null && currentUrl.startsWith("https://localhost" + LOCAL_RECOVERY_PATH)) {
+                    // Recovery screen is already active; nudge it instead of resetting its backoff timer.
+                    view.evaluateJavascript("window.dispatchEvent(new Event('lastdonkey:app-resume'));", null);
+                    return;
+                }
                 view.stopLoading();
                 view.loadUrl(recoveryUrl);
             }
@@ -603,6 +763,10 @@ public class MainActivity extends BridgeActivity {
             if (webView != null && pausedOnce) {
                 webView.onResume();
                 webView.resumeTimers();
+                final String currentUrl = webView.getUrl();
+                if (currentUrl != null && currentUrl.startsWith("https://localhost" + LOCAL_RECOVERY_PATH)) {
+                    Log.i(STARTUP_LOG_TAG, "APP_RESUME_RECOVERY");
+                }
                 webView.post(() -> webView.evaluateJavascript(
                     "window.dispatchEvent(new Event('lastdonkey:app-resume'));",
                     null

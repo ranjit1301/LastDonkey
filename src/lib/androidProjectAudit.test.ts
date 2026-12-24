@@ -148,8 +148,20 @@ describe('Android APK project readiness', () => {
     assert.match(mainActivity, /public void onConfigurationChanged\(Configuration newConfig\)/);
     assert.match(mainActivity, /webView\.requestLayout\(\)/);
     assert.match(mainActivity, /new BridgeWebViewClient\(this\.bridge\)/);
+    assert.match(mainActivity, /shouldInterceptRequest\(/);
+    assert.match(mainActivity, /serveLocalShellAssetIfAllowed\(/);
+    assert.match(mainActivity, /classifyWebViewErrorCode\(/);
+    assert.match(mainActivity, /STARTUP_LOG_TAG\s*=\s*"LastDonkeyStartup"/);
     assert.match(mainActivity, /isRecoverableHttpStatus\(status\)/);
     assert.match(mainActivity, /routeToRecoveryScreen\(/);
+
+    const sourceOffline = readFileSync(resolve(root, 'android-shell/offline.html'), 'utf8');
+    const syncedOffline = readFileSync(
+      resolve(root, 'android/app/src/main/assets/public/offline.html'),
+      'utf8',
+    );
+    assert.equal(syncedOffline, sourceOffline);
+    assert.match(syncedOffline, /data:image\/webp;base64,/);
   });
 
 

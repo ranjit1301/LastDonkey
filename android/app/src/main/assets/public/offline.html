@@ -98,14 +98,22 @@
         font-size: 13px;
         line-height: 1.5;
         color: rgba(250, 244, 230, 0.82);
-        margin: 0 0 20px;
+        margin: 0 0 16px;
       }
       .attempt-meta {
         font-size: 12px;
         font-variant-numeric: tabular-nums;
         color: rgba(233, 201, 130, 0.86);
-        margin: -10px 0 16px;
+        margin: -6px 0 8px;
         min-height: 16px;
+      }
+      .diag-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        color: rgba(250, 244, 230, 0.56);
+        margin: 0 0 16px;
+        min-height: 14px;
       }
       button {
         width: 100%;
@@ -131,7 +139,7 @@
   <body>
     <main class="card" aria-live="polite">
       <div class="crest">
-        <img src="logo.png" alt="Last Donkey" width="76" height="76" />
+        <img src="data:image/webp;base64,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" alt="Last Donkey" width="76" height="76" />
       </div>
       <div class="spinner-wrap" id="spinner-wrap">
         <div class="spinner" aria-hidden="true"></div>
@@ -142,21 +150,33 @@
         Checking server availability. Please keep the app open.
       </p>
       <p class="attempt-meta" id="attempt-meta"></p>
+      <p class="diag-code" id="diag-code"></p>
       <button type="button" id="retry-btn" class="hidden">Retry</button>
     </main>
     <script>
       (function () {
         var ALLOWED_ORIGIN = 'https://lastdonkey.onrender.com';
         var HEALTHZ_URL = ALLOWED_ORIGIN + '/healthz';
-        var MAX_AUTO_ATTEMPTS = 5;
+        var MAX_RECOVERY_WINDOW_MS = 180000;
+        var MAX_AUTO_ATTEMPTS = 12;
         var REQUEST_TIMEOUT_MS = 18000;
-        var BASE_BACKOFF_MS = [2000, 4000, 7000, 12000, 18000];
+        var BASE_BACKOFF_MS = [3000, 5000, 8000, 12000, 18000, 25000, 30000];
         var MAX_RETRY_AFTER_MS = 30000;
+        var MIN_RETRY_DELAY_MS = 1500;
+        var JITTER_RATIO = 0.1;
 
         var params = new URLSearchParams(window.location.search || '');
         var initialReason = params.get('reason') || '';
         var initialStatus = Number(params.get('status') || 0);
         var initialRetryAfterSec = Number(params.get('retryAfter') || 0);
+
+        function sanitizeDiagCode(raw) {
+          if (!raw) return '';
+          var normalized = String(raw).trim().toUpperCase();
+          return /^[A-Z0-9_]{2,32}$/.test(normalized) ? normalized : '';
+        }
+
+        var initialCode = sanitizeDiagCode(params.get('code'));
 
         function sanitizeTargetUrl(raw) {
           if (!raw) return ALLOWED_ORIGIN + '/';
@@ -176,6 +196,7 @@
         var statusEl = document.getElementById('status-text');
         var detailEl = document.getElementById('detail-text');
         var metaEl = document.getElementById('attempt-meta');
+        var diagEl = document.getElementById('diag-code');
         var spinnerWrapEl = document.getElementById('spinner-wrap');
         var retryBtn = document.getElementById('retry-btn');
 
@@ -184,6 +205,35 @@
         var retryTimer = null;
         var countdownTimer = null;
         var exhausted = false;
+        var pausedOffline = false;
+        var recoveryStartedAt = Date.now();
+        var nextAllowedAttemptAt = 0;
+        var pendingStatusText = '';
+        var pendingDetailText = '';
+        var lastDiagCode = initialCode;
+        var isHidden = typeof document !== 'undefined' && document.hidden === true;
+
+        function logStartup(event, details) {
+          try {
+            if (typeof console !== 'undefined' && typeof console.info === 'function') {
+              var payload = {
+                event: event,
+                attempt: attempt,
+                elapsedMs: Math.max(0, Date.now() - recoveryStartedAt),
+              };
+              if (details && typeof details === 'object') {
+                if (details.code) payload.code = details.code;
+                if (typeof details.status === 'number' && details.status > 0) {
+                  payload.status = details.status;
+                }
+                if (typeof details.delayMs === 'number') payload.delayMs = details.delayMs;
+              }
+              console.info('[LastDonkeyStartup]', payload);
+            }
+          } catch (_err) {
+            // Never allow logging issues to break recovery
+          }
+        }
 
         function clearTimers() {
           if (retryTimer !== null) {
@@ -196,10 +246,19 @@
           }
         }
 
-        function setLoadingUi(statusText, detailText, metaText, showRetryButton) {
+        function formatElapsed(ms) {
+          var totalSec = Math.max(0, Math.floor(ms / 1000));
+          var mins = Math.floor(totalSec / 60);
+          var secs = totalSec % 60;
+          return mins > 0 ? mins + 'm ' + (secs < 10 ? '0' : '') + secs + 's' : secs + 's';
+        }
+
+        function setLoadingUi(statusText, detailText, metaText, showRetryButton, diagCode) {
           statusEl.textContent = statusText;
           detailEl.textContent = detailText;
           metaEl.textContent = metaText || '';
+          var activeCode = diagCode !== undefined ? diagCode : lastDiagCode;
+          diagEl.textContent = activeCode ? 'Code: ' + activeCode : '';
           if (showRetryButton) {
             spinnerWrapEl.classList.add('hidden');
             retryBtn.classList.remove('hidden');
@@ -230,18 +289,63 @@
           return null;
         }
 
-        function scheduleNextAttempt(delayMs, statusText, detailText) {
+        function computeBackoffDelayMs(attemptNum, retryAfterMs) {
+          if (retryAfterMs !== null && retryAfterMs !== undefined) {
+            return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_DELAY_MS, retryAfterMs));
+          }
+          var idx = Math.max(0, Math.min(attemptNum - 1, BASE_BACKOFF_MS.length - 1));
+          var base = BASE_BACKOFF_MS[idx] || MAX_RETRY_AFTER_MS;
+          var jitter = (Math.random() * 2 - 1) * JITTER_RATIO;
+          var withJitter = Math.round(base * (1 + jitter));
+          return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_DELAY_MS, withJitter));
+        }
+
+        function isHealthyJsonResponse(response, contentType, bodyText) {
+          if (!response || !response.ok) return false;
+          if (!contentType || contentType.toLowerCase().indexOf('application/json') === -1) {
+            return false;
+          }
+          try {
+            var data = JSON.parse(bodyText);
+            return Boolean(data && data.ok === true);
+          } catch (_err) {
+            return false;
+          }
+        }
+
+        function remainingWindowMs() {
+          return Math.max(0, MAX_RECOVERY_WINDOW_MS - (Date.now() - recoveryStartedAt));
+        }
+
+        function startCountdownTimer(statusText, detailText, delayMs) {
           clearTimers();
-          var clampedDelay = Math.min(MAX_RETRY_AFTER_MS, Math.max(1500, delayMs));
-          var endsAt = Date.now() + clampedDelay;
+          var clampedDelay = Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_DELAY_MS, delayMs));
+          pendingStatusText = statusText;
+          pendingDetailText = detailText;
+          nextAllowedAttemptAt = Date.now() + clampedDelay;
+
+          if (isHidden) {
+            logStartup('retry_deferred_hidden', { delayMs: clampedDelay, code: lastDiagCode });
+            return;
+          }
 
           function updateMeta() {
-            var secsLeft = Math.max(1, Math.ceil((endsAt - Date.now()) / 1000));
+            var secsLeft = Math.max(1, Math.ceil((nextAllowedAttemptAt - Date.now()) / 1000));
+            var elapsedLabel = formatElapsed(Date.now() - recoveryStartedAt);
             setLoadingUi(
               statusText,
               detailText,
-              'Attempt ' + attempt + ' of ' + MAX_AUTO_ATTEMPTS + ' · Retrying in ' + secsLeft + 's…',
-              false
+              'Attempt ' +
+                attempt +
+                ' of ' +
+                MAX_AUTO_ATTEMPTS +
+                ' · Elapsed ' +
+                elapsedLabel +
+                ' · Retrying in ' +
+                secsLeft +
+                's…',
+              false,
+              lastDiagCode
             );
           }
 
@@ -253,43 +357,85 @@
           }, clampedDelay);
         }
 
+        function scheduleNextAttempt(delayMs, statusText, detailText, diagCode) {
+          lastDiagCode = sanitizeDiagCode(diagCode) || lastDiagCode;
+          var remaining = remainingWindowMs();
+          if (attempt >= MAX_AUTO_ATTEMPTS || remaining < MIN_RETRY_DELAY_MS) {
+            showExhaustedError(0, 'window_exhausted', lastDiagCode);
+            return false;
+          }
+          var boundedDelay = Math.min(delayMs, remaining);
+          logStartup('retry_scheduled', {
+            code: lastDiagCode,
+            delayMs: boundedDelay,
+          });
+          startCountdownTimer(statusText, detailText, boundedDelay);
+          return true;
+        }
+
         function showOfflineError() {
           clearTimers();
           exhausted = true;
+          pausedOffline = true;
+          lastDiagCode = 'OFFLINE';
           headlineEl.textContent = 'No Internet Connection';
+          logStartup('offline_detected', { code: 'OFFLINE' });
           setLoadingUi(
             'No internet connection detected',
             'Please check your Wi-Fi or mobile data and tap Retry.',
             '',
-            true
+            true,
+            'OFFLINE'
           );
         }
 
-        function showExhaustedError(lastStatus, lastKind) {
+        function showExhaustedError(lastStatus, lastKind, diagCode) {
           clearTimers();
           exhausted = true;
+          pausedOffline = false;
           if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             showOfflineError();
             return;
           }
+          if (diagCode) {
+            lastDiagCode = sanitizeDiagCode(diagCode) || lastDiagCode;
+          }
           headlineEl.textContent = 'Server Temporarily Unavailable';
           var statusCopy = 'Could not reach the game server';
-          var detailCopy = 'The server may still be starting up or experiencing high load. Tap Retry to try again.';
+          var detailCopy =
+            'The server may still be starting up or experiencing high load. Tap Retry to try again.';
           if (lastStatus === 429) {
             statusCopy = 'Server is temporarily busy';
-            detailCopy = 'Too many startup requests right now (HTTP 429). Wait a moment and tap Retry.';
+            detailCopy =
+              'Too many startup requests right now (HTTP 429). Wait a moment and tap Retry.';
           } else if (lastStatus === 502 || lastStatus === 503 || lastStatus === 504) {
             statusCopy = 'Server is starting. Please wait…';
-            detailCopy = 'The server returned HTTP ' + lastStatus + ' while waking up. Tap Retry to reconnect.';
+            detailCopy =
+              'The server returned HTTP ' + lastStatus + ' while waking up. Tap Retry to reconnect.';
           } else if (lastKind === 'timeout') {
             statusCopy = 'Server is starting. Please wait…';
             detailCopy = 'Startup is taking longer than expected. Tap Retry to check again.';
+          } else if (lastKind === 'bad_payload') {
+            statusCopy = 'Connection check interrupted';
+            detailCopy =
+              'Received an unexpected response (for example, from a Wi-Fi sign-in page). Check your connection and tap Retry.';
           }
-          setLoadingUi(statusCopy, detailCopy, 'Paused after ' + attempt + ' automatic attempts.', true);
+          var elapsedLabel = formatElapsed(Date.now() - recoveryStartedAt);
+          logStartup('recovery_exhausted', {
+            code: lastDiagCode || 'RECOVERY_EXHAUSTED',
+            status: lastStatus,
+          });
+          setLoadingUi(
+            statusCopy,
+            detailCopy,
+            'Paused after ' + attempt + ' attempts (' + elapsedLabel + ').',
+            true,
+            lastDiagCode
+          );
         }
 
         function runProbe() {
-          if (inFlight) return;
+          if (inFlight || isHidden) return;
           if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             showOfflineError();
             return;
@@ -298,6 +444,7 @@
           attempt += 1;
           inFlight = true;
           exhausted = false;
+          pausedOffline = false;
           headlineEl.textContent = 'Last Donkey';
 
           var coldStartLikely =
@@ -307,14 +454,18 @@
             initialStatus === 503 ||
             initialStatus === 504;
 
+          var elapsedLabel = formatElapsed(Date.now() - recoveryStartedAt);
           setLoadingUi(
             coldStartLikely ? 'Server is starting. Please wait…' : 'Connecting to server…',
             coldStartLikely
               ? 'The game server is waking up. You will enter automatically as soon as it is ready.'
               : 'Checking server availability. Please keep the app open.',
-            'Attempt ' + attempt + ' of ' + MAX_AUTO_ATTEMPTS,
-            false
+            'Attempt ' + attempt + ' of ' + MAX_AUTO_ATTEMPTS + ' · Elapsed ' + elapsedLabel,
+            false,
+            lastDiagCode
           );
+
+          logStartup('probe_start', { code: lastDiagCode });
 
           var controller = typeof AbortController === 'function' ? new AbortController() : null;
           var timeoutId = window.setTimeout(function () {
@@ -328,39 +479,77 @@
             signal: controller ? controller.signal : undefined,
           })
             .then(function (response) {
+              var contentType = '';
+              try {
+                contentType = response.headers.get('content-type') || '';
+              } catch (_err) {
+                contentType = '';
+              }
+              return response.text().then(function (bodyText) {
+                return { response: response, contentType: contentType, bodyText: bodyText };
+              });
+            })
+            .then(function (result) {
               window.clearTimeout(timeoutId);
               inFlight = false;
+              var response = result.response;
 
-              if (response.ok) {
+              if (isHealthyJsonResponse(response, result.contentType, result.bodyText)) {
                 clearTimers();
-                setLoadingUi('Connected!', 'Opening Last Donkey…', '', false);
+                lastDiagCode = '';
+                logStartup('probe_healthy', { status: response.status });
+                setLoadingUi('Connected!', 'Opening Last Donkey…', '', false, '');
                 window.location.replace(targetUrl);
                 return;
               }
 
-              var retryAfterMs = parseRetryAfterMs(response.headers.get('Retry-After'));
-              var defaultDelay =
-                BASE_BACKOFF_MS[Math.min(attempt - 1, BASE_BACKOFF_MS.length - 1)] || 12000;
-              var delayMs = retryAfterMs !== null ? retryAfterMs : defaultDelay;
-
-              if (isRetryableStatus(response.status) && attempt < MAX_AUTO_ATTEMPTS) {
-                if (response.status === 429) {
-                  scheduleNextAttempt(
-                    delayMs,
-                    'Server is temporarily busy',
-                    'Waiting briefly before reconnecting to avoid overloading the server.'
-                  );
-                } else {
-                  scheduleNextAttempt(
-                    delayMs,
-                    'Server is starting. Please wait…',
-                    'Waiting for the server to finish starting (HTTP ' + response.status + ').'
-                  );
+              if (response.ok) {
+                lastDiagCode = 'BAD_HEALTH_PAYLOAD';
+                logStartup('probe_bad_payload', {
+                  code: 'BAD_HEALTH_PAYLOAD',
+                  status: response.status,
+                });
+                var badPayloadDelay = computeBackoffDelayMs(attempt, null);
+                var scheduledBad = scheduleNextAttempt(
+                  badPayloadDelay,
+                  'Connection check interrupted',
+                  'Waiting for a valid response from the game server…',
+                  'BAD_HEALTH_PAYLOAD'
+                );
+                if (!scheduledBad) {
+                  showExhaustedError(response.status, 'bad_payload', 'BAD_HEALTH_PAYLOAD');
                 }
                 return;
               }
 
-              showExhaustedError(response.status, 'http');
+              var retryAfterHeader = '';
+              try {
+                retryAfterHeader = response.headers.get('Retry-After') || '';
+              } catch (_err) {
+                retryAfterHeader = '';
+              }
+              var retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+              var delayMs = computeBackoffDelayMs(attempt, retryAfterMs);
+              var httpCode = 'HTTP_' + response.status;
+              logStartup('probe_http_error', { code: httpCode, status: response.status });
+
+              if (isRetryableStatus(response.status) && attempt < MAX_AUTO_ATTEMPTS) {
+                var statusText =
+                  response.status === 429
+                    ? 'Server is temporarily busy'
+                    : 'Server is starting. Please wait…';
+                var detailText =
+                  response.status === 429
+                    ? 'Waiting briefly before reconnecting to avoid overloading the server.'
+                    : 'Waiting for the server to finish starting (HTTP ' + response.status + ').';
+                var scheduled = scheduleNextAttempt(delayMs, statusText, detailText, httpCode);
+                if (!scheduled) {
+                  showExhaustedError(response.status, 'http', httpCode);
+                }
+                return;
+              }
+
+              showExhaustedError(response.status, 'http', httpCode);
             })
             .catch(function (err) {
               window.clearTimeout(timeoutId);
@@ -371,48 +560,113 @@
                 return;
               }
 
-              var isTimeout = err && err.name === 'AbortError';
-              if (attempt < MAX_AUTO_ATTEMPTS) {
-                var defaultDelay =
-                  BASE_BACKOFF_MS[Math.min(attempt - 1, BASE_BACKOFF_MS.length - 1)] || 12000;
-                scheduleNextAttempt(
-                  defaultDelay,
+              var isTimeout = Boolean(err && err.name === 'AbortError');
+              var netCode = isTimeout ? 'NET_TIMEOUT' : 'NET_ERROR';
+              logStartup('probe_network_error', { code: netCode });
+
+              if (attempt < MAX_AUTO_ATTEMPTS && remainingWindowMs() >= MIN_RETRY_DELAY_MS) {
+                var delayMs = computeBackoffDelayMs(attempt, null);
+                var scheduled = scheduleNextAttempt(
+                  delayMs,
                   'Server is starting. Please wait…',
                   isTimeout
                     ? 'The server is taking longer than usual to wake up. Retrying automatically…'
-                    : 'Unable to confirm server readiness yet. Retrying automatically…'
+                    : 'Unable to confirm server readiness yet. Retrying automatically…',
+                  netCode
                 );
+                if (!scheduled) {
+                  showExhaustedError(0, isTimeout ? 'timeout' : 'network', netCode);
+                }
                 return;
               }
 
-              showExhaustedError(0, isTimeout ? 'timeout' : 'network');
+              showExhaustedError(0, isTimeout ? 'timeout' : 'network', netCode);
             });
+        }
+
+        function resetAndProbe(triggerEvent) {
+          if (inFlight) return;
+          clearTimers();
+          attempt = 0;
+          exhausted = false;
+          pausedOffline = false;
+          recoveryStartedAt = Date.now();
+          nextAllowedAttemptAt = 0;
+          lastDiagCode = '';
+          logStartup(triggerEvent || 'manual_retry', {});
+          runProbe();
+        }
+
+        function handleResume(source) {
+          isHidden = false;
+          if (inFlight) return;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            showOfflineError();
+            return;
+          }
+          if (exhausted || pausedOffline) {
+            resetAndProbe('resume_reset_' + source);
+            return;
+          }
+          if (Date.now() >= nextAllowedAttemptAt) {
+            clearTimers();
+            logStartup('resume_immediate_' + source, { code: lastDiagCode });
+            runProbe();
+          } else {
+            var remainingDelay = Math.max(MIN_RETRY_DELAY_MS, nextAllowedAttemptAt - Date.now());
+            logStartup('resume_countdown_' + source, {
+              delayMs: remainingDelay,
+              code: lastDiagCode,
+            });
+            startCountdownTimer(
+              pendingStatusText || 'Server is starting. Please wait…',
+              pendingDetailText ||
+                'The game server is waking up. You will enter automatically as soon as it is ready.',
+              remainingDelay
+            );
+          }
         }
 
         retryBtn.addEventListener('click', function () {
           if (inFlight) return;
-          clearTimers();
-          attempt = 0;
           retryBtn.disabled = true;
-          runProbe();
+          resetAndProbe('manual_retry');
         });
 
         window.addEventListener('online', function () {
-          if (exhausted && !inFlight) {
+          logStartup('network_online', {});
+          handleResume('online');
+        });
+
+        window.addEventListener('lastdonkey:app-resume', function () {
+          handleResume('app_resume');
+        });
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) {
+            isHidden = true;
             clearTimers();
-            attempt = 0;
-            runProbe();
+            logStartup('paused_hidden', { code: lastDiagCode });
+          } else {
+            handleResume('visibility');
           }
+        });
+
+        window.addEventListener('pagehide', function () {
+          isHidden = true;
+          clearTimers();
         });
 
         // Respect Retry-After passed from the native HTTP error handler before the first probe
         if (initialStatus === 429 && initialRetryAfterSec > 0) {
           var initialDelay = Math.min(MAX_RETRY_AFTER_MS, Math.max(2000, initialRetryAfterSec * 1000));
           attempt = 0;
+          lastDiagCode = lastDiagCode || 'HTTP_429';
           scheduleNextAttempt(
             initialDelay,
             'Server is temporarily busy',
-            'Waiting briefly before reconnecting to Last Donkey.'
+            'Waiting briefly before reconnecting to Last Donkey.',
+            lastDiagCode
           );
         } else {
           runProbe();

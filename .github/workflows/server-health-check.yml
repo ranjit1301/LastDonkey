@@ -17,9 +17,9 @@ jobs:
         env:
           HEALTHCHECK_URL: https://lastdonkey.onrender.com/healthz
           MAX_RETRIES: '2'
-          REQUEST_TIMEOUT_SEC: '45'
+          REQUEST_TIMEOUT_SEC: '60'
           MAX_RETRY_DELAY_SEC: '30'
-          DEFAULT_RETRY_DELAY_SEC: '10'
+          DEFAULT_RETRY_DELAY_SEC: '12'
         run: |
           set -euo pipefail
 
@@ -45,24 +45,38 @@ jobs:
             attempt=$((attempt + 1))
             header_file=$(mktemp)
             body_file=$(mktemp)
+            err_file=$(mktemp)
+            curl_exit=0
             metrics=$(curl \
               --silent \
               --show-error \
               --location \
+              --user-agent "LastDonkey-HealthCheck/1.0" \
+              --connect-timeout 15 \
               --max-time "$REQUEST_TIMEOUT_SEC" \
               --dump-header "$header_file" \
               --output "$body_file" \
               --write-out '%{http_code} %{time_total}' \
-              "$HEALTHCHECK_URL" || echo "000 0")
+              "$HEALTHCHECK_URL" 2>"$err_file") || curl_exit=$?
+
+            if [[ -z "${metrics:-}" ]]; then
+              metrics="000 0"
+            fi
 
             status_code=$(echo "$metrics" | awk '{print $1}')
             time_total=$(echo "$metrics" | awk '{print $2}')
-            echo "Attempt ${attempt}/${max_attempts}: HTTP ${status_code} | Response: ${time_total}s | URL: ${HEALTHCHECK_URL}"
+            echo "Attempt ${attempt}/${max_attempts}: HTTP ${status_code} | Response: ${time_total}s | curl_exit=${curl_exit} | URL: ${HEALTHCHECK_URL}"
+            if [[ -s "$err_file" ]]; then
+              echo "Transport diagnostic: $(head -n 2 "$err_file" | tr '\r\n' ' ')"
+            fi
 
             if [[ "$status_code" =~ ^2[0-9][0-9]$ ]]; then
-              rm -f "$header_file" "$body_file"
-              echo "Health check passed."
-              exit 0
+              if grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$body_file"; then
+                rm -f "$header_file" "$body_file" "$err_file"
+                echo "Health check passed (verified JSON ok=true)."
+                exit 0
+              fi
+              echo "HTTP ${status_code} received, but body did not confirm ok=true."
             fi
 
             retryable=false
@@ -79,15 +93,15 @@ jobs:
               if [[ "$status_code" == "429" ]]; then
                 echo "Temporary HTTP 429 (rate-limited). Waiting ${retry_delay}s (Retry-After/backoff) before retry..."
               else
-                echo "Temporary failure (HTTP ${status_code}). Waiting ${retry_delay}s before retry..."
+                echo "Temporary failure (HTTP ${status_code}, curl_exit=${curl_exit}). Waiting ${retry_delay}s before retry..."
               fi
-              rm -f "$header_file" "$body_file"
+              rm -f "$header_file" "$body_file" "$err_file"
               sleep "$retry_delay"
               continue
             fi
 
-            echo "Health check failed after ${attempt} attempt(s) with HTTP ${status_code}."
-            rm -f "$header_file" "$body_file"
+            echo "Health check failed after ${attempt} attempt(s) with HTTP ${status_code} (curl_exit=${curl_exit})."
+            rm -f "$header_file" "$body_file" "$err_file"
             exit 1
           done
 
